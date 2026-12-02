@@ -5,10 +5,12 @@ export const playgroundStyle = css`
   :host([mode=compact]) .shell { min-height: auto; border: 1px solid var(--border); border-radius: 10px; overflow: hidden }
   .topbar { background: var(--surface); border-bottom: 1px solid var(--border); }
   .top-inner, .main { max-width: 1480px; margin-inline: auto; }
-  .top-inner { display: flex; align-items: center; justify-content: space-between; gap: .7rem; padding: .85rem 1.5rem }
-  .brand { display: flex; align-items: center; gap: .68rem; min-width: 0 }
-  .mark { display: grid; place-items: center; width: 2.2rem; height: 2.2rem; border-radius: 8px; background: var(--accent-bg); color: var(--accent); flex: none; font: bold .92rem var(--p-mono) }
+  .top-inner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .7rem; padding: .85rem 1.5rem }
+  .brand { display: flex; align-items: center; gap: .68rem }
+  .mark { width: 2.2rem; height: 2.2rem; flex: none }
   .brand strong { font-size: .98rem; letter-spacing: -.02em }
+  .examples-link { color: var(--accent); font-size: .875rem; padding: .38rem .25rem; text-underline-offset: .18em }
+  .examples-link:hover { color: var(--text) }
   .runtime { display: inline-flex; align-items: center; gap: .4rem; font-size: .81rem; color: var(--muted) }
   .runtime::before { content: ''; width: .43rem; height: .43rem; border-radius: 50%; background: currentColor }
   .runtime[data-state=ready] { color: var(--accent) }

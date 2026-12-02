@@ -16,6 +16,7 @@ import { connectRuntime } from '../runtime/register';
 import { findScenario, scenarios } from '../scenarios';
 import './ability-editor';
 import type { AbilityEditor } from './ability-editor';
+import caslLogo from './casl-logo.png';
 import { highlighted } from './code';
 import { playgroundStyle } from './playground-style';
 import { abilitySource } from './source';
@@ -25,6 +26,10 @@ import { theme } from './theme';
 type Area = 'Application' | 'Authorization' | 'Inspector';
 type Layer = 'Ability' | 'UI';
 type Decide = (action: Action, type: ResourceType, record?: Workspace | Project) => ReturnType<typeof inspectAbility>;
+type RequestOperation =
+  | `${'create' | 'update' | 'delete'}-${Lowercase<ResourceType>}`
+  | 'add-user' | 'edit-relationship' | 'reset' | 'reset-all'
+  | 'save-ability' | 'restore-ability' | 'compose' | 'replay' | 'download';
 
 const roleLabels: Record<Role, string> = { viewer: 'Viewer', projectAdmin: 'Project admin', workspaceAdmin: 'Workspace admin' };
 
@@ -52,6 +57,23 @@ type Dialog =
   | { kind: 'reset'; operation: 'reset' | 'reset-all' }
   | { kind: 'add-user' | 'ability' | 'restore-ability' }
   | ComposerDialog;
+
+type Observation =
+  | { action: 'runtime'; outcome: 'ready' | 'error' }
+  | { action: 'scenario-change' | 'relationship-mode-change' }
+  | { action: 'identity-change'; role: Role }
+  | { action: 'area-change'; area: Area }
+  | { action: 'workspace-filter'; scope: 'all' | 'workspace' }
+  | { action: 'resource-inspect'; resourceType: ResourceType }
+  | { action: 'authorization-detail'; detail: 'rules' | 'attributes' }
+  | { action: 'inspector'; interaction: 'clear' | 'select' | 'trace' | 'headers-body' }
+  | { action: 'dialog-open'; dialog: Exclude<Dialog['kind'], 'record'> | 'replay' }
+  | { action: 'dialog-open'; dialog: 'record'; resourceType: ResourceType; intent: 'create' | 'update' | 'delete' }
+  | ({ action: 'request'; operation: RequestOperation } & (
+    { outcome: 'success' | 'http-error'; status: number } | { outcome: 'error' | 'invalid' }
+  ));
+
+export type CaslObserveDetail = Observation & Pick<Selection, 'scenario' | 'relationships'>;
 
 export class CaslPlayground extends LitElement {
   static styles = [theme, playgroundStyle];
@@ -190,6 +212,17 @@ export class CaslPlayground extends LitElement {
     this._dialogError = '';
     this._dialog = dialog;
     if (dialog.kind === 'composer') this.#emit('inspector', { interaction: 'composer', open: true });
+    if (dialog.kind === 'record') {
+      const { record, remove, type } = dialog.editor;
+      this.#observe({
+        action: 'dialog-open', dialog: 'record', resourceType: type,
+        intent: remove ? 'delete' : record ? 'update' : 'create',
+      });
+    } else if (dialog.kind === 'composer' && dialog.replay) {
+      this.#observe({ action: 'dialog-open', dialog: 'replay' }, dialog.replay.selection);
+    } else {
+      this.#observe({ action: 'dialog-open', dialog: dialog.kind });
+    }
   }
 
   #closeDialog() {
@@ -224,6 +257,12 @@ export class CaslPlayground extends LitElement {
     }));
   }
 
+  #observe(observation: Observation, { scenario, relationships } = this.#selection) {
+    this.dispatchEvent(new CustomEvent<CaslObserveDetail>('casl-observe', {
+      bubbles: true, composed: true, detail: { scenario, relationships, ...observation },
+    }));
+  }
+
   #receive = (event: MessageEvent) => {
     if (event.data?.type !== traceMessage) return;
     const trace = event.data.trace as HttpTrace;
@@ -254,11 +293,13 @@ export class CaslPlayground extends LitElement {
       if (sequence !== this.#connection) return;
       this._runtime = 'ready';
       this.#emit('ready', { scenario: this.#scenario.id });
+      this.#observe({ action: 'runtime', outcome: 'ready' });
     } catch (error) {
       if (sequence !== this.#connection) return;
       this._runtime = 'error';
       this._loading = false;
       this._error = error instanceof Error ? error.message : String(error);
+      this.#observe({ action: 'runtime', outcome: 'error' });
     }
   }
 
@@ -270,6 +311,20 @@ export class CaslPlayground extends LitElement {
       this.#handles.add(id);
       if (this.#handles.size > 200) this.#handles.delete(this.#handles.values().next().value!);
     });
+  }
+
+  async #observedRequest(draft: RequestDraft, operation: RequestOperation, selection = this.#selection) {
+    let response: Response;
+    try {
+      response = await this.#request(draft, operation, undefined, selection);
+    } catch (error) {
+      this.#observe({ action: 'request', operation, outcome: 'error' }, selection);
+      throw error;
+    }
+    this.#observe({
+      action: 'request', operation, outcome: response.ok ? 'success' : 'http-error', status: response.status,
+    }, selection);
+    return response;
   }
 
   async #refresh(clear = false, connecting?: number) {
@@ -328,6 +383,7 @@ export class CaslPlayground extends LitElement {
     else this._resource = undefined;
     if (this._workspaceId === id) return;
     this._workspaceId = id;
+    this.#observe({ action: 'workspace-filter', scope: workspace ? 'workspace' : 'all' });
     if (workspace) {
       void this.#filterProjects(id);
     } else {
@@ -359,14 +415,14 @@ export class CaslPlayground extends LitElement {
     this._message = '';
   }
 
-  async #mutate(draft: RequestDraft, operation: string) {
+  async #mutate(draft: RequestDraft, operation: RequestOperation) {
     if (!this.#ready || this.#opToken) return;
     const op = Symbol();
     this.#opToken = op;
     this._dialogBusy = true;
     this._dialogError = '';
     try {
-      const response = await this.#request(draft, operation);
+      const response = await this.#observedRequest(draft, operation);
       if (this.#opToken === op) {
         this._selected = response.headers.get('x-request-id') ?? undefined;
         this._detail = 'Trace';
@@ -393,7 +449,7 @@ export class CaslPlayground extends LitElement {
     this._detail = 'Trace';
     this._selected = undefined;
     try {
-      const response = await this.#request(draft, operation, undefined, selection);
+      const response = await this.#observedRequest(draft, operation, selection);
       if (this.#sendToken === token) {
         this._selected = response.headers.get('x-request-id') ?? undefined;
         this._message = `${draft.method} ${draft.path} · HTTP ${response.status}`;
@@ -422,6 +478,7 @@ export class CaslPlayground extends LitElement {
       void this.#send({ ...(replay?.draft ?? this._draft), headers }, replay ? 'replay' : 'compose', replay?.selection);
     } catch (error) {
       this._dialogError = error instanceof Error ? error.message : String(error);
+      this.#observe({ action: 'request', operation: dialog.replay ? 'replay' : 'compose', outcome: 'invalid' }, dialog.replay?.selection);
     }
   }
 
@@ -456,7 +513,7 @@ export class CaslPlayground extends LitElement {
 
   async #download() {
     try {
-      await this.#downloadResponse(await this.#request({ method: 'GET', path: '/database' }, 'download'));
+      await this.#downloadResponse(await this.#observedRequest({ method: 'GET', path: '/database' }, 'download'));
     } catch (error) {
       this._error = error instanceof Error ? error.message : String(error);
     }
@@ -482,6 +539,7 @@ export class CaslPlayground extends LitElement {
     this._resource = { type, id: record.id };
     this._layer = 'Ability';
     this.#emit('inspector', { interaction: 'resource', resourceId: record.id, resourceType: type });
+    this.#observe({ action: 'resource-inspect', resourceType: type });
   }
 
   #workspaceNavigation(counts: Map<string, number>, decide: Decide) {
@@ -615,7 +673,7 @@ export class CaslPlayground extends LitElement {
       if (form.has('status')) changes.status = String(form.get('status'));
       if (form.has('workspace')) changes.workspaceId = String(form.get('workspace'));
       void this.#mutate({ method: remove ? 'DELETE' : record ? 'PATCH' : 'POST', path, body: remove ? undefined : json(changes) },
-        `${remove ? 'delete' : record ? 'update' : 'create'}-${type.toLowerCase()}`);
+        `${remove ? 'delete' : record ? 'update' : 'create'}-${type === 'Project' ? 'project' : 'workspace'}`);
     }}>
       ${remove ? html`<p id="dialog-description">Delete this ${type.toLowerCase()} from the current scenario.</p>` : html`<div class="group">
         <label class="growing-field">Name <input name="name" required autofocus maxlength="80" .value=${record?.name ?? ''}></label>
@@ -738,7 +796,7 @@ export class CaslPlayground extends LitElement {
     this._dialogError = '';
     this._abilityStatus = '';
     try {
-      const response = await this.#request(restore ? { method: 'DELETE', path: '/ability' } : {
+      const response = await this.#observedRequest(restore ? { method: 'DELETE', path: '/ability' } : {
         method: 'PUT', path: '/ability', body: json({ source: this._abilityDraft }),
       }, restore ? 'restore-ability' : 'save-ability');
       await readResponse(response);
@@ -896,11 +954,15 @@ export class CaslPlayground extends LitElement {
         ${keyed(this._layer, html`
           <div class="tab-enter">
             ${this.#permissionSource()}
-            <details class="code-details">
+            <details class="code-details" @toggle=${(event: Event) => {
+              if ((event.currentTarget as HTMLDetailsElement).open) this.#observe({ action: 'authorization-detail', detail: 'rules' });
+            }}>
               <summary>Resolved CASL rules</summary>
               <pre>${highlighted(json(ability.rules), 'json')}</pre>
             </details>
-            <details class="code-details">
+            <details class="code-details" @toggle=${(event: Event) => {
+              if ((event.currentTarget as HTMLDetailsElement).open) this.#observe({ action: 'authorization-detail', detail: 'attributes' });
+            }}>
               <summary>Resource attributes${record ? ` · ${record.name}` : ''}</summary>
               <pre>${record ? highlighted(json(record), 'json') : 'Select a resource in the application.'}</pre>
             </details>
@@ -921,11 +983,12 @@ export class CaslPlayground extends LitElement {
       ?? this._traces[0];
     return html`<div class="shell">
       <header class="topbar"><div class="top-inner">
-        <div class="brand"><div class="mark" aria-hidden="true">&lt;/&gt;</div><strong>CASL Playground</strong></div>
+        <div class="brand"><img class="mark" src=${caslLogo} alt="" width="35" height="35"><strong>CASL Playground</strong></div>
         <div class="group">
           <span class="runtime" role="status" data-state=${this._runtime}>${{
             starting: 'Starting browser runtime', ready: 'Service Worker active', error: 'Runtime unavailable',
           }[this._runtime]}</span>
+          <a class="examples-link" href="https://github.com/stalniy/casl-examples" target="_blank" rel="noopener noreferrer">More examples</a>
           <select aria-label="Theme" @change=${(event: Event) => { this.theme = (event.target as HTMLSelectElement).value as typeof this.theme; }}>
             ${(['auto', 'light', 'dark'] as const).map(item => html`<option value=${item} ?selected=${this.theme === item}>${item === 'auto' ? 'System' : item[0].toUpperCase() + item.slice(1)}</option>`)}
           </select>
@@ -940,13 +1003,20 @@ export class CaslPlayground extends LitElement {
           <div class="tabs" aria-label="Scenarios">
             ${scenarios.map(item => html`<button
               aria-pressed=${scenario.id === item.id}
-              @click=${() => this.#tab('.scenario-info', () => { this.scenario = item.id; })}
+              @click=${() => this.#tab('.scenario-info', () => {
+                if (this.#scenario.id === item.id) return;
+                this.scenario = item.id;
+                this.#observe({ action: 'scenario-change' });
+              })}
             >${item.label}</button>`)}
           </div>
           <div class="scenario-info">
             ${keyed(scenario.id, html`<p class="tab-enter">${scenario.description}</p>`)}
             ${scenario.relationships ? html`<label>Relationship approach
-              <select aria-label="Relationship approach" @change=${(event: Event) => { this.relationships = (event.target as HTMLSelectElement).value as RelationshipMode; }}>
+              <select aria-label="Relationship approach" @change=${(event: Event) => {
+                this.relationships = (event.target as HTMLSelectElement).value as RelationshipMode;
+                this.#observe({ action: 'relationship-mode-change' });
+              }}>
                 <option value="denormalized" ?selected=${this.relationships !== 'sql'}>Denormalized</option>
                 <option value="sql" ?selected=${this.relationships === 'sql'}>SQL relations</option>
               </select>
@@ -959,7 +1029,11 @@ export class CaslPlayground extends LitElement {
         <div class="tabs mobile-tabs" aria-label="Playground area">
           ${(['Application', 'Authorization', 'Inspector'] as const).map(area => html`<button
             aria-pressed=${area === this._area} @click=${() => {
-              this.#tab('.layout', () => { this._area = area; });
+              this.#tab('.layout', () => {
+                if (this._area === area) return;
+                this._area = area;
+                this.#observe({ action: 'area-change', area });
+              });
               this.#emit('inspector', { interaction: 'area', area });
             }}>${area}</button>`)}
         </div>
@@ -969,6 +1043,7 @@ export class CaslPlayground extends LitElement {
             <div class="identity">
               <label>Acting as <select aria-label="Current user" @change=${(event: Event) => {
                 this.identity = (event.target as HTMLSelectElement).value;
+                this.#observe({ action: 'identity-change', role: this.#user.role });
               }}>${this.#users.map(identity => html`<option value=${identity.id} ?selected=${identity.id === user.id}>${identity.name} (${identity.role})</option>`)}</select></label>
               <div class="group">
                 <span class="pill good">${user.role}</span><span class="pill">${user.tenantId}</span>
@@ -982,11 +1057,27 @@ export class CaslPlayground extends LitElement {
           ${inspector({
             active: this._area === 'Inspector', ready: this.#ready, traces: this._traces, selected,
             detail: this._detail, apiBase: this.apiBase.replace(/\/+$/, ''), message: this._message,
-            clear: () => { this.#clearHistory(); this.#emit('inspector', { interaction: 'clear' }); },
+            clear: () => {
+              this.#clearHistory();
+              this.#emit('inspector', { interaction: 'clear' });
+              this.#observe({ action: 'inspector', interaction: 'clear' });
+            },
             openComposer: () => this.#openDialog({ kind: 'composer' }),
             replay: trace => this.#replay(trace),
-            select: trace => { this._selected = trace.id; this._detail = 'Trace'; this.#emit('inspector', { interaction: 'select', requestId: trace.id }); },
-            selectDetail: detail => { this.#tab('.request-content', () => { this._detail = detail; }); this.#emit('inspector', { interaction: 'request-detail', detail }); },
+            select: trace => {
+              this._selected = trace.id;
+              this._detail = 'Trace';
+              this.#emit('inspector', { interaction: 'select', requestId: trace.id });
+              this.#observe({ action: 'inspector', interaction: 'select' });
+            },
+            selectDetail: detail => {
+              this.#tab('.request-content', () => {
+                if (this._detail === detail) return;
+                this._detail = detail;
+                this.#observe({ action: 'inspector', interaction: detail === 'Trace' ? 'trace' : 'headers-body' });
+              });
+              this.#emit('inspector', { interaction: 'request-detail', detail });
+            },
           })}
         </div>
         <footer class="tools">
@@ -1006,6 +1097,18 @@ export class CaslPlayground extends LitElement {
 if (!customElements.get('casl-playground')) customElements.define('casl-playground', CaslPlayground);
 
 declare global {
+  interface DocumentEventMap {
+    'casl-observe': CustomEvent<CaslObserveDetail>;
+  }
+
+  interface HTMLElementEventMap {
+    'casl-observe': CustomEvent<CaslObserveDetail>;
+  }
+
+  interface WindowEventMap {
+    'casl-observe': CustomEvent<CaslObserveDetail>;
+  }
+
   interface HTMLElementTagNameMap {
     'casl-playground': CaslPlayground;
   }

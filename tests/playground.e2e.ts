@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import type { CaslPlayground } from '../src/components/casl-playground';
+import type { CaslObserveDetail, CaslPlayground } from '../src/components/casl-playground';
 import type { HttpTrace } from '../src/inspector/types';
 import type { Project } from '../src/app/domain';
 
@@ -28,6 +28,45 @@ async function start(page: Page, path = '/') {
   await expect(page.locator('.runtime')).toHaveAttribute('data-state', 'ready');
   expect(await page.evaluate(() => navigator.serviceWorker.controller?.scriptURL)).toContain('casl-worker.js');
 }
+
+test('emits analytics about user actions and request outcomes without including playground data', async ({ page }) => {
+  await page.addInitScript(() => {
+    const observations: CaslObserveDetail[] = [];
+    Object.assign(window, { observations });
+    document.addEventListener('casl-observe', event => {
+      if (event.bubbles && event.composed) observations.push(event.detail);
+    });
+  });
+  const observations = () => page.evaluate(() => (window as Window & { observations?: CaslObserveDetail[] }).observations);
+  const context = { scenario: 'abac', relationships: 'denormalized' };
+  await start(page, '/?scenario=abac');
+  await expect.poll(observations).toEqual([{ ...context, action: 'runtime', outcome: 'ready' }]);
+
+  await page.getByLabel('Current user').selectOption('maya');
+  await page.getByRole('button', { name: 'Compose request' }).click();
+  const composer = page.getByRole('dialog', { name: 'Compose request' });
+  const headers = composer.getByLabel('Request headers (JSON object)');
+  await headers.fill('private invalid input');
+  await composer.getByRole('button', { name: 'Send request' }).click();
+  await headers.fill('{"x-example":"private header"}');
+  await composer.getByLabel(/Path within/).fill('/projects/atlas?example=private-query');
+  await composer.getByRole('button', { name: 'Send request' }).click();
+  await expect(page.getByText('PATCH /projects/atlas?example=private-query · HTTP 403')).toBeVisible();
+  await page.getByRole('button', { name: 'Compose request' }).click();
+  await composer.getByLabel('Method').selectOption('GET');
+  await composer.getByLabel(/Path within/).fill('/projects');
+  await composer.getByRole('button', { name: 'Send request' }).click();
+  await expect(page.getByText('GET /projects · HTTP 200')).toBeVisible();
+  await expect.poll(observations).toEqual([
+    { ...context, action: 'runtime', outcome: 'ready' },
+    { ...context, action: 'identity-change', role: 'viewer' },
+    { ...context, action: 'dialog-open', dialog: 'composer' },
+    { ...context, action: 'request', operation: 'compose', outcome: 'invalid' },
+    { ...context, action: 'request', operation: 'compose', outcome: 'http-error', status: 403 },
+    { ...context, action: 'dialog-open', dialog: 'composer' },
+    { ...context, action: 'request', operation: 'compose', outcome: 'success', status: 200 },
+  ]);
+});
 
 test('standalone UI and API enforce ABAC, with real request, matching rule, SQL and replay traces', async ({ page }) => {
   await start(page, '/?scenario=abac');
