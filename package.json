@@ -24,6 +24,7 @@
     "@codemirror/view": "^6.43.15",
     "@hono/service-worker": "^1.0.1",
     "@lezer/highlight": "^1.2.5",
+    "@sveltejs/acorn-typescript": "^1.0.13",
     "@ucast/core": "^2.0.0",
     "@ucast/sql": "^0.3.0",
     "acorn": "^8.19.0",

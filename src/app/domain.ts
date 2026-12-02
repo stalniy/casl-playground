@@ -1,4 +1,5 @@
-export type Role = 'projectAdmin' | 'workspaceAdmin' | 'viewer';
+export const roles = ['viewer', 'projectAdmin', 'workspaceAdmin'] as const;
+export type Role = typeof roles[number];
 export type ResourceType = 'Project' | 'Workspace';
 export type Action = 'read' | 'create' | 'update' | 'delete' | 'manage';
 export type RelationshipMode = 'denormalized' | 'sql';
@@ -9,6 +10,11 @@ export interface Identity {
   name: string;
   role: Role;
   tenantId: string;
+}
+
+export interface UserDirectory {
+  users: Identity[];
+  tenants: string[];
 }
 
 export interface Workspace {

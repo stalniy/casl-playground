@@ -14,6 +14,27 @@ describe.each(scenarios.map(scenario => [scenario.id, scenario] as const))('%s e
   });
 });
 
+it('applies edits to the exported Claims starter with a typed builder', () => {
+  const claims = scenarios.find(scenario => scenario.id === 'claims')!;
+  const alice = claims.seed.identities.find(user => user.id === 'alice')!;
+  const draft = abilitySource('claims')
+    .replace('{ can, build }', '{ can, cannot, build }')
+    .replace('  return build();', "  cannot('update:project');\n  return build();");
+
+  const ability = compileEditedAbility(draft, 'claims')(alice, 'denormalized');
+  expect(ability.can('read:project', 'all')).toBe(true);
+  expect(ability.can('update:project', 'all')).toBe(false);
+});
+
+it('loads a saved policy with the previous scenario-specific function name', () => {
+  const draft = abilitySource('abac').replace('export function rulesFor', 'function abac');
+  const abac = scenarios.find(scenario => scenario.id === 'abac')!;
+  const [user] = abac.seed.identities;
+
+  expect(compileEditedAbility(draft, 'abac')(user, 'denormalized').rules)
+    .toEqual(abac.ability(user, 'denormalized').rules);
+});
+
 it.each([
   "globalThis.alert('unexpected');",
   "while (true) { can('read', 'Project'); }",

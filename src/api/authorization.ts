@@ -1,6 +1,6 @@
 import { HTTPException } from 'hono/http-exception';
 import type { Database } from 'sql.js';
-import type { Action, Identity, ResourceType, Workspace } from '../app/domain';
+import type { Action, Identity, ResourceType, ScenarioId, Workspace } from '../app/domain';
 import { compileEditedAbility } from '../auth/edited-ability';
 import { inspectAbility, ruleTarget } from '../auth/enforcement';
 import { accessibleBy } from '../db/predicate';
@@ -11,6 +11,24 @@ import type { ApiContext } from './context';
 
 export function forbidden() {
   return new HTTPException(403, { message: 'The current CASL ability does not grant access to this operation or record.' });
+}
+
+export function validatePolicyForUsers(source: string, scenario: ScenarioId, users: Identity[]) {
+  try {
+    const define = compileEditedAbility(source, scenario);
+    for (const user of users) {
+      for (const mode of ['denormalized', 'sql'] as const) {
+        const ability = define(user, mode);
+        for (const type of ['Project', 'Workspace'] as const) {
+          for (const action of ['read', 'create', 'update', 'delete', 'manage'] as const) {
+            accessibleBy(ability, scenario, action, type);
+          }
+        }
+      }
+    }
+  } catch (error) {
+    throw new HTTPException(400, { message: error instanceof Error ? error.message : String(error) });
+  }
 }
 
 function authorizedQueries(c: ApiContext, db: Database) {
@@ -36,6 +54,7 @@ function authorizedQueries(c: ApiContext, db: Database) {
   return {
     ...query,
     user,
+    listUsers: () => query.all<Identity>('SELECT id, name, role, tenantId FROM users ORDER BY rowid'),
     source: source ?? null,
     check(action: Action, type: ResourceType, resource?: Workspace, resourceState?: AbilityCheck['resourceState']) {
       if (!observeCheck(action, type, resource, resourceState)) throw forbidden();

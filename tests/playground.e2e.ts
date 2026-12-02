@@ -172,26 +172,86 @@ test('workspace edits persist across reloads and Service Worker termination, wit
 test('ReBAC live changes affect both object checks and SQL predicates', async ({ page }) => {
   await start(page, '/?scenario=rebac');
   const studio = page.getByRole('row').filter({ hasText: 'Design System' });
-  await expect(studio.getByRole('button', { name: /Edit/ })).toBeDisabled();
+  const editButton = studio.getByRole('button', { name: 'Edit project', exact: true });
+  await expect(editButton).toBeEnabled();
+  await expect(studio.getByRole('button', { name: /^Members/ })).toBeDisabled();
   const edit = (mode: string) => request(page, '/projects/studio', { scenario: 'rebac', mode, method: 'PATCH', body: { status: 'active' } });
-  expect((await edit('denormalized')).status).toBe(403);
+  expect((await edit('denormalized')).status).toBe(200);
   await page.getByLabel('Relationship approach').selectOption('sql');
-  await expect(studio.getByRole('button', { name: 'Edit project', exact: true })).toBeEnabled();
+  await expect(editButton).toBeEnabled();
   expect((await edit('sql')).status).toBe(200);
   await page.getByLabel('Relationship approach').selectOption('denormalized');
   await page.getByLabel('Current user').selectOption('eli');
+  await studio.getByRole('button', { name: 'Members', exact: true }).click();
+  const projectMembers = page.getByRole('dialog', { name: 'Project members · Design System' });
+  await expect(projectMembers.getByRole('listitem')).toContainText('Alice Morgan');
+  await projectMembers.getByRole('button', { name: 'Cancel' }).click();
   await page.getByRole('button', { name: 'Design', exact: true }).click();
-  await page.getByRole('button', { name: 'Members', exact: true }).click();
-  await page.getByRole('button', { name: 'Apply change' }).click();
-  await expect.poll(async () => (await edit('denormalized')).status).toBe(200);
+  await page.getByRole('button', { name: 'Workspace members', exact: true }).click();
+  const workspaceMembers = page.getByRole('dialog', { name: 'Workspace members · Design' });
+  await workspaceMembers.getByLabel('User').selectOption('alice');
+  await workspaceMembers.getByRole('button', { name: 'Apply change' }).click();
+  await expect(workspaceMembers).toBeHidden();
   expect((await request(page, '/workspaces/design/relationships', { scenario: 'rebac', method: 'PATCH',
     body: { kind: 'workspaceMember', userId: 'alice', enabled: false } })).status).toBe(403);
   expect((await request(page, '/workspaces/design/relationships', { identity: 'eli', scenario: 'rebac', method: 'PATCH',
     body: { kind: 'workspaceMember', userId: 'noah', enabled: true } })).status).toBe(400);
-  expect((await request(page, '/workspaces/design/relationships', { identity: 'eli', scenario: 'rebac', method: 'PATCH',
-    body: { kind: 'projectAdmin', projectId: 'studio', userId: 'alice', enabled: false } })).status).toBe(200);
+  await studio.getByRole('button', { name: 'Members', exact: true }).click();
+  await projectMembers.getByRole('button', { name: 'Remove Alice Morgan' }).click();
+  await expect(projectMembers).toBeHidden();
   expect((await edit('denormalized')).status).toBe(403);
   expect((await edit('sql')).status).toBe(403);
+  await studio.getByRole('button', { name: 'Members', exact: true }).click();
+  await expect(projectMembers.getByText('No project admins yet.')).toBeVisible();
+  await projectMembers.getByLabel('User').selectOption('alice');
+  await projectMembers.getByRole('button', { name: 'Add project admin' }).click();
+  await expect(projectMembers).toBeHidden();
+  expect((await edit('denormalized')).status).toBe(200);
+  expect((await edit('sql')).status).toBe(200);
+});
+
+test('a user added in the modal persists and can become a project admin', async ({ page }) => {
+  await start(page, '/?scenario=rebac');
+  const users = page.getByLabel('Current user');
+  await users.selectOption('eli');
+  await page.getByRole('button', { name: 'Add user', exact: true }).click();
+  const form = page.getByRole('dialog', { name: 'Add user' });
+  await expect(form.getByLabel('Name')).toBeFocused();
+  await form.getByLabel('Name').fill('Jordan Lee');
+  await expect(form.getByLabel('Role')).toHaveValue('viewer');
+  await expect(form.getByLabel('Tenant')).toHaveValue('tenant-1');
+  await form.getByRole('button', { name: 'Add user', exact: true }).click();
+  await expect(form).toBeHidden();
+  await expect(users.getByRole('option', { name: 'Jordan Lee (viewer)' })).toBeAttached();
+  await expect(users).toHaveValue('eli');
+  expect((await request(page, '/users', { scenario: 'rebac', method: 'POST',
+    body: { name: 'Invalid tenant', role: 'viewer', tenantId: 'missing' } })).status).toBe(400);
+
+  await page.reload();
+  await users.selectOption({ label: 'Jordan Lee (viewer)' });
+  const studio = page.getByRole('row').filter({ hasText: 'Design System' });
+  await expect(studio.getByRole('button', { name: /^Edit project/ })).toBeDisabled();
+  await users.selectOption('eli');
+  await studio.getByRole('button', { name: 'Members', exact: true }).click();
+  const members = page.getByRole('dialog', { name: 'Project members · Design System' });
+  await members.getByLabel('User').selectOption({ label: 'Jordan Lee' });
+  await members.getByRole('button', { name: 'Add project admin' }).click();
+  await expect(members).toBeHidden();
+  await users.selectOption({ label: 'Jordan Lee (viewer)' });
+  await expect(studio.getByRole('button', { name: 'Edit project', exact: true })).toBeEnabled();
+  const identity = await users.inputValue();
+  expect((await request(page, '/projects/studio', { scenario: 'rebac', identity, method: 'PATCH',
+    body: { status: 'active' } })).status).toBe(200);
+
+  await page.getByRole('button', { name: 'ABAC', exact: true }).click();
+  await expect(users.getByRole('option', { name: 'Jordan Lee (viewer)' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'ReBAC', exact: true }).click();
+  await expect(users.getByRole('option', { name: 'Jordan Lee (viewer)' })).toBeAttached();
+  await page.getByRole('button', { name: 'Reset scenario' }).click();
+  await page.getByRole('button', { name: 'Confirm reset' }).click();
+  await expect(users.getByRole('option', { name: 'Jordan Lee (viewer)' })).toHaveCount(0);
+  await expect(users).toHaveValue('alice');
+  await expect(studio.getByRole('button', { name: 'Edit project', exact: true })).toBeEnabled();
 });
 
 test('plain HTML embed, public properties, lifecycle and instance state isolation', async ({ page }) => {
@@ -285,7 +345,7 @@ test('production works at a subdirectory and responds to a narrow container', as
 test('edits highlighted ability code and applies it to controls, HTTP and SQLite', async ({ page }) => {
   await start(page);
   const authorization = page.locator('.authorize');
-  await expect(authorization.locator('code .token-keyword').first()).toHaveText('function');
+  await expect(authorization.locator('code .token-keyword').first()).toHaveText('export');
   await expect(authorization.locator('code .token-string').first()).toBeVisible();
   const original = (await authorization.locator('code').textContent())!;
   const draft = original
@@ -294,7 +354,7 @@ test('edits highlighted ability code and applies it to controls, HTTP and SQLite
   await authorization.getByRole('button', { name: 'Edit ability' }).click();
   const dialog = page.getByRole('dialog', { name: 'Edit ability' });
   const editor = dialog.getByRole('textbox', { name: 'Ability definition' });
-  await expect(editor.locator('.token-keyword').first()).toHaveText('function');
+  await expect(editor.locator('.token-keyword').first()).toHaveText('export');
   await editor.fill(draft);
   await dialog.getByRole('button', { name: 'Save & apply' }).click();
   await expect(authorization.getByRole('status')).toContainText('Ability applied');
@@ -320,6 +380,30 @@ test('edits highlighted ability code and applies it to controls, HTTP and SQLite
   await authorization.getByRole('button', { name: 'Restore default' }).click();
   await page.getByRole('dialog', { name: 'Restore default ability?' }).getByRole('button', { name: 'Restore default' }).click();
   await expect(page.getByRole('button', { name: 'Design System', exact: true })).toBeVisible();
+});
+
+test('applies an edited Claims rule with its TypeScript builder generic', async ({ page }) => {
+  await start(page, '/?scenario=claims');
+  const authorization = page.getByRole('region', { name: 'Authorization' });
+  const source = authorization.locator('code');
+  await expect(source).toContainText('export function rulesFor(user)');
+  await expect(source).toContainText('new AbilityBuilder<Ability<string>>(Ability)');
+  const draft = (await source.textContent())!
+    .replace('{ can, build }', '{ can, cannot, build }')
+    .replace('  return build();', "  cannot('update:project');\n  return build();");
+
+  await authorization.getByRole('button', { name: 'Edit ability' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Edit ability' });
+  await dialog.getByRole('textbox', { name: 'Ability definition' }).fill(draft);
+  await dialog.getByRole('button', { name: 'Save & apply' }).click();
+
+  await expect(authorization.getByRole('status')).toContainText('Ability applied');
+  const atlas = page.getByRole('row').filter({ hasText: 'Atlas API' });
+  await expect(atlas.getByRole('button', { name: /Edit/ })).toBeDisabled();
+  const result = await request(page, '/projects/atlas', {
+    scenario: 'claims', method: 'PATCH', body: { name: 'Denied update' },
+  });
+  expect(result.status).toBe(403);
 });
 
 test('honors reduced motion when switching tabs', async ({ page }) => {

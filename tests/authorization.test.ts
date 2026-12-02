@@ -23,7 +23,7 @@ const expectedUpdates: Record<ScenarioId, string[][]> = {
   actions: [['atlas', 'studio', 'beacon', 'orbit-launch'], ['atlas', 'studio', 'beacon', 'orbit-launch'], [], []],
   rbac: [['atlas', 'studio', 'beacon', 'orbit-launch'], ['atlas', 'studio', 'beacon', 'orbit-launch'], [], []],
   abac: [['atlas', 'studio', 'beacon'], ['orbit-launch'], [], []],
-  rebac: [['atlas'], ['orbit-launch'], ['beacon'], []],
+  rebac: [['atlas', 'studio'], ['orbit-launch'], ['beacon'], []],
 };
 const modes: RelationshipMode[] = ['denormalized', 'sql'];
 const actions: Action[] = ['read', 'create', 'update', 'delete', 'manage'];
@@ -81,13 +81,16 @@ it('preserves ordered allow and deny rules, including a higher-priority exceptio
 describe('ReBAC policy examples', () => {
   let scenario: NonNullable<ReturnType<typeof findScenario>>;
   beforeAll(() => { scenario = findScenario('rebac')!; });
-  it('uses tenant and project administrator membership in SQL mode', () => {
+  it.each([
+    ['denormalized', ['tenant-1', 'alice']],
+    ['sql', ['tenant-1', 'alice', 'projectAdmin']],
+  ] as const)('uses tenant and project administrator membership in %s mode', (mode, expectedParams) => {
     const alice = seed.identities[0];
-    const ability = scenario.ability(alice, 'sql');
+    const ability = scenario.ability(alice, mode);
     const allowed = seed.projects.filter(project => inspectAbility(ability, 'rebac', 'update', 'Project', project).allowed);
     expect(allowed.map(project => project.id)).toEqual(['atlas', 'studio']);
     const { sql, params } = accessibleBy(ability, 'rebac', 'update', 'Project');
     expect(sql).toContain('EXISTS');
-    expect(params).toEqual(['tenant-1', 'alice', 'projectAdmin']);
+    expect(params).toEqual(expectedParams);
   });
 });

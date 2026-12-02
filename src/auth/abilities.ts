@@ -59,7 +59,6 @@ export const definitions: Record<ScenarioId, (user: Identity, mode: Relationship
       can('update', 'Project', {
         ...tenant,
         projectAdminIds: { $in: [user.id] },
-        workspaceMemberIds: { $in: [user.id] },
       });
     } else {
       can('update', 'Project', {

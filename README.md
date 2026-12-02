@@ -15,19 +15,22 @@ Open the URL Vite prints. The standalone app supports links such as `/?scenario=
 
 - In **ABAC**, switch between Alice and Noah. Both are project administrators, and each sees the projects in their tenant.
 - Switch to Maya, whose **Edit** control is disabled on Atlas API. Open **Compose request** in the inspector and submit the prefilled `PATCH /projects/atlas`. The API returns `403`. The Trace tab shows the identity lookup, the denied CASL check, the SQL filter that returned zero rows, and the final response.
-- In **ReBAC**, Alice can edit Design System in **SQL relations** mode because she has a project administrator membership. In **Denormalized** mode she also needs to belong to Design. Switch to Eli, open **Relationships** on the Design workspace, grant Alice workspace membership, then switch back to Alice and try again. Revoking her project administrator membership removes the grant in both modes.
+- In **ReBAC**, Alice can edit Design System in both **Denormalized** and **SQL relations** mode because she is a project admin in the same tenant. She can edit even though she isn’t a member of the Design workspace. Switch to Eli and open **Members** on the Design System row to remove Alice. Switch back to Alice to see that **Edit project** is disabled in both modes.
+- To create a simulated identity, select **Add user** next to **Acting as** and enter a name, role, and tenant. The new user appears in the identity selector and in membership pickers for that tenant. Users are saved in the current scenario and removed when you reset it.
 
 ## Edit an ability
 
-Open **Authorization → Ability → Edit ability**, change the function, and select **Save & apply**. For example, in ABAC add `cannot` to the AbilityBuilder destructuring and put this rule just before `return build()`:
+Under **Permission definition** in the **Authorization** panel, select **Edit ability**. Every scenario displays one named export, `export function rulesFor(user)`. ReBAC uses `export function rulesFor(user, mode)` to support both relationship modes.
+
+In ABAC, add `cannot` to the `AbilityBuilder` destructuring and place the following rule just before `return build()`.
 
 ```ts
 cannot('update', 'Project', { id: 'atlas' });
 ```
 
-The Edit control for Atlas API becomes unavailable, and a manual PATCH returns 403. The worker validates the source for every simulated identity and both relationship modes before saving. It stores the policy with the current scenario in the session's SQLite snapshot, so edits survive a reload. **Restore default** clears the override and keeps your project data. Resetting the scenario restores both its data and policy.
+Select **Save & apply**. The Edit control for Atlas API becomes unavailable, and a manual PATCH returns 403. The worker validates the source for every simulated identity and, in ReBAC, both relationship modes before saving. It stores the policy with the current scenario in the session's SQLite snapshot, so edits survive a reload. **Restore default** clears the override and keeps your project data. Resetting the scenario restores both its data and policy.
 
-The editor highlights TypeScript and accepts the subset used in the scenario definitions. Keep the scenario function and its builder setup, add `can` and `cannot` calls, and use direct user fields, `const` values, or simple `if/else` expressions. Conditions support equality and membership on the playground's resource fields, including `$elemMatch` on normalized memberships. The app builds CASL rules from the parsed syntax tree. The inspector highlights CASL calls, executed SQL, and JSON payloads.
+The editor parses and highlights TypeScript and validates edits against a restricted syntax. Keep the `rulesFor` export, its parameters, and its `AbilityBuilder` setup. Claims uses `new AbilityBuilder<Ability<string>>(Ability)` with action-only rules such as `can('read:project')`. You can add `can` and `cannot` calls and use direct user fields, `const` values, or simple `if/else` statements. Conditions support equality and membership on the playground's resource fields, including `$elemMatch` on normalized memberships. The app builds CASL rules from the parsed syntax tree. The inspector highlights CASL calls, executed SQL, and JSON payloads.
 
 ## Scenarios
 
@@ -37,7 +40,7 @@ The editor highlights TypeScript and accepts the subset used in the scenario def
 | `actions` | Read or update a `Project`, and manage a `Workspace` |
 | `rbac` | Project administrators update projects. Workspace administrators manage workspaces. |
 | `abac` | The RBAC grants apply within the simulated identity's tenant. |
-| `rebac` | Project updates depend on the tenant and either denormalized relationship attributes or normalized project administrator memberships. |
+| `rebac` | Project admin membership grants edit access within the tenant. Both modes apply the same rule using different data representations. |
 
 The scenarios preserve the grants in the CASL homepage examples. Each example has identities that exercise granted and denied actions. No homepage scenario grants project creation or deletion, so the controls are disabled and the API denies direct requests. Workspace administrators can create, rename, and delete empty workspaces where their rules grant access. [CASL homepage](https://casl.js.org/) · [Homepage source](https://github.com/stalniy/casl/blob/0bb4cf482b493016c746f8a8bcda3c5e0b8cef1f/docs-src/src/content/app/en.yml)
 
@@ -139,7 +142,7 @@ All events bubble and cross shadow boundaries. Event details include `session`.
 
 ## Architecture
 
-- `src/scenarios/` describes each scenario, its identities, seed, and capability configuration. `src/auth/` holds the shared permission definitions and CASL object checks. The Authorization panel imports the actual TypeScript source through Vite's raw imports.
+- `src/scenarios/` describes each scenario, its identities, seed, and capability configuration. `src/auth/` holds the shared permission definitions and CASL object checks. The Authorization panel uses Vite's raw import to extract the active scenario's definition and display it as the named export `rulesFor`.
 - `src/app/` supplies domain types and the native fetch client. `src/components/` implements the project manager and the full and compact layouts.
 - `src/api/` validates HTTP input, resolves the simulated identity from the SQLite users table, and builds the ability independently. Collection and candidate lookups use SQL authorization predicates. Updates and deletes reapply the predicate in the write statement. The API checks the current and proposed record on updates.
 - `src/db/` contains the SQLite schema, predicate adapter, and persistence. The worker initializes SQLite WASM on the first database request. Each request opens the latest snapshot. Writes are serialized by session, with Web Locks across workers where available. Successful mutations receive a response after IndexedDB confirms the snapshot transaction. If a write to IndexedDB fails, the worker discards the temporary connection and later requests reopen the previous durable snapshot. Snapshots are keyed by session, schema version, and scenario.

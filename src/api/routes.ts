@@ -10,6 +10,8 @@ import { registerGetHealth } from './routes/get-health';
 import { registerGetAbility } from './routes/get-ability';
 import { registerPutAbility } from './routes/put-ability';
 import { registerDeleteAbility } from './routes/delete-ability';
+import { registerListUsers } from './routes/list-users';
+import { registerPostUser } from './routes/post-user';
 import { registerListProjects } from './routes/list-projects';
 import { registerGetProject } from './routes/get-project';
 import { registerDeleteProject } from './routes/delete-project';
@@ -52,6 +54,8 @@ export function createApi(basePath: string, sessions: DatabaseSessions) {
   registerGetAbility(app, use);
   registerPutAbility(app, use);
   registerDeleteAbility(app, use);
+  registerListUsers(app, use);
+  registerPostUser(app, use);
   registerListProjects(app, use);
   registerGetProject(app, use);
   registerDeleteProject(app, use);

@@ -21,7 +21,7 @@ export const scenarios: Scenario[] = [
   { id: 'abac', label: 'ABAC', seed, ability: definitions.abac,
     description: 'The same role grants access to different records. Switch between Alice and Noah to see tenant isolation in action.' },
   { id: 'rebac', label: 'ReBAC', seed, ability: definitions.rebac, relationships: true,
-    description: 'Project access can depend on workspace membership and administrator relationships. Use Eli to edit relationships, then switch identities to test the result.' },
+    description: 'Project admins can edit their projects within their tenant. Use Eli to change project membership, then switch identities to test access.' },
 ];
 
 export function findScenario(id: string) {

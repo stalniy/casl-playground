@@ -1,13 +1,18 @@
-import { AbilityBuilder, createMongoAbility, type MongoAbility } from '@casl/ability';
-import { parse, type Expression, type Statement } from 'acorn';
+import { Ability, AbilityBuilder, createMongoAbility, type AnyAbility, type MongoAbility } from '@casl/ability';
+import { tsPlugin } from '@sveltejs/acorn-typescript';
+import { Parser, type Expression, type Statement } from 'acorn';
 import type { Identity, RelationshipMode, ScenarioId } from '../app/domain';
+
+const abilityParser = Parser.extend(tsPlugin());
 
 export const maxAbilitySourceLength = 12_000;
 type Value = string | boolean | Value[] | { [key: string]: Value };
 type Values = Map<string, Value>;
-type Builder = AbilityBuilder<MongoAbility>;
+type Builder =
+  | { kind: 'claims'; ability: AbilityBuilder<Ability<string>> }
+  | { kind: 'subjects'; ability: AbilityBuilder<MongoAbility> };
 type Step = (values: Values, builder: Builder) => void;
-export type EditedAbility = (identity: Identity, mode: RelationshipMode) => MongoAbility;
+export type EditedAbility = (identity: Identity, mode: RelationshipMode) => AnyAbility;
 
 function fail(message: string): never {
   throw new Error(message);
@@ -99,35 +104,42 @@ function validateCondition(condition: Value, fields: string[]) {
   }
 }
 
-function rule(step: 'can' | 'cannot', args: Value[], builder: Builder, scenario: ScenarioId) {
-  const [rawAction, rawSubject, condition] = args;
-  const allowedActions = scenario === 'claims'
-    ? ['read:project', 'create:project', 'update:project', 'delete:project', 'manage:workspace']
-    : ['read', 'create', 'update', 'delete', 'manage'];
-  const allowedSubjects = scenario === 'claims' ? ['all'] : ['Project', 'Workspace', 'all'];
-  const rawRuleActions = Array.isArray(rawAction) ? rawAction : [rawAction];
-  const rawRuleSubjects = Array.isArray(rawSubject) ? rawSubject : [rawSubject];
+function ruleArgument(value: Value | undefined, allowed: string[], label: string): string | string[] {
+  const validate = (item: Value | undefined) => {
+    if (typeof item !== 'string' || !allowed.includes(item)) {
+      fail(`Use a supported ${label} for this scenario.`);
+    }
+    return item;
+  };
+  return Array.isArray(value) ? value.map(validate) : validate(value);
+}
 
-  const ruleActions = rawRuleActions.filter((action): action is string => {
-    if (typeof action !== 'string' || !allowedActions.includes(action)) {
-      fail('Use a supported action for this scenario.');
+function rule(step: 'can' | 'cannot', args: Value[], builder: Builder) {
+  const [rawAction, rawSubject, condition] = args;
+  if (builder.kind === 'claims') {
+    const action = ruleArgument(rawAction,
+      ['read:project', 'create:project', 'update:project', 'delete:project', 'manage:workspace'], 'action');
+    if (condition !== undefined) fail('Claims are unconditional. Use another scenario for resource conditions.');
+    // Older policies could explicitly pass the all subject.
+    if (rawSubject !== undefined) {
+      const subject = ruleArgument(rawSubject, ['all'], 'subject');
+      if (subject.length === 0) return;
     }
-    return true;
-  });
-  const ruleSubjects = rawRuleSubjects.filter((subject): subject is string => {
-    if (typeof subject !== 'string' || !allowedSubjects.includes(subject)) {
-      fail('Use a supported subject for this scenario.');
-    }
-    return true;
-  });
+    builder.ability[step](action);
+    return;
+  }
+
+  const action = ruleArgument(rawAction, ['read', 'create', 'update', 'delete', 'manage'], 'action');
+  const subject = ruleArgument(rawSubject, ['Project', 'Workspace', 'all'], 'subject');
   if (condition === undefined) {
-    builder[step](ruleActions, ruleSubjects);
+    builder.ability[step](action, subject);
   } else {
-    if (scenario === 'claims') fail('Claims are unconditional. Use another scenario for resource conditions.');
     const fields = ['id', 'name', 'tenantId'];
-    if (ruleSubjects.includes('Project')) fields.push('status', 'workspaceId', 'memberships', 'projectAdminIds', 'workspaceMemberIds');
+    if (Array.isArray(subject) ? subject.includes('Project') : subject === 'Project') {
+      fields.push('status', 'workspaceId', 'memberships', 'projectAdminIds', 'workspaceMemberIds');
+    }
     validateCondition(condition, fields);
-    builder[step](ruleActions, ruleSubjects, condition as Record<string, unknown>);
+    builder.ability[step](action, subject, condition as Record<string, unknown>);
   }
 }
 
@@ -157,11 +169,13 @@ function compileStatement(node: Statement, scenario: ScenarioId, bindings: strin
   }
   if (node.type === 'ExpressionStatement' && node.expression.type === 'CallExpression' && !node.expression.optional) {
     const { callee, arguments: args } = node.expression;
-    if (callee.type === 'Identifier' && (callee.name === 'can' || callee.name === 'cannot') && args.length >= 2 && args.length <= 3) {
+    const minArguments = scenario === 'claims' ? 1 : 2;
+    if (callee.type === 'Identifier' && (callee.name === 'can' || callee.name === 'cannot') &&
+        args.length >= minArguments && args.length <= 3) {
       const name = callee.name;
       if (!bindings.includes(name)) fail(`Add ${name} to the builder bindings.`);
       const getters = args.map(arg => arg.type === 'SpreadElement' ? fail('Use explicit rule arguments.') : expression(arg));
-      return (values, builder) => rule(name, getters.map(get => get(values)), builder, scenario);
+      return (values, builder) => rule(name, getters.map(get => get(values)), builder);
     }
   }
   return fail(`Unsupported statement (${node.type}). Use can, cannot, const, or if/else.`);
@@ -169,12 +183,15 @@ function compileStatement(node: Statement, scenario: ScenarioId, bindings: strin
 
 export function compileEditedAbility(source: string, scenario: ScenarioId): EditedAbility {
   if (source.length > maxAbilitySourceLength) fail('The ability definition exceeds the editor limit.');
-  const program = parse(source, { ecmaVersion: 'latest', sourceType: 'module' });
-  const [method] = program.body;
-  if (program.body.length !== 1 || method.type !== 'FunctionDeclaration' || method.id?.name !== scenario ||
-      method.async || method.generator) {
-    fail(`Keep the single function named ${scenario}.`);
+  const program = abilityParser.parse(source, { ecmaVersion: 'latest', sourceType: 'module', locations: true });
+  const [statement] = program.body;
+  const exported = statement?.type === 'ExportNamedDeclaration';
+  const method = exported ? statement.declaration : statement;
+  if (program.body.length !== 1 || method?.type !== 'FunctionDeclaration' || method.async || method.generator ||
+      (method.id?.name !== scenario && !(exported && method.id?.name === 'rulesFor'))) {
+    fail('Keep the single exported function named rulesFor.');
   }
+
   const names = method.params.map(param => param.type === 'Identifier' ? param.name : '');
   if (names[0] !== 'user' || (scenario === 'rebac' ? names.length !== 2 || names[1] !== 'mode' : names.length !== 1)) {
     fail('Keep the original user and relationship mode parameter names.');
@@ -183,10 +200,12 @@ export function compileEditedAbility(source: string, scenario: ScenarioId): Edit
   const declaration = setup?.type === 'VariableDeclaration' && setup.kind === 'const' && setup.declarations.length === 1
     ? setup.declarations[0] : undefined;
   const init = declaration?.init;
+  const factory = init?.type === 'NewExpression' ? init.arguments[0] : undefined;
   if (declaration?.id.type !== 'ObjectPattern' || init?.type !== 'NewExpression' ||
       init.callee.type !== 'Identifier' || init.callee.name !== 'AbilityBuilder' || init.arguments.length !== 1 ||
-      init.arguments[0].type !== 'Identifier' || init.arguments[0].name !== 'createMongoAbility') {
-    fail('Start with const { can, cannot, build } = new AbilityBuilder(createMongoAbility).');
+      factory?.type !== 'Identifier' || (factory.name !== 'createMongoAbility' && factory.name !== 'Ability')) {
+    const builder = scenario === 'claims' ? 'AbilityBuilder<Ability<string>>(Ability)' : 'AbilityBuilder(createMongoAbility)';
+    fail(`Start with const { can, build } = new ${builder}.`);
   }
   const bindings = declaration.id.properties.map(binding => {
     if (binding.type !== 'Property' || !binding.shorthand || binding.key.type !== 'Identifier') fail('Use shorthand builder bindings.');
@@ -204,8 +223,10 @@ export function compileEditedAbility(source: string, scenario: ScenarioId): Edit
   return (identity, mode) => {
     const values: Values = new Map([['user', { ...identity }]]);
     if (scenario === 'rebac') values.set('mode', mode);
-    const builder = new AbilityBuilder(createMongoAbility);
+    const builder: Builder = scenario === 'claims'
+      ? { kind: 'claims', ability: new AbilityBuilder<Ability<string>>(Ability) }
+      : { kind: 'subjects', ability: new AbilityBuilder(createMongoAbility) };
     steps.forEach(step => step(values, builder));
-    return builder.build();
+    return builder.ability.build();
   };
 }

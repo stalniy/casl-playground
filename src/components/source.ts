@@ -6,8 +6,17 @@ export const uiSource = ui;
 
 export function abilitySource(id: ScenarioId) {
   const lines = abilities.split('\n');
-  const start = lines.findIndex(line => line.startsWith(`  ${id}(`));
+  const scenarioDeclaration = `  ${id}(`;
+  const start = lines.findIndex(line => line.startsWith(scenarioDeclaration));
   const end = lines.findIndex((line, index) => index > start && line === '  },');
-  const method = lines.slice(start, end + 1).map(line => line.slice(2)).join('\n');
-  return `function ${method.slice(0, -1)}`;
+  const method = lines
+    .slice(start, end + 1)
+    .map(line => {
+      const startIndex = line.startsWith(scenarioDeclaration)
+        ? scenarioDeclaration.length
+        : 2;
+      return line.slice(startIndex);
+    })
+    .join('\n');
+  return `export function rulesFor(${method.slice(0, -1)}`;
 }

@@ -32,7 +32,7 @@ export const playgroundStyle = css`
   .application .panel-head svg { color: var(--accent) }
   .identity { display: flex; justify-content: space-between; gap: .55rem; align-items: center; flex-wrap: wrap;
     padding: .6rem .8rem; border-bottom: 1px solid var(--border) }
-  .identity label { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap }
+  .identity label { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; min-width: 0; max-width: 100% }
   .identity select { max-width: 100% }
 
   .project-manager { display: grid; grid-template-columns: minmax(0, 27%) minmax(0, 1fr) }
@@ -91,6 +91,7 @@ export const playgroundStyle = css`
     border-top: 1px solid var(--border) }
   .project-table thead th:nth-child(2) { width: 5rem }
   .project-table thead th:last-child { width: 4.85rem }
+  .project-table.with-members thead th:last-child { width: 11rem }
   .project-table tbody tr:last-child > * { border-bottom-color: transparent }
   .project-table tbody tr:hover { background: color-mix(in srgb, var(--raised) 70%, var(--surface)) }
   .project-table tbody tr.chosen { background: color-mix(in srgb, var(--accent-bg) 48%, var(--surface)) }
@@ -117,6 +118,9 @@ export const playgroundStyle = css`
   }
   @container application (max-width: 22rem) {
     .workspace-actions .button-tip[data-tooltip]:first-child::after { inset-inline: 0 auto }
+    .project-table.with-members thead th:nth-child(2) { width: 4.25rem }
+    .project-table.with-members thead th:last-child { width: 9.65rem }
+    .project-members-action svg { display: none }
   }
   .modal {
     width: min(36rem, calc(100% - 1.5rem)); max-width: none; max-height: calc(100dvh - 1.5rem);
@@ -130,9 +134,14 @@ export const playgroundStyle = css`
   .dialog-body { padding: 1rem }
   .dialog-body label { display: grid; gap: .26rem; min-width: 0 }
   .dialog-body form > .group { align-items: end; gap: .7rem }
+  .add-user-form > .group { margin-top: .7rem }
   .dialog-body input, .dialog-body select { max-width: 100% }
   .dialog-actions { margin-top: 1rem; display: flex; justify-content: flex-end; gap: .5rem; flex-wrap: wrap }
   .dialog-error { margin-top: .8rem; overflow-wrap: anywhere }
+  .project-member-list { list-style: none; margin: .35rem 0 0; padding: 0 }
+  .project-member-list li { display: flex; align-items: center; justify-content: space-between;
+    gap: .6rem; padding: .4rem 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere }
+  .project-member-form { margin-top: 1rem }
   .growing-field { flex: 1 1 12rem }
   .authorize .body { padding-bottom: .9rem; resize: vertical; overflow: auto; min-height: 13rem; height: 25rem; max-height: 52rem }
   .authorization-summary { padding: .63rem; background: var(--raised); border: 1px solid var(--border); border-radius: 7px; margin-bottom: .65rem }

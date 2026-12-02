@@ -5,7 +5,8 @@ import { ifDefined } from 'lit/directives/if-defined.js';
 import { keyed } from 'lit/directives/keyed.js';
 import { repeat } from 'lit/directives/repeat.js';
 import { execute, readResponse, replayDraft, type RequestDraft, type Selection } from '../app/client';
-import type { Action, Project, RelationshipMode, ResourceType, ScenarioId, Workspace } from '../app/domain';
+import { roles, type Action, type Project, type RelationshipMode, type ResourceType, type Role,
+  type ScenarioId, type UserDirectory, type Workspace } from '../app/domain';
 import { compileEditedAbility } from '../auth/edited-ability';
 import { inspectAbility } from '../auth/enforcement';
 import type { HttpTrace } from '../inspector/types';
@@ -24,6 +25,8 @@ import { theme } from './theme';
 type Area = 'Application' | 'Authorization' | 'Inspector';
 type Layer = 'Ability' | 'UI';
 type Decide = (action: Action, type: ResourceType, record?: Workspace | Project) => ReturnType<typeof inspectAbility>;
+
+const roleLabels: Record<Role, string> = { viewer: 'Viewer', projectAdmin: 'Project admin', workspaceAdmin: 'Workspace admin' };
 
 const iconPaths = {
   layout: 'M3 5h18v14H3Zm0 4h18M9 9v10',
@@ -44,9 +47,10 @@ type Editor = { type: ResourceType; record?: Workspace | Project; remove?: boole
 type ComposerDialog = { kind: 'composer'; replay?: { draft: RequestDraft; selection: Selection } };
 type Dialog =
   | { kind: 'record'; editor: Editor }
-  | { kind: 'relationships'; workspace: Workspace }
+  | { kind: 'workspace-members'; workspace: Workspace }
+  | { kind: 'project-members'; project: Project }
   | { kind: 'reset'; operation: 'reset' | 'reset-all' }
-  | { kind: 'ability' | 'restore-ability' }
+  | { kind: 'add-user' | 'ability' | 'restore-ability' }
   | ComposerDialog;
 
 export class CaslPlayground extends LitElement {
@@ -57,7 +61,7 @@ export class CaslPlayground extends LitElement {
     workerUrl: { attribute: 'worker-url' }, workerScope: { attribute: 'worker-scope' },
     identity: { reflect: true, useDefault: true }, relationships: { reflect: true, useDefault: true },
     _runtime: { state: true }, _error: { state: true }, _loading: { state: true },
-    _projects: { state: true }, _workspaces: { state: true }, _area: { state: true },
+    _projects: { state: true }, _workspaces: { state: true }, _directory: { state: true }, _area: { state: true },
     _workspaceId: { state: true }, _workspaceProjects: { state: true }, _workspaceError: { state: true },
     _abilitySource: { state: true }, _abilityDraft: { state: true }, _abilityStatus: { state: true },
     _layer: { state: true }, _resource: { state: true },
@@ -81,6 +85,7 @@ export class CaslPlayground extends LitElement {
   private _loading = true;
   private _projects: Project[] = [];
   private _workspaces: Workspace[] = [];
+  private _directory?: { scope: string; data: UserDirectory };
   private _workspaceId = '';
   private _workspaceProjects?: Project[];
   private _workspaceError = '';
@@ -113,13 +118,15 @@ export class CaslPlayground extends LitElement {
   #handles = new Set<string>();
 
   get #scenario() { return findScenario(this.scenario) ?? scenarios[3]; }
-  get #user() { return this.#scenario.seed.identities.find(user => user.id === this.identity) ?? this.#scenario.seed.identities[0]; }
+  get #directory() { return this._directory?.scope === this.#scopeKey ? this._directory.data : undefined; }
+  get #users() { return this.#directory?.users ?? this.#scenario.seed.identities; }
+  get #user() { return this.#users.find(user => user.id === this.identity) ?? this.#users[0]; }
   get #selection() {
     return { scenario: this.#scenario.id, identity: this.#user.id, session: this.session ?? this.#instance,
       relationships: this.relationships === 'sql' ? 'sql' : 'denormalized' } as const;
   }
-  get #policyKey() { return json([this.#connectionKey, this.#selection.session, this.#scenario.id]); }
-  get #appliedSource() { return this.#policyKey === this.#policyContext ? this._abilitySource : null; }
+  get #scopeKey() { return json([this.#connectionKey, this.session ?? this.#instance, this.#scenario.id]); }
+  get #appliedSource() { return this.#scopeKey === this.#policyContext ? this._abilitySource : null; }
   get #connectionKey() { return json([this.apiBase, this.workerUrl, this.workerScope]); }
   get #ready() { return this._runtime === 'ready'; }
 
@@ -280,15 +287,22 @@ export class CaslPlayground extends LitElement {
     }
     this._error = '';
     try {
+      const scope = this.#scopeKey;
+      // The seed identity still exists after a reset, even when the last selected user was removed.
+      const directory = await this.#request({ method: 'GET', path: '/users' }, 'list-users', controller.signal, {
+        ...this.#selection, identity: this.#scenario.seed.identities[0].id,
+      }).then(readResponse<UserDirectory>);
+      if (controller.signal.aborted || scope !== this.#scopeKey) return;
+      this._directory = { scope, data: directory };
       const [projects, workspaces, policy] = await Promise.all([
         this.#request({ method: 'GET', path: '/projects' }, 'list-projects', controller.signal).then(readResponse<Project[]>),
         this.#request({ method: 'GET', path: '/workspaces' }, 'list-workspaces', controller.signal).then(readResponse<Workspace[]>),
         this.#request({ method: 'GET', path: '/ability' }, 'read-ability', controller.signal).then(readResponse<{ source: string | null }>),
       ]);
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || scope !== this.#scopeKey) return;
       this._projects = projects;
       this._workspaces = workspaces;
-      this.#policyContext = this.#policyKey;
+      this.#policyContext = scope;
       this._abilitySource = policy.source;
       if (workspaces.some(workspace => workspace.id === this._workspaceId)) {
         await this.#filterProjects(this._workspaceId);
@@ -359,8 +373,8 @@ export class CaslPlayground extends LitElement {
       }
       await readResponse(response);
       if (this.#opToken !== op || !this.isConnected) return;
-      this.#closeDialog();
       await this.#refresh();
+      if (this.#opToken === op) this.#closeDialog();
     } catch (error) {
       if (this.#opToken === op) this._dialogError = error instanceof Error ? error.message : String(error);
     } finally {
@@ -507,8 +521,8 @@ export class CaslPlayground extends LitElement {
       <div class="workspace-actions">
         ${this.#canButton('Settings', decide('update', 'Workspace', workspace),
           () => this.#openDialog({ kind: 'record', editor }), { icon: 'edit' })}
-        ${this.#scenario.relationships ? this.#canButton('Members', decide('manage', 'Workspace', workspace),
-          () => this.#openDialog({ kind: 'relationships', workspace }), { icon: 'members' }) : nothing}
+        ${this.#scenario.relationships ? this.#canButton('Workspace members', decide('manage', 'Workspace', workspace),
+          () => this.#openDialog({ kind: 'workspace-members', workspace }), { icon: 'members' }) : nothing}
         ${this.#canButton('Delete workspace', decide('delete', 'Workspace', workspace),
           () => this.#openDialog({ kind: 'record', editor: { ...editor, remove: true } }),
           { icon: 'delete', className: 'danger', iconOnly: true })}
@@ -516,20 +530,25 @@ export class CaslPlayground extends LitElement {
     </header>`;
   }
 
-  #projectTable(projects: Project[], workspaceNames: Map<string, string>, allProjects: boolean, decide: Decide) {
-    return html`<table class="project-table" aria-labelledby="project-list-heading">
+  #projectTable(projects: Project[], workspaces: Map<string, Workspace>, allProjects: boolean, decide: Decide) {
+    const showMembers = this.#scenario.relationships;
+    return html`<table class="project-table ${showMembers ? 'with-members' : ''}" aria-labelledby="project-list-heading">
       <thead><tr><th scope="col">Project</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
       <tbody>
         ${repeat(projects, project => project.id, project => {
           const chosen = this._resource?.type === 'Project' && this._resource.id === project.id;
+          const workspace = workspaces.get(project.workspaceId);
           return html`<tr class="project-row ${chosen ? 'chosen' : ''}">
             <th scope="row">
               <button class="project-name" title="Inspect resource attributes" aria-pressed=${chosen}
                 @click=${() => this.#inspectResource('Project', project)}>${project.name}</button>
-              ${allProjects ? html`<small class="project-workspace">${workspaceNames.get(project.workspaceId) ?? 'Restricted workspace'}</small>` : nothing}
+              ${allProjects ? html`<small class="project-workspace">${workspace?.name ?? 'Restricted workspace'}</small>` : nothing}
             </th>
             <td><span class="project-status" data-status=${project.status}>${project.status}</span></td>
             <td><div class="project-actions">
+              ${showMembers ? this.#canButton('Members', decide('manage', 'Workspace', workspace),
+                () => this.#openDialog({ kind: 'project-members', project }),
+                { icon: 'members', className: 'project-members-action', unavailable: workspace ? undefined : 'This workspace is restricted.' }) : nothing}
               ${this.#canButton('Edit project', decide('update', 'Project', project),
                 () => this.#openDialog({ kind: 'record', editor: { type: 'Project', record: project } }), { icon: 'edit', iconOnly: true })}
               ${this.#canButton('Delete project', decide('delete', 'Project', project),
@@ -543,12 +562,12 @@ export class CaslPlayground extends LitElement {
   }
 
   #applicationProjects(decide: Decide) {
-    const workspace = this._workspaces.find(row => row.id === this._workspaceId);
+    const workspaces = new Map(this._workspaces.map(row => [row.id, row]));
+    const workspace = workspaces.get(this._workspaceId);
     const projects = workspace ? this._workspaceProjects : this._projects;
     const loading = this._loading || (projects === undefined && !this._workspaceError);
     const counts = new Map<string, number>();
     for (const project of this._projects) counts.set(project.workspaceId, (counts.get(project.workspaceId) ?? 0) + 1);
-    const workspaceNames = new Map(this._workspaces.map(row => [row.id, row.name]));
     return html`<div class="project-manager">
       ${this.#workspaceNavigation(counts, decide)}
       <div class="project-content">
@@ -567,7 +586,7 @@ export class CaslPlayground extends LitElement {
           <p role="alert">Couldn’t load projects. ${this._workspaceError}</p>
           <button @click=${() => this.#filterProjects(workspace.id)}>Retry</button>
         </div>` : loading ? html`<p class="project-list-state" role="status">Loading projects…</p>`
-          : projects?.length ? this.#projectTable(projects, workspaceNames, !workspace, decide)
+          : projects?.length ? this.#projectTable(projects, workspaces, !workspace, decide)
           : html`<p class="project-list-state">No projects visible to this identity.</p>`}
       </div>
     </div>`;
@@ -612,26 +631,84 @@ export class CaslPlayground extends LitElement {
     </form>`;
   }
 
-  #relationshipEditor(workspace: Workspace) {
-    const people = this.#scenario.seed.identities.filter(person => person.tenantId === workspace.tenantId);
-    const projects = this._projects.filter(project => project.workspaceId === workspace.id);
+  #workspaceMembers(workspace: Workspace) {
+    const people = this.#users.filter(person => person.tenantId === workspace.tenantId);
     return html`<form @submit=${(event: SubmitEvent) => {
       event.preventDefault();
       const form = new FormData(event.currentTarget as HTMLFormElement);
-      const target = String(form.get('target'));
       const userId = String(form.get('user'));
       const enabled = form.get('operation') === 'grant';
-      const body = target === 'workspace' ? { kind: 'workspaceMember', userId, enabled } : { kind: 'projectAdmin', projectId: target, userId, enabled };
+      const body = { kind: 'workspaceMember', userId, enabled };
       void this.#mutate({ method: 'PATCH', path: `/workspaces/${workspace.id}/relationships`, body: json(body) }, 'edit-relationship');
     }}>
       <div class="group">
-        <label>Relationship<select name="target" autofocus><option value="workspace">Workspace member</option>
-          ${projects.map(project => html`<option value=${project.id}>${project.name} · project admin</option>`)}
-        </select></label>
-        <label>User<select name="user">${people.map(user => html`<option value=${user.id}>${user.name}</option>`)}</select></label>
+        <label>User<select name="user" autofocus>${people.map(user => html`<option value=${user.id}>${user.name}</option>`)}</select></label>
         <label>Change<select name="operation"><option value="grant">Grant</option><option value="revoke">Revoke</option></select></label>
       </div>
       ${this.#dialogActions('Apply change')}
+    </form>`;
+  }
+
+  #projectMembers(project: Project) {
+    const people = this.#users.filter(person => person.tenantId === project.tenantId);
+    const names = new Map(people.map(person => [person.id, person.name]));
+    const memberIds = new Set(project.memberships.map(member => member.userId));
+    const available = people.filter(person => !memberIds.has(person.id));
+    const change = (userId: string, enabled: boolean) => {
+      const body = { kind: 'projectAdmin', projectId: project.id, userId, enabled };
+      void this.#mutate({ method: 'PATCH', path: `/workspaces/${project.workspaceId}/relationships`, body: json(body) }, 'edit-relationship');
+    };
+    return html`
+      <h3 id="project-admins-heading">Project admins</h3>
+      ${memberIds.size ? html`<ul class="project-member-list" role="list" aria-labelledby="project-admins-heading">
+        ${[...memberIds].map(id => {
+          const name = names.get(id) ?? id;
+          return html`<li><span>${name}</span>
+            <button type="button" class="danger" aria-label=${`Remove ${name}`}
+              ?disabled=${this._dialogBusy || !this.#ready} @click=${() => change(id, false)}>Remove</button>
+          </li>`;
+        })}
+      </ul>` : html`<p class="meta">No project admins yet.</p>`}
+      ${available.length ? html`<form class="project-member-form" @submit=${(event: SubmitEvent) => {
+        event.preventDefault();
+        const form = new FormData(event.currentTarget as HTMLFormElement);
+        const userId = form.get('user');
+        if (typeof userId === 'string') change(userId, true);
+      }}>
+        <div class="group">
+          <label class="growing-field">User<select name="user" required autofocus ?disabled=${this._dialogBusy}>
+            <option value="" selected disabled>Choose a user</option>
+            ${available.map(person => html`<option value=${person.id}>${person.name}</option>`)}
+          </select></label>
+        </div>
+        ${this.#dialogActions('Add project admin')}
+      </form>` : html`
+        <p class="meta project-member-form">Everyone in this tenant is already a project admin.</p>
+        <div class="dialog-actions">
+          <button type="button" ?disabled=${this._dialogBusy} @click=${() => this.#dismissDialog()}>Close</button>
+        </div>
+      `}
+    `;
+  }
+
+  #addUserForm() {
+    const tenants = this.#directory?.tenants ?? [];
+    return html`<form class="add-user-form" @submit=${(event: SubmitEvent) => {
+      event.preventDefault();
+      const form = new FormData(event.currentTarget as HTMLFormElement);
+      const body = { name: form.get('name'), role: form.get('role'), tenantId: form.get('tenant') };
+      void this.#mutate({ method: 'POST', path: '/users', body: json(body) }, 'add-user');
+    }}>
+      <label>Name <input name="name" required autofocus maxlength="80" ?disabled=${this._dialogBusy}></label>
+      <div class="group">
+        <label class="growing-field">Role <select name="role" ?disabled=${this._dialogBusy}>
+          ${roles.map(role => html`<option value=${role}>${roleLabels[role]}</option>`)}
+        </select></label>
+        <label class="growing-field">Tenant <select name="tenant" ?disabled=${this._dialogBusy}>
+          ${tenants.map(tenant => html`<option value=${tenant} ?selected=${tenant === this.#user.tenantId}>${tenant}</option>`)}
+        </select></label>
+      </div>
+      ${this.#dialogActions('Add user', false, !tenants.length)}
     </form>`;
   }
 
@@ -685,10 +762,16 @@ export class CaslPlayground extends LitElement {
   #permissionSource() {
     const code = this.#appliedSource ?? abilitySource(this.#scenario.id);
     return html`
-      <div class="code-heading group"><h3>Permission definition <small> · TypeScript</small></h3>
+      <div class="code-heading group"><h3>Permission definition</h3>
         <div class="group">
-          ${this.#appliedSource ? html`<button aria-haspopup="dialog" ?disabled=${!this.#ready}
-            @click=${() => this.#openDialog({ kind: 'restore-ability' })}>Restore default</button>` : nothing}
+          ${this.#appliedSource
+            ? html`
+              <button
+                aria-haspopup="dialog"
+                ?disabled=${!this.#ready}
+                @click=${() => this.#openDialog({ kind: 'restore-ability' })}
+              >Restore default</button>`
+            : nothing}
           <button aria-haspopup="dialog" ?disabled=${!this.#ready} @click=${() => {
             this._abilityDraft = code;
             this._abilityStatus = '';
@@ -725,8 +808,12 @@ export class CaslPlayground extends LitElement {
           confirm: remove, body: this.#editor(dialog.editor),
         };
       }
-      case 'relationships':
-        return { title: `Relationships · ${dialog.workspace.name}`, body: this.#relationshipEditor(dialog.workspace) };
+      case 'workspace-members':
+        return { title: `Workspace members · ${dialog.workspace.name}`, body: this.#workspaceMembers(dialog.workspace) };
+      case 'project-members':
+        return { title: `Project members · ${dialog.project.name}`, body: this.#projectMembers(dialog.project) };
+      case 'add-user':
+        return { title: 'Add user', body: this.#addUserForm() };
       case 'reset': {
         const all = dialog.operation === 'reset-all';
         return {
@@ -850,8 +937,12 @@ export class CaslPlayground extends LitElement {
           <p>Inspect the same CASL rules in the UI, API, and SQLite.</p>
         </div></div>
         <section class="scenario" aria-label="Authorization scenarios">
-          <div class="tabs" aria-label="Scenarios">${scenarios.map(item => html`<button
-            aria-pressed=${scenario.id === item.id} @click=${() => this.#tab('.scenario-info', () => { this.scenario = item.id; })}>${item.label}</button>`)}</div>
+          <div class="tabs" aria-label="Scenarios">
+            ${scenarios.map(item => html`<button
+              aria-pressed=${scenario.id === item.id}
+              @click=${() => this.#tab('.scenario-info', () => { this.scenario = item.id; })}
+            >${item.label}</button>`)}
+          </div>
           <div class="scenario-info">
             ${keyed(scenario.id, html`<p class="tab-enter">${scenario.description}</p>`)}
             ${scenario.relationships ? html`<label>Relationship approach
@@ -878,8 +969,12 @@ export class CaslPlayground extends LitElement {
             <div class="identity">
               <label>Acting as <select aria-label="Current user" @change=${(event: Event) => {
                 this.identity = (event.target as HTMLSelectElement).value;
-              }}>${scenario.seed.identities.map(identity => html`<option value=${identity.id} ?selected=${identity.id === user.id}>${identity.name} (${identity.role})</option>`)}</select></label>
-              <div class="group"><span class="pill good">${user.role}</span><span class="pill">${user.tenantId}</span></div>
+              }}>${this.#users.map(identity => html`<option value=${identity.id} ?selected=${identity.id === user.id}>${identity.name} (${identity.role})</option>`)}</select></label>
+              <div class="group">
+                <span class="pill good">${user.role}</span><span class="pill">${user.tenantId}</span>
+                <button class="app-action" type="button" aria-haspopup="dialog" ?disabled=${!this.#ready || this._loading || !this.#directory}
+                  @click=${() => this.#openDialog({ kind: 'add-user' })}>${icon('plus')}Add user</button>
+              </div>
             </div>
             ${this.#applicationProjects(decide)}
           </section>
