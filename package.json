@@ -1,0 +1,62 @@
+{
+  "name": "casl-playground",
+  "version": "0.0.1",
+  "description": "An interactive CASL authorization playground",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && tsc -p tsconfig.build.json",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:e2e": "npm run build && playwright test"
+  },
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "@casl/ability": "^7.1.3",
+    "@codemirror/commands": "^6.11.1",
+    "@codemirror/lang-javascript": "^6.2.5",
+    "@codemirror/lang-json": "^6.0.2",
+    "@codemirror/lang-sql": "^6.10.0",
+    "@codemirror/language": "^6.12.4",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.43.15",
+    "@hono/service-worker": "^1.0.1",
+    "@lezer/highlight": "^1.2.5",
+    "@ucast/core": "^2.0.0",
+    "@ucast/sql": "^0.3.0",
+    "acorn": "^8.19.0",
+    "hono": "^4.13.22",
+    "lit": "^3.3.3",
+    "sql.js": "^1.17.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.65.1",
+    "@types/node": "^26.6.7",
+    "@types/sql.js": "^1.16.1",
+    "eslint": "^10.15.0",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "vite": "^8.3.8",
+    "vitest": "^5.1.1"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/types/components/casl-playground.d.ts",
+      "import": "./dist/casl-playground.js"
+    },
+    "./worker-integration": {
+      "types": "./dist/types/runtime/worker-integration.d.ts",
+      "import": "./dist/worker-integration.js"
+    }
+  },
+  "engines": {
+    "node": "^22.13.0 || ^24.0.0 || >=26.0.0"
+  },
+  "files": [
+    "dist"
+  ]
+}

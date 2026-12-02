@@ -1,0 +1,93 @@
+import { AbilityBuilder, createMongoAbility } from '@casl/ability';
+import initSqlJs, { type Database } from 'sql.js';
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { Action, RelationshipMode, ResourceType, ScenarioId } from '../src/app/domain';
+import { inspectAbility } from '../src/auth/enforcement';
+import { accessibleBy, tableFor } from '../src/db/predicate';
+import { enableForeignKeys, initializeDatabase } from '../src/db/schema';
+import { queries } from '../src/db/queries';
+import { findScenario, scenarios } from '../src/scenarios';
+import { seed } from '../src/scenarios/seed';
+
+const sqlite = await initSqlJs();
+let db: Database;
+beforeEach(() => {
+  db = new sqlite.Database();
+  enableForeignKeys(db);
+  initializeDatabase(db, seed);
+});
+afterEach(() => db.close());
+
+const expectedUpdates: Record<ScenarioId, string[][]> = {
+  claims: [['atlas', 'studio', 'beacon', 'orbit-launch'], ['atlas', 'studio', 'beacon', 'orbit-launch'], [], []],
+  actions: [['atlas', 'studio', 'beacon', 'orbit-launch'], ['atlas', 'studio', 'beacon', 'orbit-launch'], [], []],
+  rbac: [['atlas', 'studio', 'beacon', 'orbit-launch'], ['atlas', 'studio', 'beacon', 'orbit-launch'], [], []],
+  abac: [['atlas', 'studio', 'beacon'], ['orbit-launch'], [], []],
+  rebac: [['atlas'], ['orbit-launch'], ['beacon'], []],
+};
+const modes: RelationshipMode[] = ['denormalized', 'sql'];
+const actions: Action[] = ['read', 'create', 'update', 'delete', 'manage'];
+const subjects: ResourceType[] = ['Project', 'Workspace'];
+
+describe.each(scenarios.map(scenario => [scenario.id, scenario] as const))('%s', (_id, scenario) => {
+  it.each(scenario.seed.identities)('applies the expected grants to $name', user => {
+    const index = scenario.seed.identities.indexOf(user);
+    const ability = scenario.ability(user, 'denormalized');
+    const accessible = (action: Action, type: ResourceType) => (type === 'Project' ? seed.projects : seed.workspaces)
+      .filter(record => inspectAbility(ability, scenario.id, action, type, record).allowed).map(record => record.id);
+    expect(accessible('update', 'Project')).toEqual(expectedUpdates[scenario.id][index]);
+    const restricted = scenario.id === 'abac' || scenario.id === 'rebac';
+    expect(accessible('read', 'Project')).toEqual(seed.projects.filter(project => !restricted || project.tenantId === user.tenantId).map(project => project.id));
+    const workspaceAdmin = ['claims', 'actions'].includes(scenario.id) ? ['alice', 'noah'].includes(user.id) : user.role === 'workspaceAdmin';
+    const workspaces = workspaceAdmin ? seed.workspaces.filter(workspace => !restricted || workspace.tenantId === user.tenantId).map(workspace => workspace.id) : [];
+    for (const action of actions) {
+      expect(accessible(action, 'Workspace')).toEqual(workspaces);
+    }
+    expect(accessible('create', 'Project')).toEqual([]);
+    expect(accessible('delete', 'Project')).toEqual([]);
+    expect(accessible('manage', 'Project')).toEqual([]);
+  });
+
+  it.each(modes)('matches actual SQLite queries using %s relationships', mode => {
+    for (const user of scenario.seed.identities) {
+      const ability = scenario.ability(user, mode);
+      for (const action of actions) {
+        for (const type of subjects) {
+          const records = type === 'Project' ? seed.projects : seed.workspaces;
+          const expected = records.filter(record => inspectAbility(ability, scenario.id, action, type, record).allowed).map(row => row.id);
+          const { sql, params } = accessibleBy(ability, scenario.id, action, type);
+          const actual = queries(db, []).all<{ id: string }>(`SELECT id FROM ${tableFor(type)} WHERE (${sql}) ORDER BY rowid`, params);
+          expect(actual.map(row => row.id), `${user.id} ${action} ${type}`).toEqual(expected);
+        }
+      }
+    }
+  });
+});
+
+it('preserves ordered allow and deny rules, including a higher-priority exception', () => {
+  const { can, cannot, build } = new AbilityBuilder(createMongoAbility);
+  can('read', 'Project');
+  cannot('read', 'Project', { tenantId: 'tenant-1' });
+  can('read', 'Project', { id: 'atlas' });
+  const { sql, params } = accessibleBy(build(), 'abac', 'read', 'Project');
+  expect(queries(db, []).all<{ id: string }>(`SELECT id FROM projects WHERE ${sql} ORDER BY id`, params).map(row => row.id))
+    .toEqual(['atlas', 'orbit-launch']);
+  cannot('read', 'Project');
+  can('read', 'Project', { id: 'studio' });
+  const exception = accessibleBy(build(), 'abac', 'read', 'Project');
+  expect(queries(db, []).all(`SELECT id FROM projects WHERE ${exception.sql}`, exception.params)).toEqual([{ id: 'studio' }]);
+});
+
+describe('ReBAC policy examples', () => {
+  let scenario: NonNullable<ReturnType<typeof findScenario>>;
+  beforeAll(() => { scenario = findScenario('rebac')!; });
+  it('uses tenant and project administrator membership in SQL mode', () => {
+    const alice = seed.identities[0];
+    const ability = scenario.ability(alice, 'sql');
+    const allowed = seed.projects.filter(project => inspectAbility(ability, 'rebac', 'update', 'Project', project).allowed);
+    expect(allowed.map(project => project.id)).toEqual(['atlas', 'studio']);
+    const { sql, params } = accessibleBy(ability, 'rebac', 'update', 'Project');
+    expect(sql).toContain('EXISTS');
+    expect(params).toEqual(['tenant-1', 'alice', 'projectAdmin']);
+  });
+});

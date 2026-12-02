@@ -1,0 +1,31 @@
+import { subject, type MongoAbility } from '@casl/ability';
+import type { Action, Project, ResourceType, ScenarioId, Workspace } from '../app/domain';
+
+export function ruleTarget(scenario: ScenarioId, action: Action, type: ResourceType) {
+  if (scenario !== 'claims') return { action, type };
+  const resource = type.toLowerCase();
+  const claim = type === 'Workspace' ? 'manage' : action;
+  return { action: `${claim}:${resource}`, type: 'all' };
+}
+
+export function inspectAbility(
+  ability: MongoAbility,
+  scenario: ScenarioId,
+  action: Action,
+  type: ResourceType,
+  record?: Workspace | Project,
+) {
+  const target = ruleTarget(scenario, action, type);
+  const attributes = record && scenario !== 'claims' ? { ...record } : undefined;
+  const object = attributes ? subject(type, { ...attributes }) : target.type;
+  const matching = ability.relevantRuleFor(target.action, object);
+  return {
+    action,
+    subject: type,
+    resourceId: record?.id,
+    call: { ...target, attributes },
+    allowed: ability.can(target.action, object),
+    matchingRule: matching?.origin,
+    relevantRules: ability.rulesFor(target.action, target.type).map(rule => rule.origin),
+  };
+}
