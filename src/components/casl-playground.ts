@@ -18,6 +18,7 @@ import './ability-editor';
 import type { AbilityEditor } from './ability-editor';
 import caslLogo from './casl-logo.png';
 import { highlighted } from './code';
+import { docsLink, scenarioDocsLink } from './docs-link';
 import { playgroundStyle } from './playground-style';
 import { abilitySource } from './source';
 import { transitionTab } from './tab-motion';
@@ -948,7 +949,10 @@ export class CaslPlayground extends LitElement {
         <h2 id="authorization-heading">
           <span aria-hidden="true">{ }</span> Authorization
         </h2>
-        <span class="pill mono">CASL</span>
+        <div class="group">
+          ${docsLink('guide/define-rules/#ability-builder-class', 'Define ability rules')}
+          <span class="pill mono">CASL</span>
+        </div>
       </div>
       <div class="body">
         ${keyed(this._layer, html`
@@ -1011,7 +1015,8 @@ export class CaslPlayground extends LitElement {
             >${item.label}</button>`)}
           </div>
           <div class="scenario-info">
-            ${keyed(scenario.id, html`<p class="tab-enter">${scenario.description}</p>`)}
+            ${keyed(scenario.id, html`<p class="tab-enter">${scenario.description}
+              ${scenarioDocsLink(scenario.id, this.relationships)}</p>`)}
             ${scenario.relationships ? html`<label>Relationship approach
               <select aria-label="Relationship approach" @change=${(event: Event) => {
                 this.relationships = (event.target as HTMLSelectElement).value as RelationshipMode;
@@ -1039,7 +1044,9 @@ export class CaslPlayground extends LitElement {
         </div>
         <div class="layout">
           <section class="panel application" data-active=${this._area === 'Application'} aria-labelledby="app-heading">
-            <div class="panel-head"><h2 id="app-heading">${icon('layout')} Application</h2><small>Project manager</small></div>
+            <div class="panel-head"><h2 id="app-heading">${icon('layout')} Application</h2>
+              <div class="group"><small>Project manager</small>${docsLink('guide/intro/#checking-logic', 'Check permissions')}</div>
+            </div>
             <div class="identity">
               <label>Acting as <select aria-label="Current user" @change=${(event: Event) => {
                 this.identity = (event.target as HTMLSelectElement).value;

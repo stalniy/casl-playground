@@ -48,7 +48,6 @@ export const definitions: Record<ScenarioId, (user: Identity, mode: Relationship
   },
   rebac(user, mode) {
     const { can, build } = new AbilityBuilder(createMongoAbility);
-    const tenant = { tenantId: user.tenantId };
 
     can('read', 'Project', { tenantId: user.tenantId });
     if (user.role === 'workspaceAdmin') {
@@ -57,12 +56,12 @@ export const definitions: Record<ScenarioId, (user: Identity, mode: Relationship
 
     if (mode === 'denormalized') {
       can('update', 'Project', {
-        ...tenant,
+        tenantId: user.tenantId,
         projectAdminIds: { $in: [user.id] },
       });
     } else {
       can('update', 'Project', {
-        ...tenant,
+        tenantId: user.tenantId,
         memberships: {
           // mapped to @ucast/sql `some` interpreter
           $elemMatch: { userId: user.id, role: 'projectAdmin' }

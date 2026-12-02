@@ -9,8 +9,10 @@ export const playgroundStyle = css`
   .brand { display: flex; align-items: center; gap: .68rem }
   .mark { width: 2.2rem; height: 2.2rem; flex: none }
   .brand strong { font-size: .98rem; letter-spacing: -.02em }
-  .examples-link { color: var(--accent); font-size: .875rem; padding: .38rem .25rem; text-underline-offset: .18em }
-  .examples-link:hover { color: var(--text) }
+  .examples-link, .docs-link { color: var(--accent); font-size: .875rem; text-underline-offset: .18em }
+  .examples-link { padding: .38rem .25rem }
+  .examples-link:hover, .docs-link:hover { color: var(--text) }
+  .panel-head .docs-link, .trace-step-head .docs-link { display: inline-flex; align-items: center; min-height: 1.5rem }
   .runtime { display: inline-flex; align-items: center; gap: .4rem; font-size: .81rem; color: var(--muted) }
   .runtime::before { content: ''; width: .43rem; height: .43rem; border-radius: 50%; background: currentColor }
   .runtime[data-state=ready] { color: var(--accent) }
@@ -22,7 +24,8 @@ export const playgroundStyle = css`
   .scenario { background: var(--surface); border: 1px solid var(--border); border-radius: 9px; margin-bottom: .85rem }
   .scenario .tabs { padding-left: .55rem }
   .scenario-info { padding: .65rem .85rem; display: flex; gap: .55rem 1rem; justify-content: space-between; align-items: center; flex-wrap: wrap }
-  .scenario-info p { color: var(--muted); font-size: .875rem }
+  .scenario-info p { flex: 1 1 34rem; color: var(--muted); font-size: .875rem }
+  .scenario-info .docs-link { display: inline-block; max-width: 100% }
   .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .93fr); gap: .85rem; align-items: start; min-height: 490px; }
   .panel { min-width: 0; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); overflow: hidden }
   .panel-head { background: var(--raised); border-bottom: 1px solid var(--border); padding: .58rem .8rem; display: flex; justify-content: space-between; align-items: center; gap: .5rem; flex-wrap: wrap }
@@ -221,6 +224,8 @@ export const playgroundStyle = css`
   }
   @container playground (max-width: 400px) {
     .runtime { display: none }
+    .scenario .tabs { flex-wrap: wrap; padding-inline: .4rem }
+    .scenario .tabs button { flex-shrink: 0; padding-inline: .3rem; font-size: .82rem }
     .request-row { grid-template-columns: 3rem minmax(0,1fr) 2rem 3.1rem }
     .main, .top-inner { padding-inline: .5rem }
   }

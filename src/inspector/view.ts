@@ -1,6 +1,7 @@
 import { html, nothing } from 'lit';
 import { keyed } from 'lit/directives/keyed.js';
 import { highlighted } from '../components/code';
+import { docsLink } from '../components/docs-link';
 import type { RequestDraft, Selection } from '../app/client';
 import type { ExecutionStep, HttpTrace } from './types';
 
@@ -78,7 +79,9 @@ function traceStep(step: ExecutionStep, trace: HttpTrace) {
       const { filter } = step;
       const args = [filter.scenario, filter.action, filter.subject].map(arg => JSON.stringify(arg)).join(', ');
       return html`
-        <div class="trace-step-head"><h3>Authorization predicate</h3><span class="pill">UCAST</span></div>
+        <div class="trace-step-head"><h3>Authorization predicate</h3><span class="pill">UCAST</span>
+          ${docsLink('advanced/ability-to-database-query/', 'Filter records with CASL')}
+        </div>
         <pre><code>${highlighted(`accessibleBy(ability, ${args})`, 'typescript')}</code></pre>
         <pre><code>${highlighted(filter.predicate, 'sql')}</code></pre>
         ${bindings(filter.params)}`;
@@ -119,6 +122,7 @@ export function inspector(view: InspectorView) {
     <div class="panel-head">
       <h2 id="inspector-heading"><span aria-hidden="true">≋</span> Request inspector</h2>
       <div class="group">
+        ${docsLink('advanced/debugging-testing/#debugging', 'Debug authorization')}
         <button @click=${view.clear} ?disabled=${!view.traces.length}>Clear</button>
         <button class="primary" aria-haspopup="dialog" ?disabled=${!view.ready} @click=${view.openComposer}>Compose request</button>
       </div>
