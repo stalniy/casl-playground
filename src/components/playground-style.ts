@@ -21,34 +21,103 @@ export const playgroundStyle = css`
   .scenario .tabs { padding-left: .55rem }
   .scenario-info { padding: .65rem .85rem; display: flex; gap: .55rem 1rem; justify-content: space-between; align-items: center; flex-wrap: wrap }
   .scenario-info p { color: var(--muted); font-size: .875rem }
-  .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .93fr); gap: .85rem; align-items: start }
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .93fr); gap: .85rem; align-items: start; min-height: 490px; }
   .panel { min-width: 0; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); overflow: hidden }
   .panel-head { background: var(--raised); border-bottom: 1px solid var(--border); padding: .58rem .8rem; display: flex; justify-content: space-between; align-items: center; gap: .5rem; flex-wrap: wrap }
   .panel-head h2 { display: flex; align-items: center; gap: .55rem }
   .panel-head h2 span { color: var(--accent); font-family: var(--p-mono) }
   .body { padding: .76rem .8rem }
-  .identity { display: flex; justify-content: space-between; gap: .6rem; align-items: center; flex-wrap: wrap;
-    background: var(--raised); border: 1px solid var(--border); border-radius: 7px; padding: .54rem .63rem }
+  .application { container: application / inline-size; overflow: visible }
+  .application .panel-head { border-start-start-radius: 8px; border-start-end-radius: 8px }
+  .application .panel-head svg { color: var(--accent) }
+  .identity { display: flex; justify-content: space-between; gap: .55rem; align-items: center; flex-wrap: wrap;
+    padding: .6rem .8rem; border-bottom: 1px solid var(--border) }
   .identity label { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap }
-  .section-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .45rem; padding: .87rem 0 .45rem }
-  .section-head h3 { display: flex; align-items: center; gap: .45rem }
-  .workspace-list, .project-list { list-style: none; margin: 0; padding: 0 }
-  .workspace-list { display: grid; gap: .55rem }
-  .workspace-group, .workspace-empty-list { border: 1px solid var(--border); border-radius: 7px; overflow: hidden }
-  .workspace-header { background: var(--raised) }
-  .workspace-header h4 { margin: 0; font-size: .9rem; font-weight: 650 }
-  .project-list { border-top: 1px solid var(--border); margin-inline-start: .72rem; border-inline-start: 1px solid var(--border) }
-  .project-row { padding-inline-start: .7rem }
-  .workspace-empty { padding: .5rem .75rem; border-top: 1px solid var(--border) }
-  .record { padding: .54rem .58rem; display: flex; justify-content: space-between; align-items: center; gap: .32rem .65rem; flex-wrap: wrap }
-  .record + .record { border-top: 1px solid var(--border) }
-  .record.chosen { background: color-mix(in srgb, var(--accent) 10%, var(--raised)) }
-  .record-title { min-width: 0; display: grid; gap: .15rem }
-  .record-title button { border: 0; font-weight: 650; color: var(--text); padding: 0; background: transparent; text-align: left; overflow-wrap: anywhere }
-  .record-title button:hover { color: var(--accent) }
-  .record-title small { overflow-wrap: anywhere }
-  .record .group { gap: .3rem }
-  .button-tip { display: inline-flex }
+  .identity select { max-width: 100% }
+
+  .project-manager { display: grid; grid-template-columns: minmax(0, 27%) minmax(0, 1fr) }
+  .project-manager ::selection { color: var(--accent); background: var(--accent-bg) }
+  .application svg { width: 1rem; height: 1rem; flex: none }
+  .workspace-navigation { min-width: 0; padding: .58rem .48rem .7rem; background: var(--raised); border-end-start-radius: 8px }
+  .workspace-nav-head { display: flex; align-items: center; justify-content: space-between; gap: .25rem;
+    margin-bottom: .28rem; padding-inline-start: .4rem }
+  .workspace-nav-head h3 { font-size: .79rem; font-weight: 650; color: var(--muted) }
+  .workspace-selector { display: none }
+  .workspace-links { display: grid; gap: .16rem }
+  .workspace-link { display: flex; width: 100%; align-items: center; text-align: start; gap: .4rem;
+    min-height: 2rem; padding: .28rem .4rem; border: 0; background: transparent; font-size: .81rem }
+  .workspace-link svg { color: var(--muted) }
+  .workspace-link:not(:disabled):hover { background: var(--surface) }
+  .workspace-link[aria-current=true], .workspace-link[aria-current=true]:hover {
+    color: var(--accent); background: var(--accent-bg); font-weight: 650;
+  }
+  .workspace-link[aria-current=true] svg { color: inherit }
+  .workspace-link-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+  .workspace-count { margin-inline-start: auto; font-size: .73rem; font-variant-numeric: tabular-nums }
+  .workspace-link:not([aria-current]) .workspace-count { color: var(--muted) }
+
+  .project-content { min-width: 0; padding-bottom: .35rem }
+  .workspace-heading, .project-list-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: .45rem .7rem; padding: .78rem .85rem }
+  .workspace-heading { border-bottom: 1px solid var(--border); align-items: flex-start }
+  .workspace-heading h3, .project-list-head h3 { font-size: 1.08rem; line-height: 1.25; letter-spacing: -.025em; overflow-wrap: anywhere }
+  .project-list-head h4 { margin: 0; font-size: .9rem }
+  .project-list-head .meta, .workspace-heading .meta { margin-top: .13rem; font-size: .77rem }
+  .workspace-actions, .project-actions { display: flex; align-items: center; gap: .18rem }
+  .workspace-actions { flex-wrap: wrap }
+  .app-action { display: inline-flex; align-items: center; justify-content: center; gap: .32rem;
+    min-height: 1.875rem; padding: .22rem .48rem; font-size: .78rem; white-space: nowrap }
+  .app-action.icon-action { width: 1.875rem; padding: 0; border-color: transparent; background: transparent }
+  .app-action.icon-action:not(:disabled):hover { background: var(--raised); border-color: var(--border) }
+  .workspace-nav-head .app-action:not(:disabled):hover { background: var(--surface) }
+  .app-action:disabled { color: var(--muted); opacity: .8 }
+  .app-action.primary:disabled { color: var(--muted); background: var(--raised); border-color: var(--border) }
+  .button-tip { display: inline-flex; position: relative; border-radius: 6px }
+  .button-tip[data-tooltip]::after {
+    content: attr(data-tooltip); display: none; position: absolute; z-index: 2;
+    inset-block-start: calc(100% + .28rem); inset-inline-end: 0; width: max-content; max-width: 12rem;
+    padding: .4rem .55rem; border-radius: 5px; background: var(--text); color: var(--surface);
+    font-size: .75rem; line-height: 1.4; pointer-events: none;
+  }
+  .button-tip[data-tooltip]:is(:hover, :focus-visible)::after { display: block }
+  .workspace-nav-head .button-tip[data-tooltip]::after { inset-inline: 0 auto }
+
+  .project-table { width: 100%; table-layout: fixed; border-spacing: 0; text-align: start; font-size: .8rem }
+  .project-table :is(th, td) { text-align: start; padding: .35rem .2rem; vertical-align: middle;
+    border-bottom: 1px solid var(--border) }
+  .project-table :is(th, td):first-child { padding-inline-start: .85rem }
+  .project-table :is(th, td):last-child { padding-inline-end: .7rem }
+  .project-table thead th { color: var(--muted); font-size: .73rem; font-weight: 600; background: var(--raised);
+    border-top: 1px solid var(--border) }
+  .project-table thead th:nth-child(2) { width: 5rem }
+  .project-table thead th:last-child { width: 4.85rem }
+  .project-table tbody tr:last-child > * { border-bottom-color: transparent }
+  .project-table tbody tr:hover { background: color-mix(in srgb, var(--raised) 70%, var(--surface)) }
+  .project-table tbody tr.chosen { background: color-mix(in srgb, var(--accent-bg) 48%, var(--surface)) }
+  .project-name { border: 0; background: transparent; padding: .16rem 0; text-align: start; font-size: .82rem;
+    font-weight: 650; line-height: 1.3; overflow-wrap: anywhere }
+  .project-name:hover, .project-name[aria-pressed=true] { color: var(--accent) }
+  .project-workspace { display: block; font-size: .74rem; font-weight: 400; overflow-wrap: anywhere }
+  .project-status { display: inline-flex; align-items: center; gap: .3rem; text-transform: capitalize; color: var(--muted) }
+  .project-status::before { content: ''; width: .36rem; height: .36rem; flex: none; border-radius: 50%; background: currentColor }
+  .project-status[data-status=active] { color: var(--accent) }
+  .project-status[data-status=planning]::before { background: var(--code-literal) }
+  .project-status[data-status=archived]::before { background: transparent; border: 1px solid currentColor }
+  .project-list-state { border-top: 1px solid var(--border); padding: 1.05rem .85rem; font-size: .82rem;
+    color: var(--muted); overflow-wrap: anywhere }
+  div.project-list-state { display: flex; align-items: center; gap: .55rem; color: var(--danger) }
+
+  @container application (max-width: 30rem) {
+    .project-manager { grid-template-columns: minmax(0, 1fr) }
+    .workspace-navigation { padding: .52rem .85rem; border: 0; border-radius: 0; border-bottom: 1px solid var(--border) }
+    .workspace-nav-head { padding: 0; margin: 0; gap: .45rem; justify-content: flex-start }
+    .workspace-nav-head h3, .workspace-links { display: none }
+    .workspace-selector { display: block; flex: 1; width: 100%; font-size: .81rem }
+    .workspace-nav-head .button-tip[data-tooltip]::after { inset-inline: auto 0 }
+  }
+  @container application (max-width: 22rem) {
+    .workspace-actions .button-tip[data-tooltip]:first-child::after { inset-inline: 0 auto }
+  }
   .modal {
     width: min(36rem, calc(100% - 1.5rem)); max-width: none; max-height: calc(100dvh - 1.5rem);
     padding: 0; color: var(--text); background: var(--surface); border: 1px solid var(--border);

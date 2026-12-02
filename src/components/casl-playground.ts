@@ -1,42 +1,43 @@
-import type { MongoAbility } from '@casl/ability';
+import type { AnyAbility } from '@casl/ability';
 import { LitElement, html, nothing, type PropertyValues } from 'lit';
 import { guard } from 'lit/directives/guard.js';
-import { repeat } from 'lit/directives/repeat.js';
-import { keyed } from 'lit/directives/keyed.js';
 import { ifDefined } from 'lit/directives/if-defined.js';
-import { compileEditedAbility } from '../auth/edited-ability';
-import { inspectAbility } from '../auth/enforcement';
+import { keyed } from 'lit/directives/keyed.js';
+import { repeat } from 'lit/directives/repeat.js';
 import { execute, readResponse, replayDraft, type RequestDraft, type Selection } from '../app/client';
 import type { Action, Project, RelationshipMode, ResourceType, ScenarioId, Workspace } from '../app/domain';
-import { findScenario, scenarios } from '../scenarios';
-import { connectRuntime } from '../runtime/register';
-import { defaultApiBase, traceMessage } from '../runtime/protocol';
-import { inspector, json, requestComposer } from '../inspector/view';
+import { compileEditedAbility } from '../auth/edited-ability';
+import { inspectAbility } from '../auth/enforcement';
 import type { HttpTrace } from '../inspector/types';
-import { theme } from './theme';
-import { playgroundStyle } from './playground-style';
-import { abilitySource, uiSource } from './source';
-import { highlighted } from './code';
-import { transitionTab } from './tab-motion';
-import type { AbilityEditor } from './ability-editor';
+import { inspector, json, requestComposer } from '../inspector/view';
+import { defaultApiBase, traceMessage } from '../runtime/protocol';
+import { connectRuntime } from '../runtime/register';
+import { findScenario, scenarios } from '../scenarios';
 import './ability-editor';
+import type { AbilityEditor } from './ability-editor';
+import { highlighted } from './code';
+import { playgroundStyle } from './playground-style';
+import { abilitySource } from './source';
+import { transitionTab } from './tab-motion';
+import { theme } from './theme';
 
 type Area = 'Application' | 'Authorization' | 'Inspector';
 type Layer = 'Ability' | 'UI';
 type Decide = (action: Action, type: ResourceType, record?: Workspace | Project) => ReturnType<typeof inspectAbility>;
-type WorkspaceGroup = { id: string; workspace?: Workspace; projects: Project[] };
 
-function groupWorkspaces(workspaces: Workspace[], projects: Project[]) {
-  const groups = new Map<string, WorkspaceGroup>();
-  for (const workspace of workspaces) {
-    groups.set(workspace.id, { id: workspace.id, workspace, projects: [] });
-  }
-  for (const project of projects) {
-    const group = groups.get(project.workspaceId) ?? { id: project.workspaceId, projects: [] };
-    group.projects.push(project);
-    groups.set(group.id, group);
-  }
-  return [...groups.values()];
+const iconPaths = {
+  layout: 'M3 5h18v14H3Zm0 4h18M9 9v10',
+  folder: 'M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z',
+  projects: 'M4 5h16M4 12h16M4 19h16',
+  plus: 'M12 5v14M5 12h14',
+  edit: 'm14 6 4 4M4 20l4-.8L20 7a2.8 2.8 0 0 0-4-4L4.8 15.8Z',
+  delete: 'M3 6h18M9 6V3h6v3m4 0-1 14H6L5 6m5 4v6m4-6v6',
+  members: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-3.9M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Zm4-3.9a4 4 0 0 1 0 7.8',
+};
+
+function icon(name: keyof typeof iconPaths) {
+  return html`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d=${iconPaths[name]} /></svg>`;
 }
 
 type Editor = { type: ResourceType; record?: Workspace | Project; remove?: boolean };
@@ -57,6 +58,7 @@ export class CaslPlayground extends LitElement {
     identity: { reflect: true, useDefault: true }, relationships: { reflect: true, useDefault: true },
     _runtime: { state: true }, _error: { state: true }, _loading: { state: true },
     _projects: { state: true }, _workspaces: { state: true }, _area: { state: true },
+    _workspaceId: { state: true }, _workspaceProjects: { state: true }, _workspaceError: { state: true },
     _abilitySource: { state: true }, _abilityDraft: { state: true }, _abilityStatus: { state: true },
     _layer: { state: true }, _resource: { state: true },
     _dialog: { state: true }, _dialogBusy: { state: true }, _dialogError: { state: true },
@@ -79,6 +81,9 @@ export class CaslPlayground extends LitElement {
   private _loading = true;
   private _projects: Project[] = [];
   private _workspaces: Workspace[] = [];
+  private _workspaceId = '';
+  private _workspaceProjects?: Project[];
+  private _workspaceError = '';
   private _area: Area = 'Application';
   private _abilitySource: string | null = null;
   private _abilityDraft = '';
@@ -97,6 +102,7 @@ export class CaslPlayground extends LitElement {
   readonly #instance = `embed-${crypto.getRandomValues(new Uint32Array(4)).join('-')}`;
   #connection = 0;
   #load?: AbortController;
+  #workspaceLoad?: AbortController;
   #opToken?: symbol;
   #sendToken?: symbol;
   #listeners?: AbortController;
@@ -128,6 +134,7 @@ export class CaslPlayground extends LitElement {
   disconnectedCallback() {
     this.#listeners?.abort();
     this.#load?.abort();
+    this.#workspaceLoad?.abort();
     this.#online = undefined;
     this.#opToken = undefined;
     this.#sendToken = undefined;
@@ -263,6 +270,10 @@ export class CaslPlayground extends LitElement {
     const controller = new AbortController();
     this.#load = controller;
     if (clear) {
+      this.#workspaceLoad?.abort();
+      this._workspaceId = '';
+      this._workspaceProjects = undefined;
+      this._workspaceError = '';
       this._projects = [];
       this._workspaces = [];
       this._loading = true;
@@ -279,12 +290,51 @@ export class CaslPlayground extends LitElement {
       this._workspaces = workspaces;
       this.#policyContext = this.#policyKey;
       this._abilitySource = policy.source;
+      if (workspaces.some(workspace => workspace.id === this._workspaceId)) {
+        await this.#filterProjects(this._workspaceId);
+      } else {
+        this.#workspaceLoad?.abort();
+        this._workspaceId = '';
+        this._workspaceProjects = undefined;
+      }
     } catch (error) {
       if (controller.signal.aborted) return;
       if (connecting !== undefined) throw error;
       this._error = error instanceof Error ? error.message : String(error);
     } finally {
       if (!controller.signal.aborted) this._loading = false;
+    }
+  }
+
+  #selectWorkspace(id: string) {
+    if (!this.#ready) return;
+    const workspace = this._workspaces.find(row => row.id === id);
+    if (id && !workspace) return;
+    if (workspace) this.#inspectResource('Workspace', workspace);
+    else this._resource = undefined;
+    if (this._workspaceId === id) return;
+    this._workspaceId = id;
+    if (workspace) {
+      void this.#filterProjects(id);
+    } else {
+      this.#workspaceLoad?.abort();
+      void this.#refresh();
+    }
+  }
+
+  async #filterProjects(workspaceId: string) {
+    this.#workspaceLoad?.abort();
+    const controller = new AbortController();
+    this.#workspaceLoad = controller;
+    this._workspaceProjects = undefined;
+    this._workspaceError = '';
+    try {
+      const query = new URLSearchParams({ workspaceId });
+      const projects = await this.#request({ method: 'GET', path: `/projects?${query}` }, 'list-projects', controller.signal)
+        .then(readResponse<Project[]>);
+      if (!controller.signal.aborted) this._workspaceProjects = projects;
+    } catch (error) {
+      if (!controller.signal.aborted) this._workspaceError = error instanceof Error ? error.message : String(error);
     }
   }
 
@@ -398,70 +448,129 @@ export class CaslPlayground extends LitElement {
     }
   }
 
-  #canButton(label: string, decision: ReturnType<typeof inspectAbility>, run: () => void, className = '') {
-    const note = decision.allowed ? undefined : decision.matchingRule?.inverted
+  #canButton(label: string, decision: ReturnType<typeof inspectAbility>, run: () => void,
+    options: { icon: keyof typeof iconPaths; className?: string; iconOnly?: boolean; unavailable?: string }) {
+    const note = decision.allowed ? options.unavailable : decision.matchingRule?.inverted
       ? 'A matching cannot rule denies this action.'
       : `No matching rule grants ${decision.action} on this ${decision.subject.toLowerCase()}.`;
-    return html`<span class="button-tip" title=${ifDefined(note)} tabindex=${ifDefined(note ? '0' : undefined)}>
-      <button class=${className} aria-haspopup="dialog" aria-label=${note ? `${label}. ${note}` : label} ?disabled=${!decision.allowed || !this.#ready || this._loading} @click=${run}>${label}</button>
+    const description = note ? `${label}. ${note}` : label;
+    return html`<span class="button-tip" data-tooltip=${ifDefined(note)}
+      role=${ifDefined(note ? 'group' : undefined)} aria-label=${ifDefined(note ? description : undefined)}
+      title=${ifDefined(!note && options.iconOnly ? label : undefined)} tabindex=${ifDefined(note ? '0' : undefined)}>
+      <button class="app-action ${options.className ?? ''} ${options.iconOnly ? 'icon-action' : ''}"
+        aria-haspopup="dialog" aria-label=${description} ?disabled=${!!note || !this.#ready || this._loading} @click=${run}>
+        ${icon(options.icon)}${options.iconOnly ? nothing : label}
+      </button>
     </span>`;
   }
 
-  #resourceButton(type: ResourceType, record: Workspace | Project, chosen: boolean) {
-    return html`<button title="Inspect resource attributes" aria-pressed=${chosen} @click=${() => {
-      this._resource = { type, id: record.id };
-      this._layer = 'Ability';
-      this.#emit('inspector', { interaction: 'resource', resourceId: record.id, resourceType: type });
-    }}>${record.name}</button>`;
+  #inspectResource(type: ResourceType, record: Workspace | Project) {
+    this._resource = { type, id: record.id };
+    this._layer = 'Ability';
+    this.#emit('inspector', { interaction: 'resource', resourceId: record.id, resourceType: type });
   }
 
-  #recordActions(type: ResourceType, record: Workspace | Project, decide: Decide) {
-    return html`<div class="group">
-      ${'status' in record ? html`<span class="pill">${record.status}</span>` : nothing}
-      ${this.#canButton('Edit', decide('update', type, record), () => this.#openDialog({ kind: 'record', editor: { type, record } }))}
-      ${this.#canButton('Delete', decide('delete', type, record), () => this.#openDialog({ kind: 'record', editor: { type, record, remove: true } }), 'danger')}
-      ${type === 'Workspace' && this.#scenario.relationships
-        ? this.#canButton('Relationships', decide('manage', type, record), () => this.#openDialog({ kind: 'relationships', workspace: record })) : nothing}
+  #workspaceNavigation(counts: Map<string, number>, decide: Decide) {
+    const entries = [{ id: '', name: 'All projects' }, ...this._workspaces];
+    return html`<div class="workspace-navigation">
+      <div class="workspace-nav-head">
+        <h3 id="workspace-navigation-heading">Workspaces</h3>
+        <select class="workspace-selector" aria-label="Workspace" .value=${this._workspaceId}
+          ?disabled=${!this.#ready || this._loading}
+          @change=${(event: Event) => this.#selectWorkspace((event.target as HTMLSelectElement).value)}>
+          ${entries.map(({ id, name }) => html`<option value=${id} ?selected=${this._workspaceId === id}>${name}</option>`)}
+        </select>
+        ${this.#canButton('New workspace', decide('create', 'Workspace'),
+          () => this.#openDialog({ kind: 'record', editor: { type: 'Workspace' } }), { icon: 'plus', iconOnly: true })}
+      </div>
+      <nav class="workspace-links" aria-labelledby="workspace-navigation-heading">
+        ${repeat(entries, entry => entry.id, ({ id, name }) => {
+          const count = id ? counts.get(id) ?? 0 : this._projects.length;
+          return html`<button class="workspace-link" aria-current=${ifDefined(this._workspaceId === id ? 'true' : undefined)}
+            aria-description=${ifDefined(this._loading ? undefined : `${count} visible ${count === 1 ? 'project' : 'projects'}`)}
+            title=${name} ?disabled=${!this.#ready || this._loading} @click=${() => this.#selectWorkspace(id)}>
+            ${icon(id ? 'folder' : 'projects')}<span class="workspace-link-name">${name}</span>
+            ${this._loading ? nothing : html`<span class="workspace-count" aria-hidden="true">${count}</span>`}
+          </button>`;
+        })}
+      </nav>
     </div>`;
   }
 
-  #workspaceHierarchy(decide: Decide) {
-    const groups = groupWorkspaces(this._workspaces, this._projects);
-    return html`<div class="section-head">
-      <h3 id="workspace-list-heading">Workspaces</h3>
-      <div class="group">
-        ${this.#canButton('New project', decide('create', 'Project'), () => this.#openDialog({ kind: 'record', editor: { type: 'Project' } }))}
-        ${this.#canButton('New workspace', decide('create', 'Workspace'), () => this.#openDialog({ kind: 'record', editor: { type: 'Workspace' } }), 'primary')}
+  #workspaceHeading(workspace: Workspace, decide: Decide) {
+    const editor = { type: 'Workspace', record: workspace } as const;
+    return html`<header class="workspace-heading">
+      <div>
+        <h3>${workspace.name}</h3>
+        <p class="meta">Tenant · ${workspace.tenantId}</p>
       </div>
-    </div>
-    ${groups.length ? html`<ul class="workspace-list" role="list" aria-labelledby="workspace-list-heading">
-      ${repeat(groups, group => group.id, ({ id, workspace, projects }) => {
-        const heading = `workspace-${id}`;
-        const chosen = this._resource?.type === 'Workspace' && this._resource.id === id;
-        const tenant = workspace?.tenantId ?? projects[0].tenantId;
-        return html`<li class="workspace-group" data-workspace-id=${id}>
-          <div class="record workspace-header ${chosen ? 'chosen' : ''}">
-            <div class="record-title">
-              <h4 id=${heading}>${workspace ? this.#resourceButton('Workspace', workspace, chosen) : `Workspace ${id}`}</h4>
-              <small class="mono">${tenant}${workspace ? '' : ' · Workspace details restricted'}</small>
-            </div>
-            <div class="group">
-              <span class="pill">${projects.length} ${projects.length === 1 ? 'project' : 'projects'}</span>
-              ${workspace ? this.#recordActions('Workspace', workspace, decide) : nothing}
-            </div>
+      <div class="workspace-actions">
+        ${this.#canButton('Settings', decide('update', 'Workspace', workspace),
+          () => this.#openDialog({ kind: 'record', editor }), { icon: 'edit' })}
+        ${this.#scenario.relationships ? this.#canButton('Members', decide('manage', 'Workspace', workspace),
+          () => this.#openDialog({ kind: 'relationships', workspace }), { icon: 'members' }) : nothing}
+        ${this.#canButton('Delete workspace', decide('delete', 'Workspace', workspace),
+          () => this.#openDialog({ kind: 'record', editor: { ...editor, remove: true } }),
+          { icon: 'delete', className: 'danger', iconOnly: true })}
+      </div>
+    </header>`;
+  }
+
+  #projectTable(projects: Project[], workspaceNames: Map<string, string>, allProjects: boolean, decide: Decide) {
+    return html`<table class="project-table" aria-labelledby="project-list-heading">
+      <thead><tr><th scope="col">Project</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
+      <tbody>
+        ${repeat(projects, project => project.id, project => {
+          const chosen = this._resource?.type === 'Project' && this._resource.id === project.id;
+          return html`<tr class="project-row ${chosen ? 'chosen' : ''}">
+            <th scope="row">
+              <button class="project-name" title="Inspect resource attributes" aria-pressed=${chosen}
+                @click=${() => this.#inspectResource('Project', project)}>${project.name}</button>
+              ${allProjects ? html`<small class="project-workspace">${workspaceNames.get(project.workspaceId) ?? 'Restricted workspace'}</small>` : nothing}
+            </th>
+            <td><span class="project-status" data-status=${project.status}>${project.status}</span></td>
+            <td><div class="project-actions">
+              ${this.#canButton('Edit project', decide('update', 'Project', project),
+                () => this.#openDialog({ kind: 'record', editor: { type: 'Project', record: project } }), { icon: 'edit', iconOnly: true })}
+              ${this.#canButton('Delete project', decide('delete', 'Project', project),
+                () => this.#openDialog({ kind: 'record', editor: { type: 'Project', record: project, remove: true } }),
+                { icon: 'delete', className: 'danger', iconOnly: true })}
+            </div></td>
+          </tr>`;
+        })}
+      </tbody>
+    </table>`;
+  }
+
+  #applicationProjects(decide: Decide) {
+    const workspace = this._workspaces.find(row => row.id === this._workspaceId);
+    const projects = workspace ? this._workspaceProjects : this._projects;
+    const loading = this._loading || (projects === undefined && !this._workspaceError);
+    const counts = new Map<string, number>();
+    for (const project of this._projects) counts.set(project.workspaceId, (counts.get(project.workspaceId) ?? 0) + 1);
+    const workspaceNames = new Map(this._workspaces.map(row => [row.id, row.name]));
+    return html`<div class="project-manager">
+      ${this.#workspaceNavigation(counts, decide)}
+      <div class="project-content">
+        ${workspace ? this.#workspaceHeading(workspace, decide) : nothing}
+        <header class="project-list-head">
+          <div>
+            ${workspace ? html`<h4 id="project-list-heading">Projects</h4>` : html`<h3 id="project-list-heading">All projects</h3>`}
+            ${!loading && projects ? html`<p class="meta">${projects.length} visible ${projects.length === 1 ? 'project' : 'projects'}</p>` : nothing}
           </div>
-          ${projects.length ? html`<ul class="project-list" role="list" aria-label="Projects" aria-describedby=${heading}>
-            ${repeat(projects, project => project.id, project => {
-              const chosen = this._resource?.type === 'Project' && this._resource.id === project.id;
-              return html`<li class="record project-row ${chosen ? 'chosen' : ''}">
-                <div class="record-title">${this.#resourceButton('Project', project, chosen)}</div>
-                ${this.#recordActions('Project', project, decide)}
-              </li>`;
-            })}
-          </ul>` : html`<p class="workspace-empty meta">No projects visible to this identity.</p>`}
-        </li>`;
-      })}
-    </ul>` : html`<p class="empty workspace-empty-list">${this._loading ? 'Loading records…' : 'No workspaces or projects visible to this identity.'}</p>`}`;
+          ${this.#canButton('New project', decide('create', 'Project'),
+            () => this.#openDialog({ kind: 'record', editor: { type: 'Project' } }),
+            { icon: 'plus', className: 'primary', unavailable: workspace && workspace.tenantId !== this.#user.tenantId
+              ? 'You can only create projects in your tenant.' : undefined })}
+        </header>
+        ${this._workspaceError && workspace ? html`<div class="project-list-state">
+          <p role="alert">Couldn’t load projects. ${this._workspaceError}</p>
+          <button @click=${() => this.#filterProjects(workspace.id)}>Retry</button>
+        </div>` : loading ? html`<p class="project-list-state" role="status">Loading projects…</p>`
+          : projects?.length ? this.#projectTable(projects, workspaceNames, !workspace, decide)
+          : html`<p class="project-list-state">No projects visible to this identity.</p>`}
+      </div>
+    </div>`;
   }
 
   #editor(editor: Editor) {
@@ -469,10 +578,17 @@ export class CaslPlayground extends LitElement {
     const table = type === 'Project' ? 'projects' : 'workspaces';
     const path = `/${table}${record ? `/${record.id}` : ''}`;
     const creatingProject = !record && type === 'Project';
-    const parents = creatingProject
-      ? groupWorkspaces(this._workspaces, this._projects).filter(group =>
-        (group.workspace?.tenantId ?? group.projects[0].tenantId) === this.#user.tenantId)
-      : [];
+    const parents = new Map<string, string>();
+    if (creatingProject) {
+      for (const workspace of this._workspaces) {
+        if (workspace.tenantId === this.#user.tenantId) parents.set(workspace.id, workspace.name);
+      }
+      for (const project of this._projects) {
+        if (project.tenantId === this.#user.tenantId && !parents.has(project.workspaceId)) {
+          parents.set(project.workspaceId, `Restricted workspace · ${project.name}`);
+        }
+      }
+    }
     return html`<form @submit=${(event: SubmitEvent) => {
       event.preventDefault();
       const form = new FormData(event.currentTarget as HTMLFormElement);
@@ -488,11 +604,11 @@ export class CaslPlayground extends LitElement {
           ${['active', 'planning', 'archived'].map(item => html`<option ?selected=${item === record.status}>${item}</option>`)}
         </select></label>` : nothing}
         ${creatingProject ? html`<label>Workspace <select name="workspace" required>
-          ${parents.length ? parents.map(group => html`<option value=${group.id}>${group.workspace?.name ?? group.id}</option>`)
+          ${parents.size ? [...parents].map(([id, name]) => html`<option value=${id} ?selected=${id === this._workspaceId}>${name}</option>`)
             : html`<option value="">No workspace in your tenant is visible</option>`}
         </select></label>` : nothing}
       </div>`}
-      ${this.#dialogActions(remove ? 'Confirm delete' : 'Save', remove, creatingProject && !parents.length)}
+      ${this.#dialogActions(remove ? 'Confirm delete' : 'Save', remove, creatingProject && !parents.size)}
     </form>`;
   }
 
@@ -671,7 +787,7 @@ export class CaslPlayground extends LitElement {
     </dialog>`;
   }
 
-  #authorization(ability: MongoAbility, decide: Decide) {
+  #authorization(ability: AnyAbility, decide: Decide) {
     const selection = this._resource;
     const record = (selection?.type === 'Workspace' ? this._workspaces : this._projects)
       .find(row => row.id === selection?.id) ?? this._projects[0] ?? this._workspaces[0];
@@ -757,17 +873,15 @@ export class CaslPlayground extends LitElement {
             }}>${area}</button>`)}
         </div>
         <div class="layout">
-          <section class="panel" data-active=${this._area === 'Application'} aria-labelledby="app-heading">
-            <div class="panel-head"><h2 id="app-heading"><span aria-hidden="true">▦</span> Application</h2><small>Project manager</small></div>
-            <div class="body">
-              <div class="identity">
-                <label>Acting as <select aria-label="Current user" @change=${(event: Event) => {
-                  this.identity = (event.target as HTMLSelectElement).value;
-                }}>${scenario.seed.identities.map(identity => html`<option value=${identity.id} ?selected=${identity.id === user.id}>${identity.name} (${identity.role})</option>`)}</select></label>
-                <div class="group"><span class="pill good">${user.role}</span><span class="pill">${user.tenantId}</span></div>
-              </div>
-              ${this.#workspaceHierarchy(decide)}
+          <section class="panel application" data-active=${this._area === 'Application'} aria-labelledby="app-heading">
+            <div class="panel-head"><h2 id="app-heading">${icon('layout')} Application</h2><small>Project manager</small></div>
+            <div class="identity">
+              <label>Acting as <select aria-label="Current user" @change=${(event: Event) => {
+                this.identity = (event.target as HTMLSelectElement).value;
+              }}>${scenario.seed.identities.map(identity => html`<option value=${identity.id} ?selected=${identity.id === user.id}>${identity.name} (${identity.role})</option>`)}</select></label>
+              <div class="group"><span class="pill good">${user.role}</span><span class="pill">${user.tenantId}</span></div>
             </div>
+            ${this.#applicationProjects(decide)}
           </section>
           ${this.#authorization(ability, decide)}
           ${inspector({

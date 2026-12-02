@@ -1,8 +1,8 @@
+import type { AnyAbility } from '@casl/ability';
 import { rulesToAST } from '@casl/ability/extra';
-import type { MongoAbility } from '@casl/ability';
 import { FieldCondition } from '@ucast/core';
-import { allInterpreters, createSqlInterpreter, sqlite } from '@ucast/sql';
 import type { RelationMetadata } from '@ucast/sql';
+import { allInterpreters, createSqlInterpreter, sqlite } from '@ucast/sql';
 import type { SqlValue } from 'sql.js';
 import type { Action, ResourceType, ScenarioId } from '../app/domain';
 import { ruleTarget } from '../auth/enforcement';
@@ -31,7 +31,7 @@ export function tableFor(type: ResourceType) {
   return type === 'Project' ? 'projects' : 'workspaces';
 }
 
-export function accessibleBy(ability: MongoAbility, scenario: ScenarioId, action: Action, type: ResourceType) {
+export function accessibleBy(ability: AnyAbility, scenario: ScenarioId, action: Action, type: ResourceType) {
   const target = ruleTarget(scenario, action, type);
   const ast = rulesToAST(ability, target.action, target.type);
   if (!ast) return { sql: '0 = 1', params: [], ast };

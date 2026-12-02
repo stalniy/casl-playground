@@ -1,4 +1,4 @@
-import { subject, type MongoAbility } from '@casl/ability';
+import { AnyAbility, subject, type MongoAbility } from '@casl/ability';
 import type { Action, Project, ResourceType, ScenarioId, Workspace } from '../app/domain';
 
 export function ruleTarget(scenario: ScenarioId, action: Action, type: ResourceType) {
@@ -9,7 +9,7 @@ export function ruleTarget(scenario: ScenarioId, action: Action, type: ResourceT
 }
 
 export function inspectAbility(
-  ability: MongoAbility,
+  ability: AnyAbility,
   scenario: ScenarioId,
   action: Action,
   type: ResourceType,

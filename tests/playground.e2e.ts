@@ -41,7 +41,7 @@ test('standalone UI and API enforce ABAC, with real request, matching rule, SQL 
     });
   });
   await page.getByLabel('Current user').selectOption('maya');
-  const atlas = page.locator('.record').filter({ hasText: 'Atlas API' });
+  const atlas = page.getByRole('row').filter({ hasText: 'Atlas API' });
   await expect(atlas.getByRole('button', { name: /Edit/ })).toBeDisabled();
   await page.getByRole('button', { name: 'Compose request' }).click();
   await page.getByRole('button', { name: 'Send request' }).click();
@@ -142,12 +142,13 @@ test('workspace edits persist across reloads and Service Worker termination, wit
   await page.getByRole('button', { name: 'Download SQLite' }).click();
   expect((await downloadPromise).suggestedFilename()).toBe('casl-abac.sqlite');
 
-  const one = page.locator('.record').filter({ has: page.getByRole('button', { name: 'One', exact: true }) });
-  await one.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByRole('button', { name: 'One', exact: true }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByLabel('Name', { exact: true }).fill('Renamed');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  const renamed = page.locator('.record').filter({ has: page.getByRole('button', { name: 'Renamed', exact: true }) });
-  await renamed.getByRole('button', { name: 'Delete', exact: true }).click();
+  const renamed = page.getByRole('button', { name: 'Renamed', exact: true });
+  await expect(renamed).toHaveAttribute('aria-current', 'true');
+  await page.getByRole('button', { name: 'Delete workspace', exact: true }).click();
   await page.getByRole('button', { name: 'Confirm delete', exact: true }).click();
   await expect(renamed).toHaveCount(0);
   expect((await request(page, '/workspaces/platform', { identity: 'eli', method: 'DELETE' })).status).toBe(409);
@@ -170,17 +171,17 @@ test('workspace edits persist across reloads and Service Worker termination, wit
 
 test('ReBAC live changes affect both object checks and SQL predicates', async ({ page }) => {
   await start(page, '/?scenario=rebac');
-  const studio = page.locator('.record').filter({ hasText: 'Design System' });
+  const studio = page.getByRole('row').filter({ hasText: 'Design System' });
   await expect(studio.getByRole('button', { name: /Edit/ })).toBeDisabled();
   const edit = (mode: string) => request(page, '/projects/studio', { scenario: 'rebac', mode, method: 'PATCH', body: { status: 'active' } });
   expect((await edit('denormalized')).status).toBe(403);
   await page.getByLabel('Relationship approach').selectOption('sql');
-  await expect(studio.getByRole('button', { name: 'Edit', exact: true })).toBeEnabled();
+  await expect(studio.getByRole('button', { name: 'Edit project', exact: true })).toBeEnabled();
   expect((await edit('sql')).status).toBe(200);
   await page.getByLabel('Relationship approach').selectOption('denormalized');
   await page.getByLabel('Current user').selectOption('eli');
-  const design = page.locator('.record').filter({ has: page.getByRole('button', { name: 'Design', exact: true }) });
-  await design.getByRole('button', { name: 'Relationships' }).click();
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  await page.getByRole('button', { name: 'Members', exact: true }).click();
   await page.getByRole('button', { name: 'Apply change' }).click();
   await expect.poll(async () => (await edit('denormalized')).status).toBe(200);
   expect((await request(page, '/workspaces/design/relationships', { scenario: 'rebac', method: 'PATCH',
@@ -298,7 +299,7 @@ test('edits highlighted ability code and applies it to controls, HTTP and SQLite
   await dialog.getByRole('button', { name: 'Save & apply' }).click();
   await expect(authorization.getByRole('status')).toContainText('Ability applied');
   await expect(page.getByRole('button', { name: 'Design System', exact: true })).toHaveCount(0);
-  const atlas = page.locator('.record').filter({ hasText: 'Atlas API' });
+  const atlas = page.getByRole('row').filter({ hasText: 'Atlas API' });
   await expect(atlas.getByRole('button', { name: /Edit/ })).toBeDisabled();
   const collection = await request(page, '/projects');
   expect(JSON.parse(collection.text).map((row: Project) => row.id)).toEqual(['atlas', 'beacon']);
@@ -363,59 +364,102 @@ test('forms and confirmations open modally, keep validation visible, and return 
   await expect(compose).toBeFocused();
 
   await page.getByLabel('Current user').selectOption('eli');
-  const workspace = page.locator('.record').filter({ has: page.getByRole('button', { name: 'Platform', exact: true }) });
-  await workspace.getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.getByRole('button', { name: 'Platform', exact: true }).click();
+  const deleteWorkspace = page.getByRole('button', { name: 'Delete workspace', exact: true });
+  await deleteWorkspace.click();
   const deletion = page.getByRole('dialog', { name: 'Delete Platform?' });
   await deletion.getByRole('button', { name: 'Confirm delete' }).click();
   await expect(deletion.getByRole('alert')).toContainText('The workspace still contains projects.');
   await deletion.getByRole('button', { name: 'Cancel' }).click();
-  await expect(workspace.getByRole('button', { name: 'Delete', exact: true })).toBeFocused();
+  await expect(deleteWorkspace).toBeFocused();
 });
 
-test('nests visible projects in their workspace while respecting workspace and tenant access', async ({ page }) => {
+test('navigates authorized workspaces and filters projects through SQLite', async ({ page }) => {
   await start(page);
-  const platform = page.locator('.workspace-group[data-workspace-id="platform"]');
-  const design = page.locator('.workspace-group[data-workspace-id="design"]');
-  const orbit = page.locator('.workspace-group[data-workspace-id="orbit"]');
-  await expect(platform.getByRole('heading', { name: 'Workspace platform' })).toBeVisible();
-  await expect(platform.locator('.workspace-header').getByRole('button')).toHaveCount(0);
-  await expect(platform.getByRole('list', { name: 'Projects' }).getByRole('button', { name: 'Atlas API', exact: true })).toBeVisible();
-  await expect(platform.getByRole('button', { name: 'Beacon Dashboard', exact: true })).toBeVisible();
-  await expect(design.getByRole('button', { name: 'Design System', exact: true })).toBeVisible();
-  await expect(orbit).toHaveCount(0);
+  const app = page.getByRole('region', { name: 'Application' });
+  const nav = app.getByRole('navigation', { name: 'Workspaces' });
+  const allProjects = nav.getByRole('button', { name: 'All projects', exact: true });
+  const platform = nav.getByRole('button', { name: 'Platform', exact: true });
+  const design = nav.getByRole('button', { name: 'Design', exact: true });
+  const atlas = app.getByRole('row').filter({ hasText: 'Atlas API' });
+  await expect(nav.getByRole('button')).toHaveCount(1);
+  await expect(allProjects).toHaveAttribute('aria-current', 'true');
+  await expect(atlas).toContainText('Restricted workspace');
+  await expect(atlas).not.toContainText(/platform/i);
+  await expect(atlas.getByRole('button', { name: /Delete project.*No matching rule/ })).toBeDisabled();
 
   await page.getByLabel('Current user').selectOption('eli');
-  await expect(platform.getByRole('heading', { name: 'Platform', exact: true })).toBeVisible();
-  await platform.locator('.workspace-header').getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(platform).toHaveAccessibleDescription('2 visible projects');
+  await expect(atlas).toContainText('Platform');
+  await expect(app.getByRole('row').filter({ hasText: 'Design System' })).toContainText('Design');
+  await platform.click();
+  await expect(platform).toHaveAttribute('aria-current', 'true');
+  await expect(app.getByRole('heading', { name: 'Platform', exact: true })).toBeVisible();
+  await expect(atlas.getByRole('button', { name: 'Atlas API', exact: true })).toBeVisible();
+  await expect(app.getByRole('button', { name: 'Design System', exact: true })).toHaveCount(0);
+
+  const filter = page.getByRole('button', { name: /GET \/projects\?workspaceId=platform 200/ });
+  await filter.click();
+  await expect(page.locator('.execution-trace')).toContainText('workspaceId = ?');
+  await expect(page.locator('.execution-trace')).toContainText('"platform"');
+  expect(JSON.parse((await request(page, '/projects?workspaceId=orbit', { identity: 'eli' })).text)).toEqual([]);
+  expect((await request(page, '/projects?workspaceId=')).status).toBe(400);
+
+  const authorization = page.getByRole('region', { name: 'Authorization' });
+  await expect(authorization.getByText('Resource attributes · Platform', { exact: true })).toBeVisible();
+  await app.getByRole('button', { name: 'Beacon Dashboard', exact: true }).click();
+  await expect(authorization.getByText('Resource attributes · Beacon Dashboard', { exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const rename = page.getByRole('dialog', { name: 'Edit workspace' });
   await rename.getByLabel('Name', { exact: true }).fill('Core Platform');
   await rename.getByRole('button', { name: 'Save' }).click();
-  await expect(platform.getByRole('heading', { name: 'Core Platform', exact: true })).toBeVisible();
-  await expect(platform.getByRole('button', { name: 'Atlas API', exact: true })).toBeVisible();
+  await expect(app.getByRole('heading', { name: 'Core Platform', exact: true })).toBeVisible();
+  await expect(atlas).toBeVisible();
 
-  await page.getByRole('button', { name: 'New workspace', exact: true }).click();
+  await app.getByRole('button', { name: 'New workspace', exact: true }).click();
   const workspace = page.getByRole('dialog', { name: 'New workspace' });
   await workspace.getByLabel('Name', { exact: true }).fill('Empty workspace');
   await workspace.getByRole('button', { name: 'Save' }).click();
-  const empty = page.locator('.workspace-group').filter({ has: page.getByRole('heading', { name: 'Empty workspace' }) });
-  await expect(empty).toContainText('No projects visible to this identity.');
+  await nav.getByRole('button', { name: 'Empty workspace', exact: true }).click();
+  await expect(app).toContainText('No projects visible to this identity.');
 
-  const authorization = page.locator('.authorize');
   const original = (await authorization.locator('code').textContent())!;
   await authorization.getByRole('button', { name: 'Edit ability' }).click();
   const policy = page.getByRole('dialog', { name: 'Edit ability' });
   await policy.getByRole('textbox', { name: 'Ability definition' }).fill(original.replace('  return build();',
     "  can('create', 'Project', { tenantId: user.tenantId });\n  return build();"));
   await policy.getByRole('button', { name: 'Save & apply' }).click();
-  await page.getByRole('button', { name: 'New project', exact: true }).click();
+  await app.getByRole('button', { name: 'New project', exact: true }).click();
   const project = page.getByRole('dialog', { name: 'New project' });
   await project.getByLabel('Name', { exact: true }).fill('A new project');
-  await project.getByRole('combobox', { name: 'Workspace', exact: true }).selectOption({ label: 'Empty workspace' });
+  await expect(project.getByRole('combobox', { name: 'Workspace', exact: true }).locator('option:checked')).toHaveText('Empty workspace');
   await project.getByRole('button', { name: 'Save' }).click();
-  await expect(empty.getByRole('list', { name: 'Projects' }).getByRole('button', { name: 'A new project' })).toBeVisible();
+  await expect(app.getByRole('button', { name: 'A new project' })).toBeVisible();
 
   await page.getByLabel('Current user').selectOption('noah');
-  await expect(orbit.getByRole('button', { name: 'Orbit Launch', exact: true })).toBeVisible();
-  await expect(platform).toHaveCount(0);
+  await expect(app.getByRole('button', { name: 'Orbit Launch', exact: true })).toBeVisible();
+  await expect(allProjects).toHaveAttribute('aria-current', 'true');
   await expect(design).toHaveCount(0);
+  await expect(app.getByRole('button', { name: 'A new project' })).toHaveCount(0);
+});
+
+test('uses a workspace selector in a narrow Application panel', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await start(page);
+  await page.getByLabel('Current user').selectOption('eli');
+  const app = page.getByRole('region', { name: 'Application' });
+  await expect(app.getByRole('navigation')).toBeHidden();
+  const selector = app.getByRole('combobox', { name: 'Workspace', exact: true });
+  await selector.selectOption({ label: 'Design' });
+  await expect(app.getByRole('heading', { name: 'Design', exact: true })).toBeVisible();
+  await expect(app.getByRole('button', { name: 'Design System', exact: true })).toBeVisible();
+  await expect(app.getByRole('button', { name: 'Atlas API', exact: true })).toHaveCount(0);
+  await Promise.all([
+    page.waitForRequest(request => request.method() === 'GET' && request.url().endsWith('/api/casl-playground/projects')),
+    selector.selectOption({ label: 'All projects' }),
+  ]);
+  await expect(app.getByRole('button', { name: 'Atlas API', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Inspector', exact: true }).click();
+  await expect(page.getByRole('button', { name: /GET \/projects\?workspaceId=design 200/ })).toBeVisible();
 });

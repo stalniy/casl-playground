@@ -24,6 +24,7 @@ function authorizedQueries(c: ApiContext, db: Database) {
   const source = db.exec('SELECT source FROM playground_policy WHERE id = 1')[0]?.values[0][0] as string | undefined;
   const defineAbility = source ? compileEditedAbility(source, scenario.id) : scenario.ability;
   const ability = defineAbility(user, c.get('mode'));
+
   function observeCheck(action: Action, type: ResourceType, resource?: Workspace, resourceState?: AbilityCheck['resourceState']) {
     const result = inspectAbility(ability, scenario.id, action, type, resource);
     const decision: AbilityCheck = { stage: result.call.attributes ? 'object' : 'type', ...result, resourceState };
@@ -31,6 +32,7 @@ function authorizedQueries(c: ApiContext, db: Database) {
     trace.steps.push({ kind: 'check', decision });
     return result.allowed;
   }
+
   return {
     ...query,
     user,
