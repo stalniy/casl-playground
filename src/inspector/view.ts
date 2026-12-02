@@ -77,12 +77,11 @@ function traceStep(step: ExecutionStep, trace: HttpTrace) {
     }
     case 'predicate': {
       const { filter } = step;
-      const args = [filter.scenario, filter.action, filter.subject].map(arg => JSON.stringify(arg)).join(', ');
       return html`
         <div class="trace-step-head"><h3>Authorization predicate</h3><span class="pill">UCAST</span>
           ${docsLink('advanced/ability-to-database-query/', 'Filter records with CASL')}
         </div>
-        <pre><code>${highlighted(`accessibleBy(ability, ${args})`, 'typescript')}</code></pre>
+        <pre><code>${highlighted(`accessibleBy(ability, '${filter.action}').ofType('${filter.subject}')`, 'typescript')}</code></pre>
         <pre><code>${highlighted(filter.predicate, 'sql')}</code></pre>
         ${bindings(filter.params)}`;
     }
