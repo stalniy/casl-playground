@@ -18,9 +18,9 @@ export function registerPatchWorkspaceRelationships(app: Api, use: UseSession) {
     await use(c, (q, commit) => {
       const { sql, params } = q.predicate('manage', 'Workspace');
       const workspace = getAuthorizedWorkspace(q, id, sql, params);
-      q.check('manage', 'Workspace', workspace);
       const tenant = workspace.tenantId;
-      if (!q.findAll('SELECT 1 FROM users WHERE id = ? AND tenantId = ?', [change.userId, tenant]).length) {
+      const userInTenant = q.findAll('SELECT 1 FROM users WHERE id = ? AND tenantId = ?', [change.userId, tenant]);
+      if (userInTenant.length === 0) {
         throw new HTTPException(400, { message: 'The relationship user must belong to this tenant.' });
       }
 

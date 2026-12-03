@@ -10,11 +10,11 @@ export function registerPatchWorkspace(app: Api, use: UseSession) {
     await use(c, (q, commit) => {
       const { sql, params } = q.predicate('update', 'Workspace');
       const current = getAuthorizedWorkspace(q, id, sql, params);
-      q.check('update', 'Workspace', current, 'Current record');
       q.check('update', 'Workspace', { ...current, ...changes }, 'Proposed record');
-      if (!q.run(`UPDATE workspaces SET name = ? WHERE id = ? AND (${sql})`, [changes.name, id, ...params])) {
-        throw forbidden();
-      }
+
+      const updatedRecords = q.run(`UPDATE workspaces SET name = ? WHERE id = ? AND (${sql})`, [changes.name, id, ...params]);
+      if (!updatedRecords) throw forbidden();
+
       commit();
     });
     return c.json({ id });

@@ -9,7 +9,6 @@ export function registerGetProject(app: Api, use: UseSession) {
     return c.json(await use(c, q => {
       const { sql, params } = q.predicate('read', 'Project');
       const project = getAuthorizedProject(q, id, sql, params);
-      q.check('read', 'Project', project);
       return project;
     }));
   });

@@ -9,7 +9,6 @@ export function registerGetWorkspace(app: Api, use: UseSession) {
     return c.json(await use(c, q => {
       const { sql, params } = q.predicate('read', 'Workspace');
       const workspace = getAuthorizedWorkspace(q, id, sql, params);
-      q.check('read', 'Workspace', workspace);
       return workspace;
     }));
   });

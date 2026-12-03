@@ -17,7 +17,6 @@ export function registerPatchProject(app: Api, use: UseSession) {
       const { sql, params } = q.predicate('update', 'Project');
       const current = getAuthorizedProject(q, id, sql, params);
 
-      q.check('update', 'Project', current, 'Current record');
       q.check('update', 'Project', { ...current, ...changes }, 'Proposed record');
 
       const assignments: string[] = [];
