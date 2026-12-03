@@ -1060,7 +1060,7 @@ export class CaslPlayground extends LitElement {
             </div>
             ${this.#applicationProjects(decide)}
           </section>
-          ${this.#authorization(ability, decide)}
+          ${this.#authorization(ability)}
           ${inspector({
             active: this._area === 'Inspector', ready: this.#ready, traces: this._traces, selected,
             detail: this._detail, apiBase: this.apiBase.replace(/\/+$/, ''), message: this._message,

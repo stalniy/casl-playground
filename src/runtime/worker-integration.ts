@@ -3,8 +3,8 @@ import { handle } from '@hono/service-worker';
 import initSqlJs, { type SqlJsStatic } from 'sql.js';
 import wasmAsset from 'sql.js/dist/sql-wasm.wasm?url';
 import { createApi } from '../api/routes';
-import { DatabaseSessions } from '../db/session-store';
-import { indexedDbSnapshots } from '../db/snapshots';
+import { DatabaseSessions } from '../api/db/session-store';
+import { indexedDbSnapshots } from '../api/db/snapshots';
 import type { ExecutionTrace, HttpTrace } from '../inspector/types';
 import { defaultApiBase, normalizeApiBase, traceMessage } from './protocol';
 

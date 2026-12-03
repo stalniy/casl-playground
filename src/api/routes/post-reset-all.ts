@@ -1,4 +1,4 @@
-import type { DatabaseSessions } from '../../db/session-store';
+import type { DatabaseSessions } from '../db/session-store';
 import type { Api } from '../context';
 
 export function registerPostResetAll(app: Api, sessions: DatabaseSessions) {

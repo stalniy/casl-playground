@@ -1,5 +1,5 @@
 import type { Database, SqlJsStatic } from 'sql.js';
-import type { Scenario } from '../scenarios';
+import type { Scenario } from '../../scenarios';
 import { enableForeignKeys, ensureAbilitySchema, exportDatabase, initializeDatabase, schemaVersion } from './schema';
 import type { Snapshots } from './snapshots';
 

@@ -1,5 +1,5 @@
 import type { Identity, ScenarioId, UserDirectory } from '../../app/domain';
-import type { createDbAdapter } from '../../db/createDbAdapter';
+import type { createDbAdapter } from '../db/createDbAdapter';
 import { validatePolicyForUsers } from './policy';
 import { failure, success, type Result } from './result';
 

@@ -1,8 +1,8 @@
 import type { Database } from 'sql.js';
 import type { Identity, ScenarioId } from '../../app/domain';
 import { compileEditedAbility } from '../../auth/edited-ability';
-import { accessibleBy } from '../../db/predicate';
-import type { createDbAdapter } from '../../db/createDbAdapter';
+import { accessibleBy } from '../db/predicate';
+import type { createDbAdapter } from '../db/createDbAdapter';
 import { failure, success, type Result } from './result';
 
 export function validatePolicyForUsers(source: string, scenario: ScenarioId, users: Identity[]): Result<void> {

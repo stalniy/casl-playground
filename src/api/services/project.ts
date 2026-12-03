@@ -1,7 +1,7 @@
 import type { AnyAbility } from '@casl/ability';
 import type { SqlValue } from 'sql.js';
 import type { Project } from '../../app/domain';
-import type { createDbAdapter } from '../../db/createDbAdapter';
+import type { createDbAdapter } from '../db/createDbAdapter';
 import type { Authorization } from './authorization';
 import { forbidden, success, type Result } from './result';
 

@@ -1,7 +1,7 @@
 import type { AnyAbility } from '@casl/ability';
 import type { SqlValue } from 'sql.js';
 import type { Workspace } from '../../app/domain';
-import type { createDbAdapter } from '../../db/createDbAdapter';
+import type { createDbAdapter } from '../db/createDbAdapter';
 import type { Authorization } from './authorization';
 import { failure, forbidden, success, type Result } from './result';
 import type { userDirectoryService } from './user-directory';

@@ -1,5 +1,5 @@
 import type { Database } from 'sql.js';
-import type { Seed } from '../app/domain';
+import type { Seed } from '../../app/domain';
 
 export const schemaVersion = 1;
 

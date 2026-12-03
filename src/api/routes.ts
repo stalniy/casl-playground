@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
-import type { DatabaseSessions } from '../db/session-store';
+import type { DatabaseSessions } from './db/session-store';
 import { findScenario } from '../scenarios';
 import { bindSession } from './session';
 import type { Environment } from './context';
