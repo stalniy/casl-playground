@@ -359,7 +359,7 @@ export class CaslPlayground extends LitElement {
       this._projects = projects;
       this._workspaces = workspaces;
       this.#policyContext = scope;
-      this._abilitySource = policy.source;
+      this._abilitySource = policy.source === null ? null : abilitySource(this.#scenario.id, policy.source);
       if (workspaces.some(workspace => workspace.id === this._workspaceId)) {
         await this.#filterProjects(this._workspaceId);
       } else {
@@ -975,7 +975,6 @@ export class CaslPlayground extends LitElement {
         </h2>
         <div class="group">
           ${docsLink('guide/define-rules/#ability-builder-class', 'Define ability rules')}
-          <span class="pill mono">CASL</span>
         </div>
       </div>
       <div class="body">
@@ -1012,7 +1011,7 @@ export class CaslPlayground extends LitElement {
     return html`<div class="shell">
       <header class="topbar"><div class="top-inner">
         <div class="brand"><img class="mark" src=${caslLogo} alt="" width="35" height="35"><strong>CASL Playground</strong></div>
-        <div class="group">
+        <div class="group top-actions">
           <span class="runtime" role="status" data-state=${this._runtime}>${{
             starting: 'Starting browser runtime', ready: 'Service Worker active', error: 'Runtime unavailable',
           }[this._runtime]}</span>
@@ -1020,6 +1019,7 @@ export class CaslPlayground extends LitElement {
           <select aria-label="Theme" @change=${(event: Event) => { this.theme = (event.target as HTMLSelectElement).value as typeof this.theme; }}>
             ${(['auto', 'light', 'dark'] as const).map(item => html`<option value=${item} ?selected=${this.theme === item}>${item === 'auto' ? 'System' : item[0].toUpperCase() + item.slice(1)}</option>`)}
           </select>
+          <a class="about-link" href="https://github.com/stalniy/casl-playground/" target="_blank" rel="noopener noreferrer">About</a>
         </div>
       </div></header>
       <main class="main">
@@ -1068,8 +1068,9 @@ export class CaslPlayground extends LitElement {
         </div>
         <div class="layout">
           <section class="panel application" data-active=${this._area === 'Application'} aria-labelledby="app-heading">
-            <div class="panel-head"><h2 id="app-heading">${icon('layout')} Application</h2>
-              <div class="group"><small>Project manager</small>${docsLink('guide/intro/#checking-logic', 'Check permissions')}</div>
+            <div class="panel-head">
+              <h2 id="app-heading">${icon('layout')} Application</h2>
+              <div class="group">${docsLink('guide/intro/#checking-logic', 'Check permissions')}</div>
             </div>
             <div class="identity">
               <label>Acting as <select aria-label="Current user" @change=${(event: Event) => {

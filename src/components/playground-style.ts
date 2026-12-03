@@ -9,6 +9,7 @@ export const playgroundStyle = css`
   .brand { display: flex; align-items: center; gap: .68rem }
   .mark { width: 2.2rem; height: 2.2rem; flex: none }
   .brand strong { font-size: .98rem; letter-spacing: -.02em }
+  .top-actions { margin-inline-start: auto; justify-content: flex-end }
   .examples-link, .docs-link { color: var(--accent); font-size: .875rem; text-underline-offset: .18em }
   .examples-link { padding: .38rem .25rem }
   .examples-link:hover, .docs-link:hover { color: var(--text) }

@@ -448,6 +448,27 @@ test('edits highlighted ability code and applies it to controls, HTTP and SQLite
   await expect(page.getByRole('button', { name: 'Design System', exact: true })).toBeVisible();
 });
 
+test('shows saved ABAC rules with the current export in the snippet and editor', async ({ page }) => {
+  await start(page, '/?scenario=abac');
+  const authorization = page.getByRole('region', { name: 'Authorization' });
+  const source = authorization.locator('code');
+  const starter = (await source.textContent())!;
+  expect(starter).toMatch(/^export function rulesFor\(user\)/);
+  const edited = starter.replace('  return build();', '  // Keep the saved edit.\n  return build();');
+  const saved = await request(page, '/ability', {
+    method: 'PUT', body: { source: edited.replace('export function rulesFor', 'function abac') },
+  });
+  expect(saved.status).toBe(200);
+
+  await page.reload();
+  await expect(authorization.getByRole('button', { name: 'Restore default' })).toBeVisible();
+  await expect(source).toHaveText(edited);
+  await authorization.getByRole('button', { name: 'Edit ability' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Edit ability' });
+  await expect(dialog.getByRole('textbox', { name: 'Ability definition' })).toContainText('export function rulesFor(user)');
+  await expect(dialog.getByRole('button', { name: 'Save & apply' })).toBeDisabled();
+});
+
 test('applies an edited Claims rule with its TypeScript builder generic', async ({ page }) => {
   await start(page, '/?scenario=claims');
   const authorization = page.getByRole('region', { name: 'Authorization' });
