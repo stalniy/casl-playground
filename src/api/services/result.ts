@@ -14,5 +14,5 @@ export function failure(kind: ServiceError['kind'], message: string): Result<nev
 }
 
 export function forbidden() {
-  return failure('forbidden', 'The current CASL ability does not grant access to this operation or record.');
+  return failure('forbidden', 'You are not allowed to perform this action.');
 }

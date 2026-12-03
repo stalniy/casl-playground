@@ -5,7 +5,7 @@ import { ifDefined } from 'lit/directives/if-defined.js';
 import { keyed } from 'lit/directives/keyed.js';
 import { repeat } from 'lit/directives/repeat.js';
 import { execute, readResponse, replayDraft, type RequestDraft, type Selection } from '../app/client';
-import { roles, type Action, type Project, type RelationshipMode, type ResourceType, type Role,
+import { roles, type Action, type Identity, type Project, type RelationshipMode, type ResourceType, type Role,
   type ScenarioId, type UserDirectory, type Workspace } from '../app/domain';
 import { compileEditedAbility } from '../auth/edited-ability';
 import { inspectAbility } from '../auth/enforcement';
@@ -50,7 +50,7 @@ function icon(name: keyof typeof iconPaths) {
 }
 
 type Editor = { type: ResourceType; record?: Workspace | Project; remove?: boolean };
-type ComposerDialog = { kind: 'composer'; replay?: { draft: RequestDraft; selection: Selection } };
+type ComposerDialog = { kind: 'composer'; replay?: { draft: RequestDraft; selection: Selection; users?: Identity[] } };
 type Dialog =
   | { kind: 'record'; editor: Editor }
   | { kind: 'workspace-members'; workspace: Workspace }
@@ -466,39 +466,58 @@ export class CaslPlayground extends LitElement {
   #compose(event: SubmitEvent) {
     event.preventDefault();
     const dialog = this._dialog;
-    if (dialog?.kind !== 'composer') return;
+    if (dialog?.kind !== 'composer' || !this.#ready) return;
+    const { replay } = dialog;
+    const data = new FormData(event.currentTarget as HTMLFormElement);
+    const identity = data.get('identity');
+    if (typeof identity !== 'string' || !identity) return;
+    const selection = { ...(replay?.selection ?? this.#selection), identity };
+    const operation = replay ? 'replay' : 'compose';
     try {
-      const data = new FormData(event.currentTarget as HTMLFormElement);
       const rawHeaders = String(data.get('headers') ?? '').trim();
       const headers = rawHeaders ? JSON.parse(rawHeaders) : {};
       if (!headers || typeof headers !== 'object' || Array.isArray(headers) || Object.values(headers).some(value => typeof value !== 'string')) {
         throw new Error('Headers must be a JSON object with string values.');
       }
-      const { replay } = dialog;
+      const draft = { ...(replay?.draft ?? this._draft), headers };
+      if (!replay) this._draft = draft;
       this.#closeDialog();
-      void this.#send({ ...(replay?.draft ?? this._draft), headers }, replay ? 'replay' : 'compose', replay?.selection);
+      void this.#send(draft, operation, selection);
     } catch (error) {
       this._dialogError = error instanceof Error ? error.message : String(error);
-      this.#observe({ action: 'request', operation: dialog.replay ? 'replay' : 'compose', outcome: 'invalid' }, dialog.replay?.selection);
+      this.#observe({ action: 'request', operation, outcome: 'invalid' }, selection);
     }
   }
 
-  #replay(trace: HttpTrace) {
+  async #replay(trace: HttpTrace) {
+    let selection: Selection | undefined;
     try {
       const scenario = findScenario(trace.scenario);
       if (!scenario) throw new Error('This request has no replayable scenario.');
+      const draft = replayDraft(this.apiBase, trace);
+      selection = {
+        session: this.#selection.session, scenario: scenario.id, identity: trace.identity,
+        relationships: trace.request.headers['x-playground-relationships'] === 'sql' ? 'sql' : 'denormalized',
+      };
       this.#openDialog({
         kind: 'composer',
-        replay: {
-          draft: replayDraft(this.apiBase, trace),
-          selection: {
-            session: this.#selection.session, scenario: scenario.id, identity: trace.identity,
-            relationships: trace.request.headers['x-playground-relationships'] === 'sql' ? 'sql' : 'denormalized',
-          },
-        },
+        replay: { draft, selection },
       });
+      if (scenario.id === this.#scenario.id) return;
+      const { users } = await this.#request({ method: 'GET', path: '/users' }, 'list-users', undefined, {
+        ...selection, identity: scenario.seed.identities[0].id,
+      }).then(readResponse<UserDirectory>);
+      const dialog = this._dialog;
+      if (dialog?.kind === 'composer' && dialog.replay?.selection === selection) {
+        this._dialog = { ...dialog, replay: { ...dialog.replay, users } };
+      }
     } catch (error) {
-      this._message = error instanceof Error ? error.message : String(error);
+      const message = error instanceof Error ? error.message : String(error);
+      const dialog = this._dialog;
+      if (!selection) this._message = message;
+      else if (dialog?.kind === 'composer' && dialog.replay?.selection === selection) {
+        this._dialogError = `Could not load users. Reopen Replay to try again. ${message}`;
+      }
     }
   }
 
@@ -903,13 +922,17 @@ export class CaslPlayground extends LitElement {
             ${this.#dialogActions('Save & apply', false, this._abilityDraft === (this.#appliedSource ?? abilitySource(this.#scenario.id)))}
           </form>`,
         };
-      case 'composer':
+      case 'composer': {
+        const { replay } = dialog;
+        const users = replay && replay.selection.scenario !== this.#scenario.id ? replay.users : this.#users;
         return {
           title: 'Compose request',
           wide: true,
           body: requestComposer({
             apiBase: this.apiBase.replace(/\/+$/, ''), ready: this.#ready,
-            draft: dialog.replay?.draft ?? this._draft, selection: dialog.replay?.selection,
+            draft: replay?.draft ?? this._draft, replay: replay?.selection,
+            identity: replay?.selection.identity ?? this.#user.id, users,
+            usersFailed: !users && !!this._dialogError,
             cancel: () => this.#dismissDialog(),
             send: event => this.#compose(event),
             updateDraft: draft => {
@@ -918,6 +941,7 @@ export class CaslPlayground extends LitElement {
             },
           }),
         };
+      }
     }
   }
 

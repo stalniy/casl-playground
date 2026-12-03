@@ -53,6 +53,7 @@ test('emits analytics about user actions and request outcomes without including 
   await composer.getByRole('button', { name: 'Send request' }).click();
   await expect(page.getByText('PATCH /projects/atlas?example=private-query · HTTP 403')).toBeVisible();
   await page.getByRole('button', { name: 'Compose request' }).click();
+  expect(JSON.parse(await headers.inputValue())).toEqual({ 'x-example': 'private header' });
   await composer.getByLabel('Method').selectOption('GET');
   await composer.getByLabel(/Path within/).fill('/projects');
   await composer.getByRole('button', { name: 'Send request' }).click();
@@ -82,25 +83,29 @@ test('standalone UI and API enforce ABAC, with real request, matching rule, SQL 
   await page.getByLabel('Current user').selectOption('maya');
   const atlas = page.getByRole('row').filter({ hasText: 'Atlas API' });
   await expect(atlas.getByRole('button', { name: /Edit/ })).toBeDisabled();
+  await page.getByLabel('Current user').selectOption('alice');
   await page.getByRole('button', { name: 'Compose request' }).click();
-  await page.getByRole('button', { name: 'Send request' }).click();
+  const composer = page.getByRole('dialog', { name: 'Compose request' });
+  const sender = composer.getByLabel('Send as');
+  await expect(sender).toHaveValue('alice');
+  await sender.selectOption('maya');
+  await composer.getByRole('button', { name: 'Send request' }).click();
   await expect(page.getByText('PATCH /projects/atlas · HTTP 403')).toBeVisible();
+  await expect(page.getByLabel('Current user')).toHaveValue('alice');
   const trace = page.locator('.execution-trace');
   await expect(trace.getByText('0 returned', { exact: true }).last()).toBeVisible();
   await expect(trace.locator('[data-step="check"] code')).toHaveText('ability.can("update", "Project") // false');
   await expect(trace.locator('[data-step="response"]')).toContainText('HTTP 403');
   await page.getByRole('button', { name: 'Headers & body' }).click();
   await expect(page.getByText('Atlas API updated', { exact: false }).last()).toBeVisible();
-  await page.getByLabel('Current user').selectOption('alice');
   const replay = page.getByRole('button', { name: 'Replay', exact: true });
   await replay.click();
-  const composer = page.getByRole('dialog', { name: 'Compose request' });
   await expect(composer.getByLabel('Method')).toHaveValue('PATCH');
   await expect(composer.getByLabel(/Path within/)).toHaveValue('/projects/atlas');
   await expect(composer.getByLabel('JSON body')).toHaveValue('{\n  "name": "Atlas API updated"\n}');
   const headers = composer.getByLabel('Request headers (JSON object)');
   expect(JSON.parse(await headers.inputValue())).toMatchObject({ 'content-type': 'application/json' });
-  await expect(composer).toContainText('identity (maya)');
+  await expect(sender).toHaveValue('maya');
   const deniedReplays = page.locator('.request-row').filter({ hasText: /PATCH[\s\S]*403/ });
   await expect(deniedReplays).toHaveCount(1);
   await composer.getByLabel(/Path within/).fill('/projects/atlas?source=replay');
@@ -113,6 +118,14 @@ test('standalone UI and API enforce ABAC, with real request, matching rule, SQL 
     trace => new URL(trace.url).search === '?source=replay'))).toMatchObject({
     identity: 'maya', request: { body: '{"name":"Edited replay"}', headers: { 'x-example': 'replayed' } },
   });
+  await replay.click();
+  const replayHeaders = await headers.inputValue();
+  await sender.selectOption('alice');
+  await expect(headers).toHaveValue(replayHeaders);
+  await expect(composer.getByLabel('JSON body')).toHaveValue('{"name":"Edited replay"}');
+  await composer.getByRole('button', { name: 'Send request' }).click();
+  await expect(page.getByText('PATCH /projects/atlas?source=replay · HTTP 200')).toBeVisible();
+  await expect(trace.locator('[data-step="identity"]')).toContainText('alice');
   await page.getByRole('button', { name: 'Clear', exact: true }).click();
   await expect(page.locator('.request-row')).toHaveCount(0);
 
@@ -278,11 +291,18 @@ test('a user added in the modal persists and can become a project admin', async 
   await users.selectOption({ label: 'Jordan Lee (viewer)' });
   await expect(studio.getByRole('button', { name: 'Edit project', exact: true })).toBeEnabled();
   const identity = await users.inputValue();
-  expect((await request(page, '/projects/studio', { scenario: 'rebac', identity, method: 'PATCH',
-    body: { status: 'active' } })).status).toBe(200);
 
   await page.getByRole('button', { name: 'ABAC', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Add user', exact: true })).toBeEnabled();
   await expect(users.getByRole('option', { name: 'Jordan Lee (viewer)' })).toHaveCount(0);
+  expect((await request(page, '/projects/studio', { scenario: 'rebac', identity, method: 'PATCH',
+    body: { status: 'active' } })).status).toBe(200);
+  await page.getByRole('button', { name: /PATCH \/projects\/studio 200/ }).click();
+  await page.getByRole('button', { name: 'Replay', exact: true }).click();
+  const composer = page.getByRole('dialog', { name: 'Compose request' });
+  await expect(composer.getByLabel('Send as')).toHaveValue(identity);
+  await expect(composer.getByRole('option', { name: 'Jordan Lee (viewer)' })).toBeAttached();
+  await composer.getByRole('button', { name: 'Cancel' }).click();
   await page.getByRole('button', { name: 'ReBAC', exact: true }).click();
   await expect(users.getByRole('option', { name: 'Jordan Lee (viewer)' })).toBeAttached();
   await page.getByRole('button', { name: 'Reset scenario' }).click();
