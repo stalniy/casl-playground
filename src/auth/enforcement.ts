@@ -24,7 +24,7 @@ export function inspectAbility(
     subject: type,
     resourceId: record?.id,
     call: { ...target, attributes },
-    allowed: ability.can(target.action, object),
+    allowed: !!matching,
     matchingRule: matching?.origin,
     relevantRules: ability.rulesFor(target.action, target.type).map(rule => rule.origin),
   };

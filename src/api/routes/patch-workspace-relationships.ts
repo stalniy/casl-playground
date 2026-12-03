@@ -20,7 +20,7 @@ export function registerPatchWorkspaceRelationships(app: Api, use: UseSession) {
       const workspace = getAuthorizedWorkspace(q, id, sql, params);
       q.check('manage', 'Workspace', workspace);
       const tenant = workspace.tenantId;
-      if (!q.all('SELECT 1 FROM users WHERE id = ? AND tenantId = ?', [change.userId, tenant]).length) {
+      if (!q.findAll('SELECT 1 FROM users WHERE id = ? AND tenantId = ?', [change.userId, tenant]).length) {
         throw new HTTPException(400, { message: 'The relationship user must belong to this tenant.' });
       }
 
@@ -37,7 +37,7 @@ export function registerPatchWorkspaceRelationships(app: Api, use: UseSession) {
             WHERE workspaceId = ? AND tenantId = ?`, [id, id, tenant]);
         } else {
           const projectId = change.projectId;
-          if (!q.all('SELECT 1 FROM projects WHERE id = ? AND workspaceId = ? AND tenantId = ?', [projectId, id, tenant]).length) {
+          if (!q.findAll('SELECT 1 FROM projects WHERE id = ? AND workspaceId = ? AND tenantId = ?', [projectId, id, tenant]).length) {
             throw forbidden();
           }
           if (change.enabled) {

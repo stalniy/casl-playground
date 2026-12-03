@@ -1,5 +1,5 @@
 {
-  "name": "casl-playground",
+  "name": "@casl/playground",
   "version": "0.0.1",
   "description": "An interactive CASL authorization playground",
   "scripts": {

@@ -3,6 +3,7 @@ import { keyed } from 'lit/directives/keyed.js';
 import { highlighted } from '../components/code';
 import { docsLink } from '../components/docs-link';
 import type { RequestDraft, Selection } from '../app/client';
+import { formatInspectorSql } from './sql';
 import type { ExecutionStep, HttpTrace } from './types';
 
 export const json = (value: unknown) => JSON.stringify(value, null, 2);
@@ -38,7 +39,7 @@ function traceStep(step: ExecutionStep, trace: HttpTrace) {
         <div class="trace-step-head"><h3>SQLite · ${title}</h3>
           ${count === undefined ? nothing : html`<span class="pill">${count} ${result}</span>`}
         </div>
-        <pre><code>${highlighted(statement.sql, 'sql')}</code></pre>
+        <pre><code>${highlighted(formatInspectorSql(statement.sql), 'sql')}</code></pre>
         ${bindings(statement.params)}
         ${statement.error ? html`<p class="error trace-note">${statement.error}</p>` : nothing}
         ${statement.sample?.length ? html`<details class="trace-details">
@@ -82,7 +83,7 @@ function traceStep(step: ExecutionStep, trace: HttpTrace) {
           ${docsLink('advanced/ability-to-database-query/', 'Filter records with CASL')}
         </div>
         <pre><code>${highlighted(`accessibleBy(ability, '${filter.action}').ofType('${filter.subject}')`, 'typescript')}</code></pre>
-        <pre><code>${highlighted(filter.predicate, 'sql')}</code></pre>
+        <pre><code>${highlighted(formatInspectorSql(filter.predicate), 'sql')}</code></pre>
         ${bindings(filter.params)}`;
     }
     case 'response':

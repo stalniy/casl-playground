@@ -11,7 +11,7 @@ export function registerPostUser(app: Api, use: UseSession) {
   app.post('/users', async c => {
     const data = await body(c, userInput);
     const user = await use(c, (q, commit) => {
-      if (!q.all('SELECT id FROM tenants WHERE id = ?', [data.tenantId]).length) {
+      if (!q.findAll('SELECT id FROM tenants WHERE id = ?', [data.tenantId]).length) {
         throw new HTTPException(400, { message: 'Choose a tenant from this scenario.' });
       }
       const user = { id: crypto.randomUUID(), ...data };

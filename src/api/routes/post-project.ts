@@ -8,7 +8,7 @@ export function registerPostProject(app: Api, use: UseSession) {
     const data = await body(c, z.strictObject({ name, workspaceId: identifier }));
     const project = await use(c, (q, commit) => {
       q.check('create', 'Project');
-      const parent = q.all<{ members: string }>(`SELECT
+      const parent = q.findAll<{ members: string }>(`SELECT
         (SELECT json_group_array(userId ORDER BY userId) FROM workspace_members WHERE workspaceId = workspaces.id) AS members
         FROM workspaces WHERE id = ? AND tenantId = ?`, [data.workspaceId, q.user.tenantId])[0];
       if (!parent) throw forbidden();

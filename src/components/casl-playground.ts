@@ -524,7 +524,9 @@ export class CaslPlayground extends LitElement {
     options: { icon: keyof typeof iconPaths; className?: string; iconOnly?: boolean; unavailable?: string }) {
     const note = decision.allowed ? options.unavailable : decision.matchingRule?.inverted
       ? 'A matching cannot rule denies this action.'
-      : `No matching rule grants ${decision.action} on this ${decision.subject.toLowerCase()}.`;
+      : decision.action === 'create'
+        ? `No matching rule grants ${decision.action}`
+        : `No matching rule grants ${decision.action} on this ${decision.subject.toLowerCase()}.`;
     const description = note ? `${label}. ${note}` : label;
     return html`<span class="button-tip" data-tooltip=${ifDefined(note)}
       role=${ifDefined(note ? 'group' : undefined)} aria-label=${ifDefined(note ? description : undefined)}

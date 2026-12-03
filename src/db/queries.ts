@@ -11,7 +11,7 @@ export function queries(db: Database, trace: SqlTrace[], observe?: (statement: S
   }
 
   return {
-    all<T>(sql: string, params: SqlValue[] = []): T[] {
+    findAll<T>(sql: string, params: SqlValue[] = []): T[] {
       const entry = begin(sql, params);
       try {
         const statement = db.prepare(sql, params);
@@ -47,10 +47,10 @@ export const projectColumns = `projects.*,
   (SELECT json_group_array(json_object('userId', userId, 'role', role))
    FROM project_memberships WHERE projectId = projects.id) AS memberships`;
 
-type ProjectRow = Omit<Project, 'memberships' | 'projectAdminIds' | 'workspaceMemberIds'> &
+export type ProjectDto = Omit<Project, 'memberships' | 'projectAdminIds' | 'workspaceMemberIds'> &
   Record<'memberships' | 'projectAdminIds' | 'workspaceMemberIds', string>;
 
-export function projectFromRow(row: ProjectRow): Project {
+export function projectFromRow(row: ProjectDto): Project {
   return {
     ...row,
     projectAdminIds: JSON.parse(row.projectAdminIds),

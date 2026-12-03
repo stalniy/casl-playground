@@ -36,11 +36,12 @@ function authorizedQueries(c: ApiContext, db: Database) {
   const query = queries(db, trace.sql, statement => trace.steps.push({ kind: 'sql', statement }));
   const scenario = c.get('scenario');
   const requested = c.get('identity');
-  const user = query.all<Identity>('SELECT id, name, role, tenantId FROM users WHERE id = ?', [requested])[0];
+  const user = query.findAll<Identity>('SELECT id, name, role, tenantId FROM users WHERE id = ?', [requested])[0];
   trace.steps.push({ kind: 'identity', requested, user: user ?? null });
   if (!user) throw new HTTPException(400, { message: 'Unknown simulated identity.' });
   const source = db.exec('SELECT source FROM playground_policy WHERE id = 1')[0]?.values[0][0] as string | undefined;
   const defineAbility = source ? compileEditedAbility(source, scenario.id) : scenario.ability;
+
   const ability = defineAbility(user, c.get('mode'));
 
   function observeCheck(action: Action, type: ResourceType, resource?: Workspace, resourceState?: AbilityCheck['resourceState']) {
@@ -54,13 +55,12 @@ function authorizedQueries(c: ApiContext, db: Database) {
   return {
     ...query,
     user,
-    listUsers: () => query.all<Identity>('SELECT id, name, role, tenantId FROM users ORDER BY rowid'),
+    listUsers: () => query.findAll<Identity>('SELECT id, name, role, tenantId FROM users ORDER BY rowid'),
     source: source ?? null,
     check(action: Action, type: ResourceType, resource?: Workspace, resourceState?: AbilityCheck['resourceState']) {
       if (!observeCheck(action, type, resource, resourceState)) throw forbidden();
     },
     predicate(action: Action, type: ResourceType) {
-      // The type check shows whether a grant is possible. The SQL predicate applies the actual record conditions.
       observeCheck(action, type);
       const { sql, params } = accessibleBy(ability, scenario.id, action, type);
       const target = ruleTarget(scenario.id, action, type);

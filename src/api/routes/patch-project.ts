@@ -16,8 +16,10 @@ export function registerPatchProject(app: Api, use: UseSession) {
     await use(c, (q, commit) => {
       const { sql, params } = q.predicate('update', 'Project');
       const current = getAuthorizedProject(q, id, sql, params);
+
       q.check('update', 'Project', current, 'Current record');
       q.check('update', 'Project', { ...current, ...changes }, 'Proposed record');
+
       const assignments: string[] = [];
       const values: SqlValue[] = [];
       if (changes.name !== undefined) {
@@ -28,9 +30,9 @@ export function registerPatchProject(app: Api, use: UseSession) {
         assignments.push('status = ?');
         values.push(changes.status);
       }
-      if (!q.run(`UPDATE projects SET ${assignments.join(', ')} WHERE id = ? AND (${sql})`, [...values, id, ...params])) {
-        throw forbidden();
-      }
+
+      const updatedRecords = q.run(`UPDATE projects SET ${assignments.join(', ')} WHERE id = ? AND (${sql})`, [...values, id, ...params])
+      if (updatedRecords === 0) throw forbidden();
       commit();
     });
     return c.json({ id });

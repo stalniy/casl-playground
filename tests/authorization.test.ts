@@ -56,7 +56,7 @@ describe.each(scenarios.map(scenario => [scenario.id, scenario] as const))('%s',
           const records = type === 'Project' ? seed.projects : seed.workspaces;
           const expected = records.filter(record => inspectAbility(ability, scenario.id, action, type, record).allowed).map(row => row.id);
           const { sql, params } = accessibleBy(ability, scenario.id, action, type);
-          const actual = queries(db, []).all<{ id: string }>(`SELECT id FROM ${tableFor(type)} WHERE (${sql}) ORDER BY rowid`, params);
+          const actual = queries(db, []).findAll<{ id: string }>(`SELECT id FROM ${tableFor(type)} WHERE (${sql}) ORDER BY rowid`, params);
           expect(actual.map(row => row.id), `${user.id} ${action} ${type}`).toEqual(expected);
         }
       }
@@ -70,12 +70,12 @@ it('preserves ordered allow and deny rules, including a higher-priority exceptio
   cannot('read', 'Project', { tenantId: 'tenant-1' });
   can('read', 'Project', { id: 'atlas' });
   const { sql, params } = accessibleBy(build(), 'abac', 'read', 'Project');
-  expect(queries(db, []).all<{ id: string }>(`SELECT id FROM projects WHERE ${sql} ORDER BY id`, params).map(row => row.id))
+  expect(queries(db, []).findAll<{ id: string }>(`SELECT id FROM projects WHERE ${sql} ORDER BY id`, params).map(row => row.id))
     .toEqual(['atlas', 'orbit-launch']);
   cannot('read', 'Project');
   can('read', 'Project', { id: 'studio' });
   const exception = accessibleBy(build(), 'abac', 'read', 'Project');
-  expect(queries(db, []).all(`SELECT id FROM projects WHERE ${exception.sql}`, exception.params)).toEqual([{ id: 'studio' }]);
+  expect(queries(db, []).findAll(`SELECT id FROM projects WHERE ${exception.sql}`, exception.params)).toEqual([{ id: 'studio' }]);
 });
 
 describe('ReBAC policy examples', () => {
