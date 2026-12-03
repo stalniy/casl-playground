@@ -400,6 +400,33 @@ test('production works at a subdirectory and responds to a narrow container', as
   await expect(page.getByRole('button', { name: 'Orbit Launch', exact: true })).toHaveCount(0);
 });
 
+test('keeps feedback in reach and keyboard focus below the pinned header', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 480 });
+  for (const path of ['/', '/embed.html']) {
+    await start(page, path);
+    const header = page.locator('.topbar');
+    const feedback = page.getByRole('link', { name: /Questions & feedback/ });
+    const claims = page.getByRole('button', { name: 'Claims', exact: true });
+    const actions = page.getByRole('button', { name: 'Actions / Subjects', exact: true });
+
+    await claims.focus();
+    await claims.evaluate(button => window.scrollBy(0, button.getBoundingClientRect().top - 8));
+    await page.keyboard.press('Tab');
+    await expect(actions).toBeFocused();
+    await expect.poll(async () => {
+      const headerBox = (await header.boundingBox())!;
+      const actionsBox = (await actions.boundingBox())!;
+      return actionsBox.y - headerBox.y - headerBox.height;
+    }).toBeGreaterThan(0);
+
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(40);
+    await expect.poll(async () => (await header.boundingBox())?.y).toBe(0);
+    await expect(feedback).toBeInViewport({ ratio: 1 });
+    await feedback.click({ trial: true });
+  }
+});
+
 test('edits highlighted ability code and applies it to controls, HTTP and SQLite', async ({ page }) => {
   await start(page);
   const authorization = page.locator('.authorize');

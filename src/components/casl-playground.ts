@@ -999,6 +999,18 @@ export class CaslPlayground extends LitElement {
     </section>`;
   }
 
+  #keepFocusVisible(event: FocusEvent) {
+    const target = event.target;
+    if (!(target instanceof HTMLElement)) return;
+    requestAnimationFrame(() => {
+      if (!target.matches(':focus-visible')) return;
+      const topbar = this.renderRoot.querySelector('.topbar');
+      if (topbar && target.getBoundingClientRect().top < topbar.getBoundingClientRect().bottom + 4) {
+        target.scrollIntoView({ block: 'center', inline: 'nearest' });
+      }
+    });
+  }
+
   render() {
     const scenario = this.#scenario;
     const user = this.#user;
@@ -1010,7 +1022,11 @@ export class CaslPlayground extends LitElement {
       ?? this._traces[0];
     return html`<div class="shell">
       <header class="topbar"><div class="top-inner">
-        <div class="brand"><img class="mark" src=${caslLogo} alt="" width="35" height="35"><strong>CASL Playground</strong></div>
+        <div class="brand-group">
+          <div class="brand"><img class="mark" src=${caslLogo} alt="" width="35" height="35"><strong>CASL Playground</strong></div>
+          <a class="header-link feedback-link" href="https://github.com/stalniy/casl/discussions/new?category=playground"
+            target="_blank" rel="noopener noreferrer" aria-label="Questions &amp; feedback (opens GitHub in a new tab)">Questions&nbsp;&amp; feedback</a>
+        </div>
         <div class="group top-actions">
           <span class="runtime" role="status" data-state=${this._runtime}>${{
             starting: 'Starting browser runtime', ready: 'Service Worker active', error: 'Runtime unavailable',
@@ -1019,10 +1035,10 @@ export class CaslPlayground extends LitElement {
           <select aria-label="Theme" @change=${(event: Event) => { this.theme = (event.target as HTMLSelectElement).value as typeof this.theme; }}>
             ${(['auto', 'light', 'dark'] as const).map(item => html`<option value=${item} ?selected=${this.theme === item}>${item === 'auto' ? 'System' : item[0].toUpperCase() + item.slice(1)}</option>`)}
           </select>
-          <a class="about-link" href="https://github.com/stalniy/casl-playground/" target="_blank" rel="noopener noreferrer">About</a>
+          <a class="header-link" href="https://github.com/stalniy/casl-playground/" target="_blank" rel="noopener noreferrer">About</a>
         </div>
       </div></header>
-      <main class="main">
+      <main class="main" @focusin=${this.#keepFocusVisible}>
         <div class="intro"><div>
           <h1>Define permissions once. Enforce them everywhere.</h1>
           <p>Inspect the same CASL rules in the UI, API, and SQLite.</p>

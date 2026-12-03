@@ -39,13 +39,13 @@ export const theme = css`
   small, .meta { color: var(--muted); font-size: .8125rem }
   code, pre, .mono { font-family: var(--casl-mono, var(--p-mono)) }
   button, select, input, textarea { font: inherit; color: inherit; min-width: 0 }
-  button, select, input, textarea, .about-link {
+  button, select, input, textarea, .header-link {
     background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: .38rem .63rem;
     font-size: .875rem;
   }
   button, select { cursor: pointer }
-  .about-link { color: inherit; text-decoration: none }
-  button:not(:disabled):hover, select:hover, .about-link:hover { border-color: var(--accent) }
+  .header-link { color: inherit; text-decoration: none }
+  button:not(:disabled):hover, select:hover, .header-link:hover { border-color: var(--accent) }
   button:disabled { cursor: not-allowed; color: var(--muted); opacity: .66 }
   :focus-visible { outline: 2px solid var(--casl-focus, var(--p-focus)); outline-offset: 2px }
   select {

@@ -2,13 +2,15 @@ import { css } from 'lit';
 
 export const playgroundStyle = css`
   .shell { min-height: 100dvh }
-  :host([mode=compact]) .shell { min-height: auto; border: 1px solid var(--border); border-radius: 10px; overflow: hidden }
-  .topbar { background: var(--surface); border-bottom: 1px solid var(--border); }
+  :host([mode=compact]) .shell { min-height: auto; border: 1px solid var(--border); border-radius: 10px; overflow: clip }
+  .topbar { position: sticky; inset-block-start: 0; z-index: 3; background: var(--surface); border-bottom: 1px solid var(--border) }
   .top-inner, .main { max-width: 1480px; margin-inline: auto; }
   .top-inner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .7rem; padding: .85rem 1.5rem }
-  .brand { display: flex; align-items: center; gap: .68rem }
+  .brand-group { display: flex; align-items: center; gap: .7rem; min-width: 0 }
+  .brand { display: flex; align-items: center; gap: .68rem; flex: none }
   .mark { width: 2.2rem; height: 2.2rem; flex: none }
   .brand strong { font-size: .98rem; letter-spacing: -.02em }
+  .feedback-link { background: var(--raised); text-align: center }
   .top-actions { margin-inline-start: auto; justify-content: flex-end }
   .examples-link, .docs-link { color: var(--accent); font-size: .875rem; text-underline-offset: .18em }
   .examples-link { padding: .38rem .25rem }
@@ -225,6 +227,7 @@ export const playgroundStyle = css`
   }
   @container playground (max-width: 400px) {
     .runtime { display: none }
+    .feedback-link { padding-inline: .35rem; font-size: .8125rem }
     .scenario .tabs { flex-wrap: wrap; padding-inline: .4rem }
     .scenario .tabs button { flex-shrink: 0; padding-inline: .3rem; font-size: .82rem }
     .request-row { grid-template-columns: 3rem minmax(0,1fr) 2rem 3.1rem }
