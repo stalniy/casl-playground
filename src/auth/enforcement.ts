@@ -1,4 +1,4 @@
-import { AnyAbility, subject, type MongoAbility } from '@casl/ability';
+import { subject, type AnyAbility } from '@casl/ability';
 import type { Action, Project, ResourceType, ScenarioId, Workspace } from '../app/domain';
 
 export function ruleTarget(scenario: ScenarioId, action: Action, type: ResourceType) {
@@ -24,7 +24,7 @@ export function inspectAbility(
     subject: type,
     resourceId: record?.id,
     call: { ...target, attributes },
-    allowed: !!matching,
+    allowed: !!matching && !matching.inverted,
     matchingRule: matching?.origin,
     relevantRules: ability.rulesFor(target.action, target.type).map(rule => rule.origin),
   };

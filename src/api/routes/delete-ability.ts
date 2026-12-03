@@ -1,12 +1,9 @@
-import type { UseSession } from '../authorization';
+import type { UseSession } from '../session';
 import type { Api } from '../context';
 
 export function registerDeleteAbility(app: Api, use: UseSession) {
   app.delete('/ability', async c => {
-    await use(c, (q, commit) => {
-      q.run('DELETE FROM playground_policy WHERE id = 1');
-      commit();
-    });
+    await use(c, ({ policy }) => policy.clear());
     return c.body(null, 204);
   });
 }

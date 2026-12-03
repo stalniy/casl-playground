@@ -1,10 +1,9 @@
-import { exportDatabase } from '../../db/schema';
-import type { UseSession } from '../authorization';
+import type { UseSession } from '../session';
 import type { Api } from '../context';
 
 export function registerGetDatabase(app: Api, use: UseSession) {
   app.get('/database', async c => {
-    const bytes = await use(c, (_query, _, db) => exportDatabase(db));
+    const bytes = await use(c, ({ exportSnapshot }) => exportSnapshot());
     return new Response(new Uint8Array(bytes), {
       headers: {
         'content-type': 'application/vnd.sqlite3',

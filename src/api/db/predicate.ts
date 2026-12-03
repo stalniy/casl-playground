@@ -4,8 +4,8 @@ import { FieldCondition } from '@ucast/core';
 import type { RelationMetadata } from '@ucast/sql';
 import { allInterpreters, createSqlInterpreter, sqlite } from '@ucast/sql';
 import type { SqlValue } from 'sql.js';
-import type { Action, ResourceType, ScenarioId } from '../app/domain';
-import { ruleTarget } from '../auth/enforcement';
+import type { Action, ResourceType, ScenarioId } from '../../app/domain';
+import { ruleTarget } from '../../auth/enforcement';
 
 const relations: Record<string, RelationMetadata> = {
   memberships: {

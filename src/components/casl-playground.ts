@@ -935,12 +935,10 @@ export class CaslPlayground extends LitElement {
     </dialog>`;
   }
 
-  #authorization(ability: AnyAbility, decide: Decide) {
+  #authorization(ability: AnyAbility) {
     const selection = this._resource;
     const record = (selection?.type === 'Workspace' ? this._workspaces : this._projects)
       .find(row => row.id === selection?.id) ?? this._projects[0] ?? this._workspaces[0];
-    const type = record && 'workspaceId' in record ? 'Project' : 'Workspace';
-    const check = record ? decide('update', type, record) : undefined;
     return html`
     <section
       class="panel authorize"

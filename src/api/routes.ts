@@ -3,7 +3,7 @@ import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
 import type { DatabaseSessions } from '../db/session-store';
 import { findScenario } from '../scenarios';
-import { bindSession } from './authorization';
+import { bindSession } from './session';
 import type { Environment } from './context';
 import { identifier, validate } from './validation';
 import { registerGetHealth } from './routes/get-health';

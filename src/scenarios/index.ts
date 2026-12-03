@@ -12,16 +12,40 @@ export interface Scenario {
 }
 
 export const scenarios: Scenario[] = [
-  { id: 'claims', label: 'Claims', seed, ability: definitions.claims,
-    description: 'Feature access is expressed as capabilities such as read:project and manage:workspace.' },
-  { id: 'actions', label: 'Actions / Subjects', seed, ability: definitions.actions,
-    description: 'Actions and subject types give the UI, API, and database a shared vocabulary.' },
-  { id: 'rbac', label: 'RBAC', seed, ability: definitions.rbac,
-    description: 'Roles map to CASL rules. A projectAdmin can update projects across both tenants.' },
-  { id: 'abac', label: 'ABAC', seed, ability: definitions.abac,
-    description: 'The same role grants access to different records. Switch between Alice and Noah to see tenant isolation in action.' },
-  { id: 'rebac', label: 'ReBAC', seed, ability: definitions.rebac, relationships: true,
-    description: 'Project admins can edit their projects within their tenant. Use Eli to change project membership, then switch identities to test access.' },
+  {
+    id: 'claims',
+    label: 'Claims',
+    seed,
+    ability: definitions.claims,
+    description: 'Feature access is expressed as capabilities such as read:project and manage:workspace.'
+  },
+  {
+    id: 'actions',
+    label: 'Actions / Subjects',
+    seed, ability: definitions.actions,
+    description: 'Actions and subject types give the UI, API, and database a shared vocabulary.'
+  },
+  {
+    id: 'rbac',
+    label: 'RBAC',
+    seed, ability: definitions.rbac,
+    description: 'Roles map to CASL rules. A projectAdmin can update projects across both tenants.'
+  },
+  {
+    id: 'abac',
+    label: 'ABAC',
+    seed,
+    ability: definitions.abac,
+    description: 'The same role grants access to different records. Switch between Alice and Noah to see tenant isolation in action.'
+  },
+  {
+    id: 'rebac',
+    label: 'ReBAC',
+    seed,
+    ability: definitions.rebac,
+    relationships: true,
+    description: 'Project admins can edit their projects within their tenant. Use Eli to change project membership, then switch identities to test access.'
+  },
 ];
 
 export function findScenario(id: string) {

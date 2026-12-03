@@ -1,8 +1,8 @@
 import initSqlJs from 'sql.js';
 import { expect, it } from 'vitest';
-import { enableForeignKeys, initializeDatabase } from '../src/db/schema';
-import { DatabaseSessions } from '../src/db/session-store';
-import type { Snapshots } from '../src/db/snapshots';
+import { enableForeignKeys, initializeDatabase } from '../src/api/db/schema';
+import { DatabaseSessions } from '../src/api/db/session-store';
+import type { Snapshots } from '../src/api/db/snapshots';
 import { findScenario } from '../src/scenarios';
 
 const sqlite = await initSqlJs();

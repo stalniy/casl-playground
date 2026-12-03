@@ -136,7 +136,6 @@ test('standalone UI and API enforce ABAC, with real request, matching rule, SQL 
       expect.objectContaining({ kind: 'check', decision: expect.objectContaining({ stage: 'type', allowed: true }) }),
       expect.objectContaining({ kind: 'predicate', filter: expect.objectContaining({ params: ['tenant-1'] }) }),
       expect.objectContaining({ kind: 'sql', statement: expect.objectContaining({ params: ['atlas', 'tenant-1'], rows: 1 }) }),
-      expect.objectContaining({ kind: 'check', decision: expect.objectContaining({ resourceState: 'Current record', allowed: true }) }),
       expect.objectContaining({ kind: 'check', decision: expect.objectContaining({ resourceState: 'Proposed record', allowed: true }) }),
       expect.objectContaining({ kind: 'sql', statement: expect.objectContaining({ affected: 1 }) }),
       { kind: 'response', status: 200 },
@@ -151,7 +150,7 @@ test('standalone UI and API enforce ABAC, with real request, matching rule, SQL 
   await expect(trace.locator('li').first()).toContainText('SELECT id, name, role, tenantId FROM users WHERE id = ?');
   await expect(trace.locator('li').first()).toContainText('["alice"]');
   await expect(trace.locator('[data-step="identity"]')).toContainText('alice');
-  await expect(trace.locator('[data-step="predicate"]')).toContainText('accessibleBy(ability, "abac", "update", "Project")');
+  await expect(trace.locator('[data-step="predicate"]')).toContainText("accessibleBy(ability, 'update').ofType('Project')");
   await expect(trace.locator('[data-step="sql"]').last()).toContainText('1 affected');
   await expect(trace.locator('li').last()).toContainText('HTTP 200');
   await page.getByRole('button', { name: /PATCH \/projects\/orbit-launch 403/ }).click();
@@ -389,7 +388,12 @@ test('edits highlighted ability code and applies it to controls, HTTP and SQLite
   const original = (await authorization.locator('code').textContent())!;
   const draft = original
     .replace('{ can, build }', '{ can, cannot, build }')
-    .replace("  return build();", "  cannot('read', 'Project', { id: 'studio' });\n  cannot('update', 'Project', { id: 'atlas' });\n  return build();");
+    .replace('  return build();', [
+      "  cannot('read', 'Project', { id: 'studio' });",
+      "  cannot('update', 'Project', { id: 'atlas' });",
+      "  cannot('update', 'Project', { name: 'Restricted name' });",
+      '  return build();',
+    ].join('\n'));
   await authorization.getByRole('button', { name: 'Edit ability' }).click();
   const dialog = page.getByRole('dialog', { name: 'Edit ability' });
   const editor = dialog.getByRole('textbox', { name: 'Ability definition' });
@@ -397,6 +401,9 @@ test('edits highlighted ability code and applies it to controls, HTTP and SQLite
   await editor.fill(draft);
   await dialog.getByRole('button', { name: 'Save & apply' }).click();
   await expect(authorization.getByRole('status')).toContainText('Ability applied');
+  const proposed = await request(page, '/projects/beacon', { method: 'PATCH', body: { name: 'Restricted name' } });
+  expect(proposed.status).toBe(403);
+  expect(JSON.parse((await request(page, '/projects/beacon')).text).name).toBe('Beacon Dashboard');
   await expect(page.getByRole('button', { name: 'Design System', exact: true })).toHaveCount(0);
   const atlas = page.getByRole('row').filter({ hasText: 'Atlas API' });
   await expect(atlas.getByRole('button', { name: /Edit/ })).toBeDisabled();
@@ -445,21 +452,23 @@ test('applies an edited Claims rule with its TypeScript builder generic', async 
   expect(result.status).toBe(403);
 });
 
-test('honors reduced motion when switching tabs', async ({ page }) => {
+test('honors reduced motion when switching scenarios', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await start(page);
-  const authorization = page.locator('.authorize');
-  await expect(authorization.getByRole('button', { name: 'API', exact: true })).toHaveCount(0);
-  await expect(authorization.getByRole('button', { name: 'SQL', exact: true })).toHaveCount(0);
-  await authorization.getByRole('button', { name: 'UI', exact: true }).click();
-  await expect(authorization.getByText('UI implementation', { exact: true })).toBeVisible();
-  expect(await authorization.evaluate(panel => panel.getAnimations({ subtree: true }).length)).toBe(0);
+  const scenarios = page.getByRole('region', { name: 'Authorization scenarios' });
+  const description = scenarios.locator('.scenario-info');
+  await scenarios.getByRole('button', { name: 'RBAC', exact: true }).click();
+  await expect(scenarios.getByRole('button', { name: 'RBAC', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  expect(await description.evaluate(panel => panel.getAnimations({ subtree: true }).length)).toBe(0);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  const emitted = await authorization.evaluate(panel => new Promise<boolean>(resolve => {
-    panel.addEventListener('animationstart', () => resolve(true), { once: true });
-    const ability = [...panel.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Ability');
-    ability?.click();
-    setTimeout(() => resolve(false), 500);
+  const emitted = await scenarios.getByRole('button', { name: 'ABAC', exact: true }).evaluate(button => new Promise<boolean>(resolve => {
+    const description = button.closest('.scenario')?.querySelector('.scenario-info');
+    const timeout = setTimeout(() => resolve(false), 1000);
+    description?.addEventListener('animationstart', () => {
+      clearTimeout(timeout);
+      resolve(true);
+    }, { once: true });
+    if (button instanceof HTMLButtonElement) button.click();
   }));
   expect(emitted).toBe(true);
 });

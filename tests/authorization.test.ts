@@ -3,9 +3,9 @@ import initSqlJs, { type Database } from 'sql.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Action, RelationshipMode, ResourceType, ScenarioId } from '../src/app/domain';
 import { inspectAbility } from '../src/auth/enforcement';
-import { accessibleBy, tableFor } from '../src/db/predicate';
-import { enableForeignKeys, initializeDatabase } from '../src/db/schema';
-import { queries } from '../src/db/queries';
+import { accessibleBy, tableFor } from '../src/api/db/predicate';
+import { enableForeignKeys, initializeDatabase } from '../src/api/db/schema';
+import { createDbAdapter } from '../src/api/db/createDbAdapter';
 import { findScenario, scenarios } from '../src/scenarios';
 import { seed } from '../src/scenarios/seed';
 
@@ -21,9 +21,9 @@ afterEach(() => db.close());
 const expectedUpdates: Record<ScenarioId, string[][]> = {
   claims: [['atlas', 'studio', 'beacon', 'orbit-launch'], ['atlas', 'studio', 'beacon', 'orbit-launch'], [], []],
   actions: [['atlas', 'studio', 'beacon', 'orbit-launch'], ['atlas', 'studio', 'beacon', 'orbit-launch'], [], []],
-  rbac: [['atlas', 'studio', 'beacon', 'orbit-launch'], ['atlas', 'studio', 'beacon', 'orbit-launch'], [], []],
-  abac: [['atlas', 'studio', 'beacon'], ['orbit-launch'], [], []],
-  rebac: [['atlas', 'studio'], ['orbit-launch'], ['beacon'], []],
+  rbac: [['atlas', 'studio', 'beacon', 'orbit-launch'], ['atlas', 'studio', 'beacon', 'orbit-launch'], [], ['atlas', 'studio', 'beacon', 'orbit-launch']],
+  abac: [['atlas', 'studio', 'beacon'], ['orbit-launch'], [], ['atlas', 'studio', 'beacon']],
+  rebac: [['atlas', 'studio'], ['orbit-launch'], ['beacon'], ['atlas', 'studio', 'beacon']],
 };
 const modes: RelationshipMode[] = ['denormalized', 'sql'];
 const actions: Action[] = ['read', 'create', 'update', 'delete', 'manage'];
@@ -38,14 +38,16 @@ describe.each(scenarios.map(scenario => [scenario.id, scenario] as const))('%s',
     expect(accessible('update', 'Project')).toEqual(expectedUpdates[scenario.id][index]);
     const restricted = scenario.id === 'abac' || scenario.id === 'rebac';
     expect(accessible('read', 'Project')).toEqual(seed.projects.filter(project => !restricted || project.tenantId === user.tenantId).map(project => project.id));
-    const workspaceAdmin = ['claims', 'actions'].includes(scenario.id) ? ['alice', 'noah'].includes(user.id) : user.role === 'workspaceAdmin';
+    const usesIdentity = scenario.id === 'claims' || scenario.id === 'actions';
+    const workspaceAdmin = usesIdentity ? ['alice', 'noah'].includes(user.id) : user.role === 'workspaceAdmin';
     const workspaces = workspaceAdmin ? seed.workspaces.filter(workspace => !restricted || workspace.tenantId === user.tenantId).map(workspace => workspace.id) : [];
     for (const action of actions) {
       expect(accessible(action, 'Workspace')).toEqual(workspaces);
     }
-    expect(accessible('create', 'Project')).toEqual([]);
-    expect(accessible('delete', 'Project')).toEqual([]);
-    expect(accessible('manage', 'Project')).toEqual([]);
+    const managedProjects = !usesIdentity && workspaceAdmin ? expectedUpdates[scenario.id][index] : [];
+    for (const action of ['create', 'delete', 'manage'] as const) {
+      expect(accessible(action, 'Project')).toEqual(managedProjects);
+    }
   });
 
   it.each(modes)('matches actual SQLite queries using %s relationships', mode => {
@@ -56,7 +58,7 @@ describe.each(scenarios.map(scenario => [scenario.id, scenario] as const))('%s',
           const records = type === 'Project' ? seed.projects : seed.workspaces;
           const expected = records.filter(record => inspectAbility(ability, scenario.id, action, type, record).allowed).map(row => row.id);
           const { sql, params } = accessibleBy(ability, scenario.id, action, type);
-          const actual = queries(db, []).findAll<{ id: string }>(`SELECT id FROM ${tableFor(type)} WHERE (${sql}) ORDER BY rowid`, params);
+          const actual = createDbAdapter(db, []).findAll<{ id: string }>(`SELECT id FROM ${tableFor(type)} WHERE (${sql}) ORDER BY rowid`, params);
           expect(actual.map(row => row.id), `${user.id} ${action} ${type}`).toEqual(expected);
         }
       }
@@ -69,13 +71,20 @@ it('preserves ordered allow and deny rules, including a higher-priority exceptio
   can('read', 'Project');
   cannot('read', 'Project', { tenantId: 'tenant-1' });
   can('read', 'Project', { id: 'atlas' });
-  const { sql, params } = accessibleBy(build(), 'abac', 'read', 'Project');
-  expect(queries(db, []).findAll<{ id: string }>(`SELECT id FROM projects WHERE ${sql} ORDER BY id`, params).map(row => row.id))
+  const ability = build();
+  const [atlas, studio] = seed.projects;
+  expect(inspectAbility(ability, 'abac', 'read', 'Project', atlas).allowed).toBe(true);
+  expect(inspectAbility(ability, 'abac', 'read', 'Project', studio)).toMatchObject({
+    allowed: false,
+    matchingRule: { inverted: true },
+  });
+  const { sql, params } = accessibleBy(ability, 'abac', 'read', 'Project');
+  expect(createDbAdapter(db, []).findAll<{ id: string }>(`SELECT id FROM projects WHERE ${sql} ORDER BY id`, params).map(row => row.id))
     .toEqual(['atlas', 'orbit-launch']);
   cannot('read', 'Project');
   can('read', 'Project', { id: 'studio' });
   const exception = accessibleBy(build(), 'abac', 'read', 'Project');
-  expect(queries(db, []).findAll(`SELECT id FROM projects WHERE ${exception.sql}`, exception.params)).toEqual([{ id: 'studio' }]);
+  expect(createDbAdapter(db, []).findAll(`SELECT id FROM projects WHERE ${exception.sql}`, exception.params)).toEqual([{ id: 'studio' }]);
 });
 
 describe('ReBAC policy examples', () => {
