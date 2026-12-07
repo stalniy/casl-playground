@@ -1,6 +1,5 @@
 import type { RelationshipMode, ScenarioId } from './domain';
-import { normalizeApiBase } from '../runtime/protocol';
-import type { HttpTrace } from '../inspector/types';
+import { normalizeApiBase, type HttpTrace } from '../runtime/protocol';
 
 export interface RequestDraft {
   method: string;

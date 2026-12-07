@@ -1,5 +1,5 @@
 import { html } from 'lit';
-import type { HttpTrace } from '../../inspector/types';
+import type { HttpTrace } from '../../runtime/protocol';
 
 export function requestList(traces: HttpTrace[], selected: HttpTrace | undefined, apiBase: string, select: (trace: HttpTrace) => void) {
   return html`<div class="request-list" aria-label="Captured requests">

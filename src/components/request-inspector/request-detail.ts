@@ -1,6 +1,6 @@
 import { html } from 'lit';
 import { keyed } from 'lit/directives/keyed.js';
-import type { HttpTrace } from '../../inspector/types';
+import type { HttpTrace } from '../../runtime/protocol';
 import { executionTimeline, statusPill } from './execution-timeline';
 import { headersAndBody } from './payload';
 

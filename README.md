@@ -1,5 +1,7 @@
 # CASL Authorization Playground
 
+This playground is for internal CASL use only. Distribution is limited to the CASL team.
+
 The playground runs a small project manager app entirely in the browser. This application consists from workspaces, projects and users. Users may have different roles. Workspace contains many projects. Users may be members of some project. The rest depends on your creativity.
 
 The app supports several access control strategies: claim based, RBAC, ABAC, ReBAC. ReBAC itself supports 2 modes: denormalized and relationship to another table.
@@ -138,7 +140,7 @@ All events bubble and cross shadow boundaries. The events in this table include 
 
 `casl-observe` emits a flat detail object with an `action`, `scenario`, and `relationships` mode. It covers runtime readiness, scenario, identity and relationship selections, workspace navigation, authorization and inspector views, dialog opens, and user-initiated request outcomes. Identity changes include the selected role. Requests include an `operation`, an `outcome` (`success`, `http-error`, `error`, or `invalid`), and the numeric HTTP `status` when a response is available. The details omit session and record IDs, names, policy source, and request and response contents.
 
-In TypeScript, import `CaslObserveDetail` from `casl-playground`.
+In TypeScript, import `CaslObserveDetail` from `@casl/playground`.
 
 ## Architecture
 
@@ -165,3 +167,11 @@ npm test
 npx playwright install chromium
 npm run test:e2e
 ```
+
+## Releases
+
+The CI workflow runs lint, unit tests, and Playwright tests on every pull request. The release workflow runs on pushes to `main`, including merges. Release Please uses conventional commits to open or update a release pull request. Merging it creates a GitHub release and publishes `@casl/playground` to npm with restricted access.
+
+- In GitHub Actions settings, enable **Allow GitHub Actions to create and approve pull requests** so Release Please can open release pull requests. A maintainer with write access can approve the checks from the release pull request. [GitHub workflow triggers](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)
+- If `@casl/playground` is new to npm, an npm maintainer must build and publish the current version with `npm run build` and `npm publish` to register the package. Restricted publishing requires a paid npm organization plan for the `@casl` scope. [Private npm packages](https://docs.npmjs.com/creating-and-publishing-private-packages/)
+- In the npm package settings, add a GitHub Actions trusted publisher for `stalniy/casl-playground` with workflow filename `release.yml`. Enable **Allow npm publish** and complete the first automated publish within two days of saving the configuration. [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/)

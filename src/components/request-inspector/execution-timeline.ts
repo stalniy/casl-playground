@@ -1,9 +1,10 @@
 import { html, nothing } from 'lit';
-import type { ExecutionStep, HttpTrace } from '../../inspector/types';
-import { formatInspectorSql } from '../../inspector/sql';
+import type { ExecutionStep } from '../../api/trace';
+import type { HttpTrace } from '../../runtime/protocol';
 import { highlighted } from '../shared/code';
 import { docsLink } from '../shared/docs-link';
 import { json } from '../shared/json';
+import { formatInspectorSql } from './format-sql';
 import { payload } from './payload';
 
 function bindings(params: unknown[]) {

@@ -1,5 +1,5 @@
 import { html, nothing } from 'lit';
-import type { HttpTrace } from '../../inspector/types';
+import type { HttpTrace } from '../../runtime/protocol';
 import { docsLink } from '../shared/docs-link';
 import { requestDetail, type RequestDetailView } from './request-detail';
 import { requestList } from './request-list';

@@ -2,7 +2,7 @@ import type { AnyAbility } from '@casl/ability';
 import type { Action, Project, ResourceType, ScenarioId, Workspace } from '../../app/domain';
 import { inspectAbility, ruleTarget } from '../../auth/enforcement';
 import { accessibleBy } from '../db/predicate';
-import type { AbilityCheck, ExecutionTrace, PredicateTrace } from '../../inspector/types';
+import type { AbilityCheck, ExecutionTrace, PredicateTrace } from '../trace';
 
 export function traceAuthorization(scenario: ScenarioId, trace: ExecutionTrace) {
   function check(

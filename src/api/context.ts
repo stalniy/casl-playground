@@ -1,6 +1,6 @@
 import type { Context, Hono } from 'hono';
 import type { RelationshipMode } from '../app/domain';
-import type { ExecutionTrace } from '../inspector/types';
+import type { ExecutionTrace } from './trace';
 import type { Scenario } from '../scenarios';
 
 export type Environment = {

@@ -5,8 +5,8 @@ import wasmAsset from 'sql.js/dist/sql-wasm.wasm?url';
 import { createApi } from '../api/routes';
 import { DatabaseSessions } from '../api/db/session-store';
 import { indexedDbSnapshots } from '../api/db/snapshots';
-import type { ExecutionTrace, HttpTrace } from '../inspector/types';
-import { defaultApiBase, normalizeApiBase, traceMessage } from './protocol';
+import type { ExecutionTrace } from '../api/trace';
+import { defaultApiBase, normalizeApiBase, traceMessage, type HttpTrace } from './protocol';
 
 async function observedResponse(request: Request, response: Response, actual: ExecutionTrace, started: number): Promise<HttpTrace> {
   const duration = performance.now() - started;

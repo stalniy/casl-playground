@@ -41,16 +41,3 @@ export interface ExecutionTrace {
   authorization: AuthorizationTrace[];
   sql: SqlTrace[];
 }
-
-export interface HttpTrace extends ExecutionTrace {
-  id: string;
-  session: string;
-  scenario: string;
-  identity: string;
-  method: string;
-  url: string;
-  duration: number;
-  status: number;
-  request: { headers: Record<string, string>; body: string | null };
-  response: { headers: Record<string, string>; body: string | null };
-}

@@ -1,6 +1,6 @@
 import { replayDraft, type RequestDraft, type Selection } from '../../app/client';
 import type { Identity } from '../../app/domain';
-import type { HttpTrace } from '../../inspector/types';
+import type { HttpTrace } from '../../runtime/protocol';
 import { findScenario } from '../../scenarios';
 import type { DialogActions, DialogContent } from '../playground/dialog';
 import { requestComposer } from './request-composer';

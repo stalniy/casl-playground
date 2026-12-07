@@ -1,5 +1,5 @@
 import type { Database, SqlValue } from 'sql.js';
-import type { SqlTrace } from '../../inspector/types';
+import type { SqlTrace } from '../trace';
 
 export function createDbAdapter(db: Database, trace: SqlTrace[], observe?: (statement: SqlTrace) => void) {
   function begin(sql: string, params: SqlValue[]) {

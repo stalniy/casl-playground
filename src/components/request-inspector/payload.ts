@@ -1,5 +1,5 @@
 import { html } from 'lit';
-import type { HttpTrace } from '../../inspector/types';
+import type { HttpTrace } from '../../runtime/protocol';
 import { highlighted } from '../shared/code';
 import { json } from '../shared/json';
 
