@@ -7,7 +7,7 @@
     "url": "https://github.com/stalniy/casl-playground.git"
   },
   "publishConfig": {
-    "access": "restricted"
+    "access": "public"
   },
   "scripts": {
     "dev": "vite",
