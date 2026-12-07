@@ -1,5 +1,5 @@
 import { html } from 'lit';
-import type { RelationshipMode, ScenarioId } from '../app/domain';
+import type { RelationshipMode, ScenarioId } from '../../app/domain';
 
 const scenarioDocs = {
   claims: ['cookbook/claim-authorization/', 'Claim-based authorization'],

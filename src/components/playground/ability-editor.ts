@@ -4,7 +4,7 @@ import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { javascript } from '@codemirror/lang-javascript';
 import { syntaxHighlighting } from '@codemirror/language';
 import { LitElement, html, css, type PropertyValues } from 'lit';
-import { codeHighlight } from './code';
+import { codeHighlight } from '../shared/code';
 
 export class AbilityEditor extends LitElement {
   static properties = { value: { type: String } };
