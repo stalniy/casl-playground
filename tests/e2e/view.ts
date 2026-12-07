@@ -128,7 +128,13 @@ export function userChoices() { return PageElements.located(By.css('option')).of
 
 export function userId(name: string) { return Attribute.called('value').of(PageElements.located(By.css('option')).of(userSelect()).where(Text, includes(name)).first()).describedAs(`${name} user ID`); }
 
-export function workspaceNames() { return PageElements.located(By.css('button')).of(workspaceNav()).eachMappedTo(Text.of(PageElement.located(By.css('.workspace-link-name')))).describedAs('workspace names'); }
+export function workspaceNames() {
+  return Question.about('workspace names', async actor => {
+    const page = await nativePage(actor as Actor);
+    // Read the whole list at once because it can shrink during deletion.
+    return page.locator('casl-playground').locator('.workspace-links .workspace-link-name').allInnerTexts();
+  });
+}
 
 export function workspaceIsSelected(name: string) { return Attribute.called('aria-current').of(workspaceButton(name)).describedAs(`${name} workspace selection`); }
 
