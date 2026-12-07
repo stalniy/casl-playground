@@ -22,7 +22,7 @@ function headersAndBody(trace: HttpTrace) {
 
 function bindings(params: unknown[]) {
   return params.length ? html`<p class="trace-bindings"><strong>Bindings</strong>
-    <code>${highlighted(JSON.stringify(params), 'json')}</code></p>` : nothing;
+      <code>${highlighted(JSON.stringify(params), 'json')}</code></p>` : nothing;
 }
 
 function statusPill(status: number) {
@@ -44,9 +44,9 @@ function traceStep(step: ExecutionStep, trace: HttpTrace) {
         ${bindings(statement.params)}
         ${statement.error ? html`<p class="error trace-note">${statement.error}</p>` : nothing}
         ${statement.sample?.length ? html`<details class="trace-details">
-          <summary>${statement.rows === statement.sample.length ? 'Returned rows' : `First ${statement.sample.length} returned rows`}</summary>
+            <summary>${statement.rows === statement.sample.length ? 'Returned rows' : `First ${statement.sample.length} returned rows`}</summary>
           <pre>${highlighted(json(statement.sample), 'json')}</pre>
-        </details>` : nothing}`;
+          </details>` : nothing}`;
     }
     case 'identity':
       return html`
@@ -68,14 +68,14 @@ function traceStep(step: ExecutionStep, trace: HttpTrace) {
         ${decision.stage === 'type' && decision.allowed
           ? html`<p class="trace-note meta">CASL found a possible grant. The SQL predicate applies the record conditions.</p>` : nothing}
         ${call.attributes ? html`<details class="trace-details">
-          <summary>Resource passed to CASL · ${decision.resourceId}</summary>
+            <summary>Resource passed to CASL · ${decision.resourceId}</summary>
           <pre>${highlighted(json(call.attributes), 'json')}</pre>
-        </details>` : nothing}
+          </details>` : nothing}
         ${decision.relevantRules.length ? html`<details class="trace-details">
-          <summary>${decision.matchingRule && decision.stage === 'object' ? 'Matching rule and rule order' : 'Relevant rules'}</summary>
+            <summary>${decision.matchingRule && decision.stage === 'object' ? 'Matching rule and rule order' : 'Relevant rules'}</summary>
           <pre>${highlighted(json({ [decision.stage === 'object' ? 'matchingRule' : 'ruleForTypeCheck']: decision.matchingRule,
             rulesInPriorityOrder: decision.relevantRules }), 'json')}</pre>
-        </details>` : nothing}`;
+          </details>` : nothing}`;
     }
     case 'predicate': {
       const { filter } = step;
@@ -91,15 +91,15 @@ function traceStep(step: ExecutionStep, trace: HttpTrace) {
       return html`
         <div class="trace-step-head"><h3>Response</h3>${statusPill(step.status)}</div>
         ${trace.response.body ? html`<details class="trace-details" ?open=${step.status >= 400}>
-          <summary>Response body</summary><pre>${payload(trace.response.body)}</pre>
-        </details>` : nothing}`;
+            <summary>Response body</summary><pre>${payload(trace.response.body)}</pre>
+          </details>` : nothing}`;
   }
 }
 
 function executionTimeline(trace: HttpTrace) {
   return html`<ol class="execution-trace" aria-label="Request execution trace">
     ${trace.steps.map(step => html`<li data-step=${step.kind}>${traceStep(step, trace)}</li>`)}
-  </ol>`;
+    </ol>`;
 }
 
 interface InspectorView {
@@ -119,49 +119,65 @@ interface InspectorView {
 
 export function inspector(view: InspectorView) {
   const { selected } = view;
-  return html`<section class="panel network" data-active=${view.active} aria-labelledby="inspector-heading">
-    <div class="panel-head">
-      <h2 id="inspector-heading"><span aria-hidden="true">≋</span> Request inspector</h2>
-      <div class="group">
-        ${docsLink('advanced/debugging-testing/#debugging', 'Debug authorization')}
-        <button @click=${view.clear} ?disabled=${!view.traces.length}>Clear</button>
-        <button class="primary" aria-haspopup="dialog" ?disabled=${!view.ready} @click=${view.openComposer}>Compose request</button>
+  return html`<section
+      class="panel network"
+      data-active=${view.active}
+      aria-labelledby="inspector-heading"
+    >
+      <div class="panel-head">
+        <h2 id="inspector-heading"><span aria-hidden="true">≋</span> Request inspector</h2>
+        <div class="group">
+          ${docsLink('advanced/debugging-testing/#debugging', 'Debug authorization')}
+          <button @click=${view.clear} ?disabled=${!view.traces.length}>Clear</button>
+          <button
+            class="primary"
+            aria-haspopup="dialog"
+            ?disabled=${!view.ready}
+            @click=${view.openComposer}
+          >Compose request</button>
+        </div>
       </div>
-    </div>
     ${view.message ? html`<div class="body" role="status">${view.message}</div>` : nothing}
-    <div class="request-grid">
-      <div class="request-list" aria-label="Captured requests">
-        ${view.traces.length ? view.traces.map(trace => {
+      <div class="request-grid">
+        <div class="request-list" aria-label="Captured requests">
+          ${view.traces.length ? view.traces.map(trace => {
           const url = new URL(trace.url);
           const endpoint = url.pathname.slice(view.apiBase.length) + url.search;
           return html`<button class="request-row" aria-pressed=${trace.id === selected?.id}
-            title=${trace.url} @click=${() => view.select(trace)}>
-            <span>${trace.method}</span><span>${endpoint}</span>
-            <span class=${trace.status < 400 ? 'ok' : 'failed'}>${trace.status}</span><time>${trace.duration.toFixed(1)} ms</time>
-          </button>`;
+              title=${trace.url} @click=${() => view.select(trace)}>
+              <span>${trace.method}</span><span>${endpoint}</span>
+              <span class=${trace.status < 400 ? 'ok' : 'failed'}>${trace.status}</span><time>${trace.duration.toFixed(1)} ms</time>
+            </button>`;
         }) : html`<p class="empty">Requests appear here as the application uses the API.</p>`}
-      </div>
-      <div class="request-detail">
-        ${selected ? html`
-          <div class="panel-head">
-            <h3 class="mono">${selected.method} ${new URL(selected.url).pathname}</h3>
-            <button title="Edit and resend this request" aria-haspopup="dialog" ?disabled=${!view.ready} @click=${() => view.replay(selected)}>Replay</button>
-          </div>
-          <div class="tabs" aria-label="Request details">
-            ${['Trace', 'Headers & body'].map(item => html`<button aria-pressed=${view.detail === item}
-              @click=${() => view.selectDetail(item)}>${item}</button>`)}
-          </div>
-          <div class="body request-content">
-            <div class="group result">
-              ${statusPill(selected.status)}
-              <span class="pill">${selected.scenario} · ${selected.identity}</span>
-              <span class="pill" title=${selected.id}>${selected.id.slice(0, 8)}</span>
+        </div>
+        <div class="request-detail">
+          ${selected ? html`
+            <div class="panel-head">
+              <h3 class="mono">${selected.method} ${new URL(selected.url).pathname}</h3>
+              <button
+                title="Edit and resend this request"
+                aria-haspopup="dialog"
+                ?disabled=${!view.ready}
+                @click=${() => view.replay(selected)}
+              >Replay</button>
             </div>
+            <div class="tabs" aria-label="Request details">
+              ${['Trace', 'Headers & body'].map(item => html`<button
+                  aria-pressed=${view.detail === item}
+                  @click=${() => view.selectDetail(item)}
+                >${item}</button>`)}
+            </div>
+            <div class="body request-content">
+              <div class="group result">
+                ${statusPill(selected.status)}
+                <span class="pill">${selected.scenario} · ${selected.identity}</span>
+                <span class="pill" title=${selected.id}>${selected.id.slice(0, 8)}</span>
+              </div>
             ${keyed(view.detail, html`<div class="tab-enter">${view.detail === 'Trace' ? executionTimeline(selected) : headersAndBody(selected)}</div>`)}
-          </div>` : html`<p class="empty">Select a request to inspect its execution.</p>`}
+            </div>` : html`<p class="empty">Select a request to inspect its execution.</p>`}
+        </div>
       </div>
-    </div>
-  </section>`;
+    </section>`;
 }
 
 interface ComposerView {
@@ -186,31 +202,57 @@ export function requestComposer(view: ComposerView) {
         <label>Send as
           <select name="identity" ?disabled=${!users} required>
             ${users ? html`
-              ${users.some(user => user.id === identity) ? nothing : html`<option value=${identity} selected>${identity}</option>`}
-              ${users.map(user => html`<option value=${user.id} ?selected=${user.id === identity}>${user.name} (${user.role})</option>`)}`
+              ${users.some(user => user.id === identity) ? nothing : html`<option
+                  value=${identity}
+                  selected
+                >${identity}</option>`}
+              ${users.map(user => html`<option
+                  value=${user.id}
+                  ?selected=${user.id === identity}
+                >${user.name} (${user.role})</option>`)}`
               : html`<option>${view.usersFailed ? 'Users unavailable' : 'Loading users…'}</option>`}
           </select>
         </label>
         <label>Method
-          <select name="method" .value=${draft.method} @change=${(event: Event) => view.updateDraft({ ...draft, method: (event.target as HTMLSelectElement).value })}>
+          <select
+            name="method"
+            .value=${draft.method}
+            @change=${(event: Event) => view.updateDraft({ ...draft, method: (event.target as HTMLSelectElement).value })}
+          >
             ${methods.map(method =>
-              html`<option value=${method} ?selected=${method === draft.method}>${method}</option>`)}
+              html`<option
+                  value=${method}
+                  ?selected=${method === draft.method}
+                >${method}</option>`)}
           </select>
         </label>
         <label class="path">Path within ${view.apiBase}
-          <input name="path" required autofocus .value=${draft.path} @input=${(event: Event) => view.updateDraft({ ...draft, path: (event.target as HTMLInputElement).value })}>
+          <input
+            name="path"
+            required
+            autofocus
+            .value=${draft.path}
+            @input=${(event: Event) => view.updateDraft({ ...draft, path: (event.target as HTMLInputElement).value })}
+          >
         </label>
       </div>
       <div class="payload">
-        <label>JSON body<textarea name="body" ?disabled=${draft.method === 'GET' || draft.method === 'HEAD'}
-          .value=${draft.body ?? ''} @input=${(event: Event) => view.updateDraft({ ...draft, body: (event.target as HTMLTextAreaElement).value })}></textarea></label>
-        <label>Request headers (JSON object)<textarea name="headers" placeholder='{"accept":"application/json"}'
-          .value=${draft.headers ? json(draft.headers) : ''}></textarea></label>
+        <label>JSON body<textarea
+name="body"
+?disabled=${draft.method === 'GET' || draft.method === 'HEAD'}
+.value=${draft.body ?? ''}
+@input=${(event: Event) => view.updateDraft({ ...draft, body: (event.target as HTMLTextAreaElement).value })}
+></textarea></label>
+        <label>Request headers (JSON object)<textarea
+name="headers"
+placeholder='{"accept":"application/json"}'
+.value=${draft.headers ? json(draft.headers) : ''}
+></textarea></label>
       </div>
       ${replay ? html`<small>Uses the captured scenario (${replay.scenario}) and relationship mode (${replay.relationships}).</small>` : nothing}
       <div class="dialog-actions">
         <button type="button" @click=${view.cancel}>Cancel</button>
         <button class="primary" ?disabled=${!view.ready || !users}>Send request</button>
       </div>
-  </form>`;
+    </form>`;
 }

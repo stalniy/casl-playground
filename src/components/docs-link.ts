@@ -10,8 +10,13 @@ const scenarioDocs = {
 } as const satisfies Record<ScenarioId, readonly [path: string, label: string]>;
 
 export function docsLink(path: string, label: string) {
-  return html`<a class="docs-link" href=${`https://casl.js.org/v7/en/${path}`} target="_blank" rel="noopener noreferrer"
-    aria-label=${`${label} (opens in a new tab)`}>${label}</a>`;
+  return html`<a
+      class="docs-link"
+      href=${`https://casl.js.org/v7/en/${path}`}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label=${`${label} (opens in a new tab)`}
+    >${label}</a>`;
 }
 
 export function scenarioDocsLink(scenario: ScenarioId, relationships: RelationshipMode) {

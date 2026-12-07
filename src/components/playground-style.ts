@@ -10,7 +10,8 @@ export const playgroundStyle = css`
   .brand { display: flex; align-items: center; gap: .68rem; flex: none }
   .mark { width: 2.2rem; height: 2.2rem; flex: none }
   .brand strong { font-size: .98rem; letter-spacing: -.02em }
-  .feedback-link { background: var(--raised); text-align: center }
+  .feedback-link { display: grid; place-items: center; flex: none; width: 2.25rem; height: 2.25rem; padding: 0; background: var(--raised) }
+  .feedback-link svg { width: 1.125rem; height: 1.125rem }
   .top-actions { margin-inline-start: auto; justify-content: flex-end }
   .examples-link, .docs-link { color: var(--accent); font-size: .875rem; text-underline-offset: .18em }
   .examples-link { padding: .38rem .25rem }
@@ -227,7 +228,6 @@ export const playgroundStyle = css`
   }
   @container playground (max-width: 400px) {
     .runtime { display: none }
-    .feedback-link { padding-inline: .35rem; font-size: .8125rem }
     .scenario .tabs { flex-wrap: wrap; padding-inline: .4rem }
     .scenario .tabs button { flex-shrink: 0; padding-inline: .3rem; font-size: .82rem }
     .request-row { grid-template-columns: 3rem minmax(0,1fr) 2rem 3.1rem }

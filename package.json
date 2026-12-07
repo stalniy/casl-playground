@@ -9,7 +9,8 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
-    "test:e2e": "npm run build && playwright test"
+    "test:e2e": "npm run build && playwright test",
+    "test:features": "npm run build && playwright test --project=screenplay"
   },
   "license": "MIT",
   "type": "module",
@@ -35,7 +36,14 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@html-eslint/eslint-plugin": "^0.69.0",
     "@playwright/test": "^1.65.1",
+    "@serenity-js/assertions": "^3.49.1",
+    "@serenity-js/core": "^3.49.1",
+    "@serenity-js/playwright": "^3.49.1",
+    "@serenity-js/playwright-test": "^3.49.1",
+    "@serenity-js/web": "^3.49.1",
+    "@stylistic/eslint-plugin": "^6.0.1",
     "@types/node": "^26.6.7",
     "@types/sql.js": "^1.16.1",
     "eslint": "^10.15.0",

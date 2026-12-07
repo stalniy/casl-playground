@@ -1,8 +1,10 @@
 import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
-  testDir: './tests',
-  testMatch: '**/*.e2e.ts',
+  projects: [
+    { name: 'e2e', testDir: './tests', testMatch: '**/*.e2e.ts' },
+    { name: 'screenplay', testDir: './tests/screenplay', testMatch: '**/*.spec.ts' },
+  ],
   use: {
     ...devices['Desktop Chrome'],
     baseURL: 'http://127.0.0.1:4173',

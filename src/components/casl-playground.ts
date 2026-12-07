@@ -36,6 +36,7 @@ const roleLabels: Record<Role, string> = { viewer: 'Viewer', projectAdmin: 'Proj
 
 const iconPaths = {
   layout: 'M3 5h18v14H3Zm0 4h18M9 9v10',
+  feedback: 'M21 5v10a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2ZM10 7.5a2 2 0 1 1 3.2 1.6c-.7.5-1.2.9-1.2 1.9m0 2.5h.01',
   folder: 'M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z',
   projects: 'M4 5h16M4 12h16M4 19h16',
   plus: 'M12 5v14M5 12h14',
@@ -46,7 +47,7 @@ const iconPaths = {
 
 function icon(name: keyof typeof iconPaths) {
   return html`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-    stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d=${iconPaths[name]} /></svg>`;
+      stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d=${iconPaths[name]} /></svg>`;
 }
 
 type Editor = { type: ResourceType; record?: Workspace | Project; remove?: boolean };
@@ -548,13 +549,18 @@ export class CaslPlayground extends LitElement {
         : `No matching rule grants ${decision.action} on this ${decision.subject.toLowerCase()}.`;
     const description = note ? `${label}. ${note}` : label;
     return html`<span class="button-tip" data-tooltip=${ifDefined(note)}
-      role=${ifDefined(note ? 'group' : undefined)} aria-label=${ifDefined(note ? description : undefined)}
-      title=${ifDefined(!note && options.iconOnly ? label : undefined)} tabindex=${ifDefined(note ? '0' : undefined)}>
-      <button class="app-action ${options.className ?? ''} ${options.iconOnly ? 'icon-action' : ''}"
-        aria-haspopup="dialog" aria-label=${description} ?disabled=${!!note || !this.#ready || this._loading} @click=${run}>
-        ${icon(options.icon)}${options.iconOnly ? nothing : label}
-      </button>
-    </span>`;
+        role=${ifDefined(note ? 'group' : undefined)} aria-label=${ifDefined(note ? description : undefined)}
+        title=${ifDefined(!note && options.iconOnly ? label : undefined)} tabindex=${ifDefined(note ? '0' : undefined)}>
+        <button
+          class="app-action ${options.className ?? ''} ${options.iconOnly ? 'icon-action' : ''}"
+          aria-haspopup="dialog"
+          aria-label=${description}
+          ?disabled=${!!note || !this.#ready || this._loading}
+          @click=${run}
+        >
+          ${icon(options.icon)}${options.iconOnly ? nothing : label}
+        </button>
+      </span>`;
   }
 
   #inspectResource(type: ResourceType, record: Workspace | Project) {
@@ -567,78 +573,99 @@ export class CaslPlayground extends LitElement {
   #workspaceNavigation(counts: Map<string, number>, decide: Decide) {
     const entries = [{ id: '', name: 'All projects' }, ...this._workspaces];
     return html`<div class="workspace-navigation">
-      <div class="workspace-nav-head">
-        <h3 id="workspace-navigation-heading">Workspaces</h3>
-        <select class="workspace-selector" aria-label="Workspace" .value=${this._workspaceId}
-          ?disabled=${!this.#ready || this._loading}
-          @change=${(event: Event) => this.#selectWorkspace((event.target as HTMLSelectElement).value)}>
-          ${entries.map(({ id, name }) => html`<option value=${id} ?selected=${this._workspaceId === id}>${name}</option>`)}
-        </select>
-        ${this.#canButton('New workspace', decide('create', 'Workspace'),
+        <div class="workspace-nav-head">
+          <h3 id="workspace-navigation-heading">Workspaces</h3>
+          <select class="workspace-selector" aria-label="Workspace" .value=${this._workspaceId}
+            ?disabled=${!this.#ready || this._loading}
+            @change=${(event: Event) => this.#selectWorkspace((event.target as HTMLSelectElement).value)}>
+            ${entries.map(({ id, name }) => html`<option
+                value=${id}
+                ?selected=${this._workspaceId === id}
+              >${name}</option>`)}
+          </select>
+          ${this.#canButton('New workspace', decide('create', 'Workspace'),
           () => this.#openDialog({ kind: 'record', editor: { type: 'Workspace' } }), { icon: 'plus', iconOnly: true })}
-      </div>
-      <nav class="workspace-links" aria-labelledby="workspace-navigation-heading">
-        ${repeat(entries, entry => entry.id, ({ id, name }) => {
+        </div>
+        <nav class="workspace-links" aria-labelledby="workspace-navigation-heading">
+          ${repeat(entries, entry => entry.id, ({ id, name }) => {
           const count = id ? counts.get(id) ?? 0 : this._projects.length;
-          return html`<button class="workspace-link" aria-current=${ifDefined(this._workspaceId === id ? 'true' : undefined)}
-            aria-description=${ifDefined(this._loading ? undefined : `${count} visible ${count === 1 ? 'project' : 'projects'}`)}
-            title=${name} ?disabled=${!this.#ready || this._loading} @click=${() => this.#selectWorkspace(id)}>
-            ${icon(id ? 'folder' : 'projects')}<span class="workspace-link-name">${name}</span>
-            ${this._loading ? nothing : html`<span class="workspace-count" aria-hidden="true">${count}</span>`}
-          </button>`;
+          return html`<button
+              class="workspace-link"
+              aria-current=${ifDefined(this._workspaceId === id ? 'true' : undefined)}
+              aria-description=${ifDefined(this._loading ? undefined : `${count} visible ${count === 1 ? 'project' : 'projects'}`)}
+              title=${name}
+              ?disabled=${!this.#ready || this._loading}
+              @click=${() => this.#selectWorkspace(id)}
+            >
+              ${icon(id ? 'folder' : 'projects')}<span class="workspace-link-name">${name}</span>
+              ${this._loading ? nothing : html`<span
+                  class="workspace-count"
+                  aria-hidden="true"
+                >${count}</span>`}
+            </button>`;
         })}
-      </nav>
-    </div>`;
+        </nav>
+      </div>`;
   }
 
   #workspaceHeading(workspace: Workspace, decide: Decide) {
     const editor = { type: 'Workspace', record: workspace } as const;
     return html`<header class="workspace-heading">
-      <div>
-        <h3>${workspace.name}</h3>
-        <p class="meta">Tenant · ${workspace.tenantId}</p>
-      </div>
-      <div class="workspace-actions">
-        ${this.#canButton('Settings', decide('update', 'Workspace', workspace),
+        <div>
+          <h3>${workspace.name}</h3>
+          <p class="meta">Tenant · ${workspace.tenantId}</p>
+        </div>
+        <div class="workspace-actions">
+          ${this.#canButton('Settings', decide('update', 'Workspace', workspace),
           () => this.#openDialog({ kind: 'record', editor }), { icon: 'edit' })}
-        ${this.#scenario.relationships ? this.#canButton('Workspace members', decide('manage', 'Workspace', workspace),
+          ${this.#scenario.relationships ? this.#canButton('Workspace members', decide('manage', 'Workspace', workspace),
           () => this.#openDialog({ kind: 'workspace-members', workspace }), { icon: 'members' }) : nothing}
-        ${this.#canButton('Delete workspace', decide('delete', 'Workspace', workspace),
+          ${this.#canButton('Delete workspace', decide('delete', 'Workspace', workspace),
           () => this.#openDialog({ kind: 'record', editor: { ...editor, remove: true } }),
           { icon: 'delete', className: 'danger', iconOnly: true })}
-      </div>
-    </header>`;
+        </div>
+      </header>`;
   }
 
   #projectTable(projects: Project[], workspaces: Map<string, Workspace>, allProjects: boolean, decide: Decide) {
     const showMembers = this.#scenario.relationships;
-    return html`<table class="project-table ${showMembers ? 'with-members' : ''}" aria-labelledby="project-list-heading">
-      <thead><tr><th scope="col">Project</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
-      <tbody>
-        ${repeat(projects, project => project.id, project => {
+    return html`<table
+        class="project-table ${showMembers ? 'with-members' : ''}"
+        aria-labelledby="project-list-heading"
+      >
+        <thead><tr><th scope="col">Project</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
+        <tbody>
+          ${repeat(projects, project => project.id, project => {
           const chosen = this._resource?.type === 'Project' && this._resource.id === project.id;
           const workspace = workspaces.get(project.workspaceId);
           return html`<tr class="project-row ${chosen ? 'chosen' : ''}">
-            <th scope="row">
-              <button class="project-name" title="Inspect resource attributes" aria-pressed=${chosen}
-                @click=${() => this.#inspectResource('Project', project)}>${project.name}</button>
+              <th scope="row">
+                <button
+                  class="project-name"
+                  title="Inspect resource attributes"
+                  aria-pressed=${chosen}
+                  @click=${() => this.#inspectResource('Project', project)}
+                >${project.name}</button>
               ${allProjects ? html`<small class="project-workspace">${workspace?.name ?? 'Restricted workspace'}</small>` : nothing}
-            </th>
-            <td><span class="project-status" data-status=${project.status}>${project.status}</span></td>
-            <td><div class="project-actions">
-              ${showMembers ? this.#canButton('Members', decide('manage', 'Workspace', workspace),
+              </th>
+              <td><span
+                  class="project-status"
+                  data-status=${project.status}
+                >${project.status}</span></td>
+              <td><div class="project-actions">
+                  ${showMembers ? this.#canButton('Members', decide('manage', 'Workspace', workspace),
                 () => this.#openDialog({ kind: 'project-members', project }),
                 { icon: 'members', className: 'project-members-action', unavailable: workspace ? undefined : 'This workspace is restricted.' }) : nothing}
-              ${this.#canButton('Edit project', decide('update', 'Project', project),
+                  ${this.#canButton('Edit project', decide('update', 'Project', project),
                 () => this.#openDialog({ kind: 'record', editor: { type: 'Project', record: project } }), { icon: 'edit', iconOnly: true })}
-              ${this.#canButton('Delete project', decide('delete', 'Project', project),
+                  ${this.#canButton('Delete project', decide('delete', 'Project', project),
                 () => this.#openDialog({ kind: 'record', editor: { type: 'Project', record: project, remove: true } }),
                 { icon: 'delete', className: 'danger', iconOnly: true })}
-            </div></td>
-          </tr>`;
+                </div></td>
+            </tr>`;
         })}
-      </tbody>
-    </table>`;
+        </tbody>
+      </table>`;
   }
 
   #applicationProjects(decide: Decide) {
@@ -649,27 +676,30 @@ export class CaslPlayground extends LitElement {
     const counts = new Map<string, number>();
     for (const project of this._projects) counts.set(project.workspaceId, (counts.get(project.workspaceId) ?? 0) + 1);
     return html`<div class="project-manager">
-      ${this.#workspaceNavigation(counts, decide)}
-      <div class="project-content">
-        ${workspace ? this.#workspaceHeading(workspace, decide) : nothing}
-        <header class="project-list-head">
-          <div>
+        ${this.#workspaceNavigation(counts, decide)}
+        <div class="project-content">
+          ${workspace ? this.#workspaceHeading(workspace, decide) : nothing}
+          <header class="project-list-head">
+            <div>
             ${workspace ? html`<h4 id="project-list-heading">Projects</h4>` : html`<h3 id="project-list-heading">All projects</h3>`}
             ${!loading && projects ? html`<p class="meta">${projects.length} visible ${projects.length === 1 ? 'project' : 'projects'}</p>` : nothing}
-          </div>
-          ${this.#canButton('New project', decide('create', 'Project'),
+            </div>
+            ${this.#canButton('New project', decide('create', 'Project'),
             () => this.#openDialog({ kind: 'record', editor: { type: 'Project' } }),
             { icon: 'plus', className: 'primary', unavailable: workspace && workspace.tenantId !== this.#user.tenantId
               ? 'You can only create projects in your tenant.' : undefined })}
-        </header>
-        ${this._workspaceError && workspace ? html`<div class="project-list-state">
-          <p role="alert">Couldn’t load projects. ${this._workspaceError}</p>
-          <button @click=${() => this.#filterProjects(workspace.id)}>Retry</button>
-        </div>` : loading ? html`<p class="project-list-state" role="status">Loading projects…</p>`
+          </header>
+          ${this._workspaceError && workspace ? html`<div class="project-list-state">
+              <p role="alert">Couldn’t load projects. ${this._workspaceError}</p>
+              <button @click=${() => this.#filterProjects(workspace.id)}>Retry</button>
+            </div>` : loading ? html`<p
+                class="project-list-state"
+                role="status"
+              >Loading projects…</p>`
           : projects?.length ? this.#projectTable(projects, workspaces, !workspace, decide)
           : html`<p class="project-list-state">No projects visible to this identity.</p>`}
-      </div>
-    </div>`;
+        </div>
+      </div>`;
   }
 
   #editor(editor: Editor) {
@@ -698,17 +728,26 @@ export class CaslPlayground extends LitElement {
         `${remove ? 'delete' : record ? 'update' : 'create'}-${type === 'Project' ? 'project' : 'workspace'}`);
     }}>
       ${remove ? html`<p id="dialog-description">Delete this ${type.toLowerCase()} from the current scenario.</p>` : html`<div class="group">
-        <label class="growing-field">Name <input name="name" required autofocus maxlength="80" .value=${record?.name ?? ''}></label>
+          <label class="growing-field">Name <input
+              name="name"
+              required
+              autofocus
+              maxlength="80"
+              .value=${record?.name ?? ''}
+            ></label>
         ${record && 'status' in record ? html`<label>Status <select name="status">
           ${['active', 'planning', 'archived'].map(item => html`<option ?selected=${item === record.status}>${item}</option>`)}
-        </select></label>` : nothing}
+            </select></label>` : nothing}
         ${creatingProject ? html`<label>Workspace <select name="workspace" required>
-          ${parents.size ? [...parents].map(([id, name]) => html`<option value=${id} ?selected=${id === this._workspaceId}>${name}</option>`)
+              ${parents.size ? [...parents].map(([id, name]) => html`<option
+                  value=${id}
+                  ?selected=${id === this._workspaceId}
+                >${name}</option>`)
             : html`<option value="">No workspace in your tenant is visible</option>`}
-        </select></label>` : nothing}
-      </div>`}
-      ${this.#dialogActions(remove ? 'Confirm delete' : 'Save', remove, creatingProject && !parents.size)}
-    </form>`;
+            </select></label>` : nothing}
+        </div>`}
+        ${this.#dialogActions(remove ? 'Confirm delete' : 'Save', remove, creatingProject && !parents.size)}
+      </form>`;
   }
 
   #workspaceMembers(workspace: Workspace) {
@@ -721,12 +760,15 @@ export class CaslPlayground extends LitElement {
       const body = { kind: 'workspaceMember', userId, enabled };
       void this.#mutate({ method: 'PATCH', path: `/workspaces/${workspace.id}/relationships`, body: json(body) }, 'edit-relationship');
     }}>
-      <div class="group">
-        <label>User<select name="user" autofocus>${people.map(user => html`<option value=${user.id}>${user.name}</option>`)}</select></label>
-        <label>Change<select name="operation"><option value="grant">Grant</option><option value="revoke">Revoke</option></select></label>
-      </div>
-      ${this.#dialogActions('Apply change')}
-    </form>`;
+        <div class="group">
+          <label>User<select
+              name="user"
+              autofocus
+            >${people.map(user => html`<option value=${user.id}>${user.name}</option>`)}</select></label>
+          <label>Change<select name="operation"><option value="grant">Grant</option><option value="revoke">Revoke</option></select></label>
+        </div>
+        ${this.#dialogActions('Apply change')}
+      </form>`;
   }
 
   #projectMembers(project: Project) {
@@ -740,33 +782,49 @@ export class CaslPlayground extends LitElement {
     };
     return html`
       <h3 id="project-admins-heading">Project admins</h3>
-      ${memberIds.size ? html`<ul class="project-member-list" role="list" aria-labelledby="project-admins-heading">
-        ${[...memberIds].map(id => {
+      ${memberIds.size ? html`<ul
+          class="project-member-list"
+          role="list"
+          aria-labelledby="project-admins-heading"
+        >
+          ${[...memberIds].map(id => {
           const name = names.get(id) ?? id;
           return html`<li><span>${name}</span>
-            <button type="button" class="danger" aria-label=${`Remove ${name}`}
-              ?disabled=${this._dialogBusy || !this.#ready} @click=${() => change(id, false)}>Remove</button>
-          </li>`;
+              <button type="button" class="danger" aria-label=${`Remove ${name}`}
+                ?disabled=${this._dialogBusy || !this.#ready} @click=${() => change(id, false)}>Remove</button>
+            </li>`;
         })}
-      </ul>` : html`<p class="meta">No project admins yet.</p>`}
-      ${available.length ? html`<form class="project-member-form" @submit=${(event: SubmitEvent) => {
+        </ul>` : html`<p class="meta">No project admins yet.</p>`}
+      ${available.length ? html`<form
+          class="project-member-form"
+          @submit=${(event: SubmitEvent) => {
         event.preventDefault();
         const form = new FormData(event.currentTarget as HTMLFormElement);
         const userId = form.get('user');
         if (typeof userId === 'string') change(userId, true);
-      }}>
-        <div class="group">
-          <label class="growing-field">User<select name="user" required autofocus ?disabled=${this._dialogBusy}>
-            <option value="" selected disabled>Choose a user</option>
+      }}
+        >
+          <div class="group">
+            <label class="growing-field">User<select
+                name="user"
+                required
+                autofocus
+                ?disabled=${this._dialogBusy}
+              >
+                <option value="" selected disabled>Choose a user</option>
             ${available.map(person => html`<option value=${person.id}>${person.name}</option>`)}
-          </select></label>
-        </div>
-        ${this.#dialogActions('Add project admin')}
-      </form>` : html`
-        <p class="meta project-member-form">Everyone in this tenant is already a project admin.</p>
-        <div class="dialog-actions">
-          <button type="button" ?disabled=${this._dialogBusy} @click=${() => this.#dismissDialog()}>Close</button>
-        </div>
+              </select></label>
+          </div>
+          ${this.#dialogActions('Add project admin')}
+        </form>` : html`
+          <p class="meta project-member-form">Everyone in this tenant is already a project admin.</p>
+          <div class="dialog-actions">
+            <button
+              type="button"
+              ?disabled=${this._dialogBusy}
+              @click=${() => this.#dismissDialog()}
+            >Close</button>
+          </div>
       `}
     `;
   }
@@ -779,17 +837,26 @@ export class CaslPlayground extends LitElement {
       const body = { name: form.get('name'), role: form.get('role'), tenantId: form.get('tenant') };
       void this.#mutate({ method: 'POST', path: '/users', body: json(body) }, 'add-user');
     }}>
-      <label>Name <input name="name" required autofocus maxlength="80" ?disabled=${this._dialogBusy}></label>
-      <div class="group">
-        <label class="growing-field">Role <select name="role" ?disabled=${this._dialogBusy}>
+        <label>Name <input
+            name="name"
+            required
+            autofocus
+            maxlength="80"
+            ?disabled=${this._dialogBusy}
+          ></label>
+        <div class="group">
+          <label class="growing-field">Role <select name="role" ?disabled=${this._dialogBusy}>
           ${roles.map(role => html`<option value=${role}>${roleLabels[role]}</option>`)}
-        </select></label>
-        <label class="growing-field">Tenant <select name="tenant" ?disabled=${this._dialogBusy}>
-          ${tenants.map(tenant => html`<option value=${tenant} ?selected=${tenant === this.#user.tenantId}>${tenant}</option>`)}
-        </select></label>
-      </div>
-      ${this.#dialogActions('Add user', false, !tenants.length)}
-    </form>`;
+            </select></label>
+          <label class="growing-field">Tenant <select name="tenant" ?disabled=${this._dialogBusy}>
+              ${tenants.map(tenant => html`<option
+                  value=${tenant}
+                  ?selected=${tenant === this.#user.tenantId}
+                >${tenant}</option>`)}
+            </select></label>
+        </div>
+        ${this.#dialogActions('Add user', false, !tenants.length)}
+      </form>`;
   }
 
   #tab(selector: string, change: () => void) {
@@ -860,23 +927,29 @@ export class CaslPlayground extends LitElement {
         </div>
       </div>
       <pre><code>${guard([code], () => highlighted(code, 'typescript'))}</code></pre>
-      ${this._abilityStatus ? html`<p class="policy-feedback meta" role="status">${this._abilityStatus}</p>` : nothing}
+      ${this._abilityStatus ? html`<p
+          class="policy-feedback meta"
+          role="status"
+        >${this._abilityStatus}</p>` : nothing}
     `;
   }
 
   #dialogActions(label: string, destructive = false, disabled = false) {
     return html`<div class="dialog-actions">
-      <button type="button" ?autofocus=${destructive} ?disabled=${this._dialogBusy}
-        @click=${() => this.#dismissDialog()}>Cancel</button>
-      <button class=${destructive ? 'danger' : 'primary'} ?disabled=${disabled || this._dialogBusy || !this.#ready}>${label}</button>
-    </div>`;
+        <button type="button" ?autofocus=${destructive} ?disabled=${this._dialogBusy}
+          @click=${() => this.#dismissDialog()}>Cancel</button>
+        <button
+          class=${destructive ? 'danger' : 'primary'}
+          ?disabled=${disabled || this._dialogBusy || !this.#ready}
+        >${label}</button>
+      </div>`;
   }
 
   #confirmation(description: string, label: string, confirm: () => void) {
     return html`<form @submit=${(event: SubmitEvent) => { event.preventDefault(); confirm(); }}>
-      <p id="dialog-description">${description}</p>
-      ${this.#dialogActions(label, true)}
-    </form>`;
+        <p id="dialog-description">${description}</p>
+        ${this.#dialogActions(label, true)}
+      </form>`;
   }
 
   #dialogContent(dialog: Dialog) {
@@ -916,11 +989,11 @@ export class CaslPlayground extends LitElement {
           title: 'Edit ability',
           wide: true,
           body: html`<form @submit=${(event: SubmitEvent) => { event.preventDefault(); void this.#saveAbility(); }}>
-            <casl-ability-editor .value=${this._abilityDraft}
-              @ability-input=${(event: CustomEvent<string>) => { this._abilityDraft = event.detail; }}></casl-ability-editor>
-            <p class="policy-feedback meta">Use can, cannot, and conditions on the playground’s resource fields.</p>
-            ${this.#dialogActions('Save & apply', false, this._abilityDraft === (this.#appliedSource ?? abilitySource(this.#scenario.id)))}
-          </form>`,
+              <casl-ability-editor .value=${this._abilityDraft}
+                @ability-input=${(event: CustomEvent<string>) => { this._abilityDraft = event.detail; }}></casl-ability-editor>
+              <p class="policy-feedback meta">Use can, cannot, and conditions on the playground’s resource fields.</p>
+              ${this.#dialogActions('Save & apply', false, this._abilityDraft === (this.#appliedSource ?? abilitySource(this.#scenario.id)))}
+            </form>`,
         };
       case 'composer': {
         const { replay } = dialog;
@@ -947,16 +1020,23 @@ export class CaslPlayground extends LitElement {
 
   #renderDialog() {
     const content = this._dialog && this.#dialogContent(this._dialog);
-    return html`<dialog class="modal ${content?.wide ? 'modal-wide' : ''}" aria-labelledby="dialog-title"
-      aria-describedby=${ifDefined(content?.confirm ? 'dialog-description' : undefined)}
-      aria-busy=${this._dialogBusy} @cancel=${this.#dismissDialog}>
-      ${content ? keyed(this._dialog?.kind, html`
-        <header class="dialog-head"><h2 id="dialog-title">${content.title}</h2></header>
-        <div class="dialog-body">
-          ${content.body}
-          ${this._dialogError ? html`<p class="dialog-error error" role="alert">${this._dialogError}</p>` : nothing}
-        </div>`) : nothing}
-    </dialog>`;
+    return html`<dialog
+        class="modal ${content?.wide ? 'modal-wide' : ''}"
+        aria-labelledby="dialog-title"
+        aria-describedby=${ifDefined(content?.confirm ? 'dialog-description' : undefined)}
+        aria-busy=${this._dialogBusy}
+        @cancel=${this.#dismissDialog}
+      >
+        ${content ? keyed(this._dialog?.kind, html`
+          <header class="dialog-head"><h2 id="dialog-title">${content.title}</h2></header>
+          <div class="dialog-body">
+            ${content.body}
+            ${this._dialogError ? html`<p
+                class="dialog-error error"
+                role="alert"
+              >${this._dialogError}</p>` : nothing}
+          </div>`) : nothing}
+      </dialog>`;
   }
 
   #authorization(ability: AnyAbility) {
@@ -964,39 +1044,39 @@ export class CaslPlayground extends LitElement {
     const record = (selection?.type === 'Workspace' ? this._workspaces : this._projects)
       .find(row => row.id === selection?.id) ?? this._projects[0] ?? this._workspaces[0];
     return html`
-    <section
-      class="panel authorize"
-      data-active=${this._area === 'Authorization'}
-      aria-labelledby="authorization-heading"
-    >
-      <div class="panel-head">
-        <h2 id="authorization-heading">
-          <span aria-hidden="true">{ }</span> Authorization
-        </h2>
-        <div class="group">
-          ${docsLink('guide/define-rules/#ability-builder-class', 'Define ability rules')}
+      <section
+        class="panel authorize"
+        data-active=${this._area === 'Authorization'}
+        aria-labelledby="authorization-heading"
+      >
+        <div class="panel-head">
+          <h2 id="authorization-heading">
+            <span aria-hidden="true">{ }</span> Authorization
+          </h2>
+          <div class="group">
+            ${docsLink('guide/define-rules/#ability-builder-class', 'Define ability rules')}
+          </div>
         </div>
-      </div>
-      <div class="body">
-        ${keyed(this._layer, html`
-          <div class="tab-enter">
-            ${this.#permissionSource()}
-            <details class="code-details" @toggle=${(event: Event) => {
+        <div class="body">
+          ${keyed(this._layer, html`
+            <div class="tab-enter">
+              ${this.#permissionSource()}
+              <details class="code-details" @toggle=${(event: Event) => {
               if ((event.currentTarget as HTMLDetailsElement).open) this.#observe({ action: 'authorization-detail', detail: 'rules' });
             }}>
-              <summary>Resolved CASL rules</summary>
+                <summary>Resolved CASL rules</summary>
               <pre>${highlighted(json(ability.rules), 'json')}</pre>
-            </details>
-            <details class="code-details" @toggle=${(event: Event) => {
+              </details>
+              <details class="code-details" @toggle=${(event: Event) => {
               if ((event.currentTarget as HTMLDetailsElement).open) this.#observe({ action: 'authorization-detail', detail: 'attributes' });
             }}>
-              <summary>Resource attributes${record ? ` · ${record.name}` : ''}</summary>
+                <summary>Resource attributes${record ? ` · ${record.name}` : ''}</summary>
               <pre>${record ? highlighted(json(record), 'json') : 'Select a resource in the application.'}</pre>
-            </details>
-          </div>
+              </details>
+            </div>
         `)}
-      </div>
-    </section>`;
+        </div>
+      </section>`;
   }
 
   #keepFocusVisible(event: FocusEvent) {
@@ -1021,59 +1101,93 @@ export class CaslPlayground extends LitElement {
         && trace.request.headers['x-playground-operation'] === 'list-projects')
       ?? this._traces[0];
     return html`<div class="shell">
-      <header class="topbar"><div class="top-inner">
-        <div class="brand-group">
-          <div class="brand"><img class="mark" src=${caslLogo} alt="" width="35" height="35"><strong>CASL Playground</strong></div>
-          <a class="header-link feedback-link" href="https://github.com/stalniy/casl/discussions/new?category=playground"
-            target="_blank" rel="noopener noreferrer" aria-label="Questions &amp; feedback (opens GitHub in a new tab)">Questions&nbsp;&amp; feedback</a>
-        </div>
-        <div class="group top-actions">
-          <span class="runtime" role="status" data-state=${this._runtime}>${{
+        <header class="topbar"><div class="top-inner">
+            <div class="brand-group">
+              <div class="brand"><img
+                  class="mark"
+                  src=${caslLogo}
+                  alt=""
+                  width="35"
+                  height="35"
+                ><strong>CASL Playground</strong></div>
+              <a
+                class="header-link feedback-link"
+                href="https://github.com/stalniy/casl/discussions/new?category=playground"
+                target="_blank"
+                rel="noopener noreferrer"
+                title="Questions &amp; feedback"
+                aria-label="Questions &amp; feedback (opens GitHub in a new tab)"
+              >${icon('feedback')}</a>
+            </div>
+            <div class="group top-actions">
+              <span class="runtime" role="status" data-state=${this._runtime}>${{
             starting: 'Starting browser runtime', ready: 'Service Worker active', error: 'Runtime unavailable',
           }[this._runtime]}</span>
-          <a class="examples-link" href="https://github.com/stalniy/casl-examples" target="_blank" rel="noopener noreferrer">More examples</a>
-          <select aria-label="Theme" @change=${(event: Event) => { this.theme = (event.target as HTMLSelectElement).value as typeof this.theme; }}>
-            ${(['auto', 'light', 'dark'] as const).map(item => html`<option value=${item} ?selected=${this.theme === item}>${item === 'auto' ? 'System' : item[0].toUpperCase() + item.slice(1)}</option>`)}
-          </select>
-          <a class="header-link" href="https://github.com/stalniy/casl-playground/" target="_blank" rel="noopener noreferrer">About</a>
-        </div>
-      </div></header>
-      <main class="main" @focusin=${this.#keepFocusVisible}>
-        <div class="intro"><div>
-          <h1>Define permissions once. Enforce them everywhere.</h1>
-          <p>Inspect the same CASL rules in the UI, API, and SQLite.</p>
-        </div></div>
-        <section class="scenario" aria-label="Authorization scenarios">
-          <div class="tabs" aria-label="Scenarios">
-            ${scenarios.map(item => html`<button
-              aria-pressed=${scenario.id === item.id}
-              @click=${() => this.#tab('.scenario-info', () => {
+              <a
+                class="examples-link"
+                href="https://github.com/stalniy/casl-examples"
+                target="_blank"
+                rel="noopener noreferrer"
+              >More examples</a>
+              <select
+                aria-label="Theme"
+                @change=${(event: Event) => { this.theme = (event.target as HTMLSelectElement).value as typeof this.theme; }}
+              >
+                ${(['auto', 'light', 'dark'] as const).map(item => html`<option
+                    value=${item}
+                    ?selected=${this.theme === item}
+                  >${item === 'auto' ? 'System' : item[0].toUpperCase() + item.slice(1)}</option>`)}
+              </select>
+              <a
+                class="header-link"
+                href="https://github.com/stalniy/casl-playground/"
+                target="_blank"
+                rel="noopener noreferrer"
+              >About</a>
+            </div>
+          </div></header>
+        <main class="main" @focusin=${this.#keepFocusVisible}>
+          <div class="intro"><div>
+              <h1>Define permissions once. Enforce them everywhere.</h1>
+              <p>Inspect the same CASL rules in the UI, API, and SQLite.</p>
+            </div></div>
+          <section class="scenario" aria-label="Authorization scenarios">
+            <div class="tabs" aria-label="Scenarios">
+              ${scenarios.map(item => html`<button
+                  aria-pressed=${scenario.id === item.id}
+                  @click=${() => this.#tab('.scenario-info', () => {
                 if (this.#scenario.id === item.id) return;
                 this.scenario = item.id;
                 this.#observe({ action: 'scenario-change' });
               })}
-            >${item.label}</button>`)}
-          </div>
-          <div class="scenario-info">
+                >${item.label}</button>`)}
+            </div>
+            <div class="scenario-info">
             ${keyed(scenario.id, html`<p class="tab-enter">${scenario.description}
-              ${scenarioDocsLink(scenario.id, this.relationships)}</p>`)}
+                ${scenarioDocsLink(scenario.id, this.relationships)}</p>`)}
             ${scenario.relationships ? html`<label>Relationship approach
-              <select aria-label="Relationship approach" @change=${(event: Event) => {
+                <select aria-label="Relationship approach" @change=${(event: Event) => {
                 this.relationships = (event.target as HTMLSelectElement).value as RelationshipMode;
                 this.#observe({ action: 'relationship-mode-change' });
               }}>
-                <option value="denormalized" ?selected=${this.relationships !== 'sql'}>Denormalized</option>
-                <option value="sql" ?selected=${this.relationships === 'sql'}>SQL relations</option>
-              </select>
-            </label>` : nothing}
-          </div>
-        </section>
+                  <option
+                    value="denormalized"
+                    ?selected=${this.relationships !== 'sql'}
+                  >Denormalized</option>
+                  <option
+                    value="sql"
+                    ?selected=${this.relationships === 'sql'}
+                  >SQL relations</option>
+                </select>
+              </label>` : nothing}
+            </div>
+          </section>
         ${this._error ? html`<div class="error group result" role="alert">${this._error}
           ${this._runtime === 'error' ? html`<button @click=${() => this.#start()}>Retry</button>` : nothing}
-        </div>` : nothing}
-        <div class="tabs mobile-tabs" aria-label="Playground area">
-          ${(['Application', 'Authorization', 'Inspector'] as const).map(area => html`<button
-            aria-pressed=${area === this._area} @click=${() => {
+          </div>` : nothing}
+          <div class="tabs mobile-tabs" aria-label="Playground area">
+            ${(['Application', 'Authorization', 'Inspector'] as const).map(area => html`<button
+                aria-pressed=${area === this._area} @click=${() => {
               this.#tab('.layout', () => {
                 if (this._area === area) return;
                 this._area = area;
@@ -1081,28 +1195,40 @@ export class CaslPlayground extends LitElement {
               });
               this.#emit('inspector', { interaction: 'area', area });
             }}>${area}</button>`)}
-        </div>
-        <div class="layout">
-          <section class="panel application" data-active=${this._area === 'Application'} aria-labelledby="app-heading">
-            <div class="panel-head">
-              <h2 id="app-heading">${icon('layout')} Application</h2>
-              <div class="group">${docsLink('guide/intro/#checking-logic', 'Check permissions')}</div>
-            </div>
-            <div class="identity">
-              <label>Acting as <select aria-label="Current user" @change=${(event: Event) => {
+          </div>
+          <div class="layout">
+            <section
+              class="panel application"
+              data-active=${this._area === 'Application'}
+              aria-labelledby="app-heading"
+            >
+              <div class="panel-head">
+                <h2 id="app-heading">${icon('layout')} Application</h2>
+                <div class="group">${docsLink('guide/intro/#checking-logic', 'Check permissions')}</div>
+              </div>
+              <div class="identity">
+                <label>Acting as <select aria-label="Current user" @change=${(event: Event) => {
                 this.identity = (event.target as HTMLSelectElement).value;
                 this.#observe({ action: 'identity-change', role: this.#user.role });
-              }}>${this.#users.map(identity => html`<option value=${identity.id} ?selected=${identity.id === user.id}>${identity.name} (${identity.role})</option>`)}</select></label>
-              <div class="group">
-                <span class="pill good">${user.role}</span><span class="pill">${user.tenantId}</span>
-                <button class="app-action" type="button" aria-haspopup="dialog" ?disabled=${!this.#ready || this._loading || !this.#directory}
-                  @click=${() => this.#openDialog({ kind: 'add-user' })}>${icon('plus')}Add user</button>
+              }}>${this.#users.map(identity => html`<option
+                  value=${identity.id}
+                  ?selected=${identity.id === user.id}
+                >${identity.name} (${identity.role})</option>`)}</select></label>
+                <div class="group">
+                  <span class="pill good">${user.role}</span><span class="pill">${user.tenantId}</span>
+                  <button
+                    class="app-action"
+                    type="button"
+                    aria-haspopup="dialog"
+                    ?disabled=${!this.#ready || this._loading || !this.#directory}
+                    @click=${() => this.#openDialog({ kind: 'add-user' })}
+                  >${icon('plus')}Add user</button>
+                </div>
               </div>
-            </div>
-            ${this.#applicationProjects(decide)}
-          </section>
-          ${this.#authorization(ability)}
-          ${inspector({
+              ${this.#applicationProjects(decide)}
+            </section>
+            ${this.#authorization(ability)}
+            ${inspector({
             active: this._area === 'Inspector', ready: this.#ready, traces: this._traces, selected,
             detail: this._detail, apiBase: this.apiBase.replace(/\/+$/, ''), message: this._message,
             clear: () => {
@@ -1127,18 +1253,29 @@ export class CaslPlayground extends LitElement {
               this.#emit('inspector', { interaction: 'request-detail', detail });
             },
           })}
-        </div>
-        <footer class="tools">
-          <small>Browser-local simulation · SQLite WASM · IndexedDB</small>
-          <div class="group">
-            <button aria-haspopup="dialog" ?disabled=${!this.#ready} @click=${() => this.#openDialog({ kind: 'reset', operation: 'reset' })}>Reset scenario</button>
-            <button aria-haspopup="dialog" ?disabled=${!this.#ready} @click=${() => this.#openDialog({ kind: 'reset', operation: 'reset-all' })}>Reset session</button>
-            <button ?disabled=${!this.#ready} @click=${() => this.#download()}>Download SQLite</button>
           </div>
-        </footer>
-      </main>
-      ${this.#renderDialog()}
-    </div>`;
+          <footer class="tools">
+            <small>Browser-local simulation · SQLite WASM · IndexedDB</small>
+            <div class="group">
+              <button
+                aria-haspopup="dialog"
+                ?disabled=${!this.#ready}
+                @click=${() => this.#openDialog({ kind: 'reset', operation: 'reset' })}
+              >Reset scenario</button>
+              <button
+                aria-haspopup="dialog"
+                ?disabled=${!this.#ready}
+                @click=${() => this.#openDialog({ kind: 'reset', operation: 'reset-all' })}
+              >Reset session</button>
+              <button
+                ?disabled=${!this.#ready}
+                @click=${() => this.#download()}
+              >Download SQLite</button>
+            </div>
+          </footer>
+        </main>
+        ${this.#renderDialog()}
+      </div>`;
   }
 }
 
