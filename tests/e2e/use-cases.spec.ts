@@ -396,12 +396,13 @@ test('default seed JSON is visible and can be edited and applied', async ({ page
 test('applied policy and schema confirmations are temporary and do not shift the workspace', async ({ page }) => {
   await start(page);
   const app = page.getByRole('region', { name: 'Application' });
-  const initialY = (await app.boundingBox())!.y;
+  const workspaceY = () => app.evaluate(element => element.getBoundingClientRect().top + window.scrollY);
+  const initialY = await workspaceY();
   const status = page.locator('.case-status');
 
   await page.getByRole('button', { name: 'Apply policy' }).click();
   await expect(status).toHaveText('Policy applied.');
-  expect((await app.boundingBox())!.y).toBe(initialY);
+  expect(await workspaceY()).toBe(initialY);
 
   await page.waitForTimeout(3000);
   await page.getByRole('button', { name: 'Apply policy' }).click();
@@ -414,7 +415,7 @@ test('applied policy and schema confirmations are temporary and do not shift the
   await page.getByRole('button', { name: 'Save and apply' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Rebuild database' }).click();
   await expect(status).toHaveText('Use case saved and applied.');
-  expect((await app.boundingBox())!.y).toBe(initialY);
+  expect(await workspaceY()).toBe(initialY);
   await expect(status).toBeEmpty({ timeout: 7000 });
 });
 
@@ -645,21 +646,24 @@ test('changing ACL type applies the preset immediately without rebuilding record
   const acl = page.getByRole('combobox', { name: 'ACL type' });
   const app = page.getByRole('region', { name: 'Application' });
   const model = app.getByRole('combobox', { name: 'Model' });
+  const projectRow = (id: string) => app.getByRole('row').filter({
+    has: page.getByRole('cell', { name: id, exact: true }),
+  });
   await expect(acl).toHaveValue('actions');
   await model.selectOption('Project');
-  await expect(app.getByRole('cell', { name: 'name 2' })).toBeVisible();
+  await expect(projectRow('2').getByRole('cell').nth(1)).toHaveText('name 2');
   await acl.selectOption('abac');
   await expect(page.getByRole('link', { name: /attribute-based conditions/i })).toBeVisible();
   await expect(policySource(page)).toContainText('archived: false');
-  await expect(app.getByRole('cell', { name: 'name 2' })).toHaveCount(0);
+  await expect(projectRow('2')).toHaveCount(0);
   await acl.selectOption('rebac');
   await expect(policySource(page)).toContainText('$in');
-  await expect(app.getByRole('cell', { name: 'name 3' })).toHaveCount(0);
-  await expect(app.getByRole('cell', { name: 'name 1' })).toBeVisible();
+  await expect(projectRow('3')).toHaveCount(0);
+  await expect(projectRow('1').getByRole('cell').nth(1)).toHaveText('name 1');
 
   await acl.selectOption('claims');
   await expect(policySource(page)).toContainText('read:Project');
-  await expect(app.getByRole('cell', { name: 'name 2' })).toBeVisible();
+  await expect(projectRow('2').getByRole('cell').nth(1)).toHaveText('name 2');
   await app.getByRole('combobox', { name: 'Acting identity' }).selectOption('noah');
   await expect(app.getByRole('button', { name: 'Create Project' })).toBeDisabled();
   await acl.selectOption('rbac');
