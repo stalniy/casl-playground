@@ -29,11 +29,35 @@ export const useCaseStyles = css`
   }
   .code-field { font-size: .875rem; --code-editor-min-height: 16rem }
   .case-error { margin-bottom: .85rem; overflow-wrap: anywhere }
+  .case-status {
+    position: fixed; inset-block-end: 1rem; inset-inline-end: 1rem; z-index: 4;
+    max-width: min(24rem, calc(100vw - 2rem)); pointer-events: none;
+  }
+  .case-status p {
+    padding: .65rem .85rem; border-radius: 6px; background: var(--accent-bg); color: var(--accent);
+    box-shadow: 0 .4rem 1.2rem rgb(0 0 0 / .15); font-size: .875rem; font-weight: 650;
+    overflow-wrap: anywhere;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .case-status p { animation: case-status-enter 180ms ease-out both }
+  }
+  @keyframes case-status-enter {
+    from { opacity: 0; transform: translateY(3px) }
+    to { opacity: 1; transform: translateY(0) }
+  }
   .table-scroll { overflow: auto; max-width: 100%; border: 1px solid var(--border); border-radius: 6px }
   .case-table { width: 100%; border-collapse: collapse; font-size: .875rem; font-variant-numeric: tabular-nums }
   .case-table th, .case-table td { text-align: start; padding: .5rem .65rem; max-width: 20ch; overflow-wrap: break-word }
   .case-table th { white-space: nowrap; background: var(--raised); font-weight: 650 }
   .case-table tr + tr td, .case-table tbody tr:first-child td { border-top: 1px solid var(--border) }
+  .case-table .relation-link, .case-table .relation-label {
+    display: block; max-width: 20ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .case-table .relation-link {
+    padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--accent);
+    text-align: start; text-decoration: underline; text-underline-offset: .18em;
+  }
+  .case-table .relation-link:not(:disabled):hover { text-decoration-thickness: 2px }
   .case-table .row-actions { max-width: none; width: 1%; white-space: nowrap; text-align: end }
   .row-action-buttons { display: flex; justify-content: flex-end; gap: .3rem }
   .row-action-buttons button { display: grid; place-items: center; padding: 0; inline-size: 2rem; block-size: 2rem }

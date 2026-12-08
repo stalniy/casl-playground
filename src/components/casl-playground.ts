@@ -34,7 +34,7 @@ const rowActions = [
 ] as const;
 type RowDialog = typeof rowActions[number]['dialog'];
 type Dialog = ComposerDialog | { kind: 'apply' | 'restore' | 'user' }
-  | { kind: RowDialog; row: RecordData } | { kind: 'record'; row?: undefined };
+  | { kind: RowDialog; row: RecordData; model: Model } | { kind: 'record'; row?: undefined; model?: undefined };
 type CaseSummary = { id: string; name: string };
 const identities = useCaseIdentities;
 
@@ -83,6 +83,7 @@ export class CaslPlayground extends LitElement {
   #draftPreset: ScenarioId = 'actions';
   #modelName = '';
   #rows: RecordData[] = [];
+  #relatedRows: RelationOptions = {};
   #loading = false;
   #busy = false;
   #initialized = false;
@@ -92,6 +93,7 @@ export class CaslPlayground extends LitElement {
   #relationOptions: RelationOptions = {};
   #error = '';
   #status = '';
+  #statusTimer?: ReturnType<typeof setTimeout>;
   #dialogError = '';
 
   readonly #inspector = new RequestInspector({
@@ -138,6 +140,7 @@ export class CaslPlayground extends LitElement {
     this.#attempt++;
     this.#load?.abort();
     this.#inspector.cancelSend();
+    this.#clearStatus();
     super.disconnectedCallback();
   }
 
@@ -210,12 +213,27 @@ export class CaslPlayground extends LitElement {
     return this.#request(draft, operation, this.#selection, signal).then(readResponse<T>);
   }
 
+  #clearStatus() {
+    clearTimeout(this.#statusTimer);
+    this.#statusTimer = undefined;
+    this.#status = '';
+  }
+
+  #showStatus(message: string) {
+    this.#clearStatus();
+    this.#status = message;
+    this.#statusTimer = setTimeout(() => {
+      this.#clearStatus();
+      this.requestUpdate();
+    }, 5000);
+  }
+
   async #work(action: () => Promise<void>, inDialog = false) {
     if (this.#busy || !this.#ready) return;
     this.#busy = true;
     this.#error = '';
     this.#dialogError = '';
-    this.#status = '';
+    this.#clearStatus();
     this.requestUpdate();
     try {
       await action();
@@ -291,13 +309,15 @@ export class CaslPlayground extends LitElement {
     this.#rows = [];
     this.#modelName = '';
     this.#error = '';
-    this.#status = '';
+    this.#clearStatus();
     this.#tab = 'Policy';
     this.requestUpdate();
   }
 
   async #refresh() {
     this.#load?.abort();
+    this.#relatedRows = {};
+    this.#rows = [];
     const active = this.#current;
     const model = this.#model;
     if (!active || !model) {
@@ -312,10 +332,20 @@ export class CaslPlayground extends LitElement {
       const records = await this.#json<RecordData[]>({
         method: 'GET', path: recordsPath(active.id, model.name),
       }, 'list-records', controller.signal);
-      if (!controller.signal.aborted) this.#rows = records;
+      if (controller.signal.aborted) return;
+      this.#rows = records;
+      const targets = [...new Set(model.relations.map(relation => relation.target))];
+      const related = await Promise.all(targets.map(async target => {
+        if (target === model.name) return [target, records] as const;
+        const response = await this.#request({
+          method: 'GET', path: recordsPath(active.id, target),
+        }, 'list-related-records', this.#selection, controller.signal);
+        if (response.status === 403 || response.status === 405) return [target, []] as const;
+        return [target, await readResponse<RecordData[]>(response)] as const;
+      }));
+      if (!controller.signal.aborted) this.#relatedRows = Object.fromEntries(related);
     } catch (error) {
       if (!controller.signal.aborted) {
-        this.#rows = [];
         this.#error = error instanceof Error ? error.message : String(error);
       }
     } finally {
@@ -354,8 +384,8 @@ export class CaslPlayground extends LitElement {
       const useCase = await this.#json<UseCase>({ method: 'PUT', path: `/use-cases/${id}`, body: json(options) });
       this.#dialog = undefined;
       this.#activate(useCase);
-      this.#status = 'Use case saved and applied.';
       await this.#refresh();
+      this.#showStatus('Use case saved and applied.');
     }, true);
   }
 
@@ -384,8 +414,8 @@ export class CaslPlayground extends LitElement {
         : { method: 'PUT', path, body: json({ source: restore && activePreset ? presetPolicy(activePreset, active.models) : source }) });
       this.#remember(useCase);
       this.#dialog = undefined;
-        this.#status = restore ? 'Default policy restored.' : 'Policy applied.';
       await this.#refresh();
+      this.#showStatus(restore ? 'Default policy restored.' : 'Policy applied.');
     }, restore);
   }
 
@@ -394,8 +424,8 @@ export class CaslPlayground extends LitElement {
     await this.#work(async () => {
       const useCase = await this.#json<UseCase>({ method: 'POST', path: '/use-cases/import', binary: file });
       this.#activate(useCase);
-      this.#status = 'Use case imported.';
       await this.#refresh();
+      this.#showStatus('Use case imported.');
     });
   }
 
@@ -440,7 +470,7 @@ export class CaslPlayground extends LitElement {
     await this.#work(async () => {
       if (!this.#current) return;
       const record = await this.#json<RecordData>({ method: 'GET', path: recordPath(this.#current.id, model, row) }, 'read-record');
-      this.#openDialog({ kind, row: record });
+      this.#openDialog({ kind, row: record, model });
     });
   }
 
@@ -452,14 +482,14 @@ export class CaslPlayground extends LitElement {
       this.#inspector.select(response.headers.get('x-request-id') ?? undefined);
       await readResponse(response);
       this.#dialog = undefined;
-        this.#status = method === 'POST' ? 'Record created.' : method === 'PATCH' ? 'Record updated.' : 'Record deleted.';
+      this.#showStatus(method === 'POST' ? 'Record created.' : method === 'PATCH' ? 'Record updated.' : 'Record deleted.');
       await this.#refresh();
     }, true);
   }
 
   async #loadRelationOptions(dialog: Dialog) {
     const active = this.#current;
-    const model = this.#model;
+    const model = dialog.kind === 'record' && dialog.model ? dialog.model : this.#model;
     if (!active || !model) return;
     const related = model.relations.flatMap(relation => {
       const target = active.models.find(item => item.name === relation.target)!;
@@ -653,7 +683,8 @@ export class CaslPlayground extends LitElement {
     if (!active) return html`<p class="empty">Apply a schema to open the generated application.</p>`;
     if (!model) return html`<p class="empty">The active schema has no exposed models.</p>`;
     const ability = abilityFor(active.policy, this.identity, this.#users);
-    const fields = model.fields.slice(0, 5);
+    const fields = model.fields.filter(field => !model.relations.some(relation =>
+      relation.fields.indexOf(field.name) > 0)).slice(0, 5);
     const canCreate = model.operations.includes('create') && can(ability, 'create', model);
     const display = (value: unknown) => typeof value === 'string' ? value : JSON.stringify(value);
     const keyedRow = (record: RecordData) => model.key.length > 0 && model.key.every(key => record[key] != null);
@@ -715,7 +746,27 @@ export class CaslPlayground extends LitElement {
                       scope="col"
                     >Actions</th>` : nothing}</tr></thead>
               <tbody>${this.#rows.map(record => html`<tr>
-            ${fields.map(field => html`<td>${display(record[field.name])}</td>`)}
+                  ${fields.map(field => {
+              const relation = model.relations.find(item => item.fields[0] === field.name);
+              const target = relation && active.models.find(item => item.name === relation.target);
+              const related = relation && target && relation.fields.every(name => record[name] != null)
+                ? this.#relatedRows[target.name]?.find(row => relation.fields.every((name, index) =>
+                  row[relation.targetFields[index]] === record[name])) : undefined;
+              const fallback = relation ? relation.fields.map(name => display(record[name])).join(' · ') : display(record[field.name]);
+              const label = related && ['name', 'title', 'summary', 'description']
+                .map(name => related[name]).find(value => typeof value === 'string' && value.trim());
+              const text = typeof label === 'string' ? label : fallback;
+              const canOpen = target && related && target.operations.includes('read') &&
+                target.key.length > 0 && target.key.every(key => related[key] != null);
+              return html`<td>${canOpen ? html`<button
+                  type="button" class="relation-link" aria-haspopup="dialog"
+                  title=${text} ?disabled=${this.#busy}
+                  @click=${() => this.#openRecord(target, related, 'view')}
+                >${text}</button>` : related ? html`<span
+                    class="relation-label"
+                    title=${text}
+                  >${text}</span>` : text}</td>`;
+            })}
             ${model.key.length ? html`<td class="row-actions">${keyedRow(record)
               ? html`<div class="row-action-buttons">${rowActions.filter(action => model.operations.includes(action.permission)).map(action => {
                 const allowed = can(ability, action.permission, model, record);
@@ -747,12 +798,12 @@ export class CaslPlayground extends LitElement {
             ${model.operations.includes('update') ? html`<button
                 class="primary"
                 ?disabled=${view.busy || !can(ability, 'update', model, row)}
-                @click=${() => this.#openDialog({ kind: 'record', row })}
+                @click=${() => this.#openDialog({ kind: 'record', row, model })}
               >Edit</button>` : nothing}
             ${model.operations.includes('delete') ? html`<button
                 class="danger"
                 ?disabled=${view.busy || !can(ability, 'delete', model, row)}
-                @click=${() => this.#openDialog({ kind: 'delete', row })}
+                @click=${() => this.#openDialog({ kind: 'delete', row, model })}
               >Delete</button>` : nothing}
           </div>
         </div>`,
@@ -761,7 +812,7 @@ export class CaslPlayground extends LitElement {
 
   #renderDialog(view: DialogActions): DialogContent | undefined {
     const dialog = this.#dialog;
-    const model = this.#model;
+    const model = dialog && 'model' in dialog && dialog.model ? dialog.model : this.#model;
     switch (dialog?.kind) {
       case 'apply':
         return {
@@ -799,7 +850,7 @@ export class CaslPlayground extends LitElement {
               this.#users = [...this.#users, user];
               this.#dialog = undefined;
               this.#setIdentity(user);
-              this.#status = `${user.name} added. Acting as ${user.name}.`;
+              this.#showStatus(`${user.name} added. Acting as ${user.name}.`);
             }, true);
           }}>
               <fieldset ?disabled=${this.#busy} style="border: 0; margin: 0; padding: 0">
@@ -927,7 +978,8 @@ export class CaslPlayground extends LitElement {
           role="status"
         >Opening the browser database…</p>` : nothing}
       ${this.#error ? html`<p class="error case-error" role="alert">${this.#error}</p>` : nothing}
-      ${this.#status ? html`<p class="meta case-error" role="status">${this.#status}</p>` : nothing}
+      <div class="case-status" role="status" aria-atomic="true">${this.#status
+        ? html`<p>${this.#status}</p>` : nothing}</div>
       <div class="layout case-layout">
         <section class="panel case-main" aria-label="Application">
           <header class="panel-head"><h2>${current?.config.name ?? 'Application'}</h2>
