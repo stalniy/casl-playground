@@ -630,7 +630,7 @@ export class CaslPlayground extends LitElement {
             @ability-input=${(event: CustomEvent<string>) => { this.#policyDraft = event.detail; this.requestUpdate(); }}
           ></casl-ability-editor>
         </div>
-        <p class="meta">Use <code>rulesFor(user)</code> with <code>can</code>, <code>cannot</code>, and model names from the schema.
+        <p class="meta">Use <code>rulesFor(user: User)</code> with <code>can</code>, <code>cannot</code>, and model names from the schema.
           Press ${completionShortcutLabel} for suggestions.</p>
         <div class="group">
           <button

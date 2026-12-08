@@ -1,4 +1,5 @@
 import { useCaseIdentities, type Field, type Model, type Orm } from '../app/use-case/types';
+import { roles } from '../app/domain';
 
 const environments = {
   drizzle: () => import('virtual:playground-types/drizzle'),
@@ -50,9 +51,13 @@ ${modelTypes.join('\n')}
 }
 type Subject = keyof Models | 'all';
 type Claim = \`\${Action}:\${Subject}\`;
-export interface Identity {
-${Object.entries(identityFields).map(([field, type]) => `  ${field}: ${type};`).join('\n')}
+export interface User {
+  id: string;
+  name: string;
+  role: ${literalUnion(roles)};
+  tenantId: string;
 }
+export type Identity = User;
 type Operators<T> = {
   $eq?: T; $ne?: T; $in?: T[]; $nin?: T[];
   $gt?: T; $gte?: T; $lt?: T; $lte?: T; $exists?: boolean;
@@ -78,5 +83,5 @@ export declare const AbilityBuilder: {
 }
 
 export function editorBindings(orm: Orm | undefined, bindings: string[]) {
-  return orm ? bindings : [...bindings, 'AbilityBuilder', 'type Identity'];
+  return orm ? bindings : [...bindings, 'AbilityBuilder', 'type User', 'type Identity'];
 }
