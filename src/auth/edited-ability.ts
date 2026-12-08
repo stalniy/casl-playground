@@ -5,6 +5,35 @@ import type { Identity, RelationshipMode, ScenarioId } from '../app/domain';
 
 const abilityParser = Parser.extend(tsPlugin());
 
+function typeOnlyStatement(node: unknown): boolean {
+  if (!node || typeof node !== 'object' || !('type' in node)) return false;
+  if (node.type === 'TSTypeAliasDeclaration' || node.type === 'TSInterfaceDeclaration' ||
+      node.type === 'TSDeclareFunction' || ('declare' in node && node.declare === true)) return true;
+  if (node.type === 'ExportNamedDeclaration' && 'exportKind' in node && node.exportKind === 'type') return true;
+  if (node.type === 'ImportDeclaration' && 'importKind' in node) {
+    if (node.importKind === 'type') return true;
+    if ('specifiers' in node && Array.isArray(node.specifiers) && node.specifiers.length) {
+      return node.specifiers.every(specifier => specifier.importKind === 'type');
+    }
+  }
+  return false;
+}
+
+function eraseTypes(node: unknown): unknown {
+  if (Array.isArray(node)) return node.filter(item => !typeOnlyStatement(item)).map(eraseTypes);
+  if (!node || typeof node !== 'object') return node;
+  if ('type' in node && (
+    node.type === 'TSAsExpression' || node.type === 'TSTypeAssertion' ||
+    node.type === 'TSNonNullExpression' || node.type === 'TSSatisfiesExpression'
+  ) && 'expression' in node) return eraseTypes(node.expression);
+  return Object.fromEntries(Object.entries(node).map(([key, value]) => [key, eraseTypes(value)]));
+}
+
+function parseAbility(source: string) {
+  const program = abilityParser.parse(source, { ecmaVersion: 'latest', sourceType: 'module', locations: true });
+  return eraseTypes(program) as typeof program;
+}
+
 export const maxAbilitySourceLength = 12_000;
 type Value = string | boolean | number | null | Value[] | { [key: string]: Value };
 type Values = Map<string, Value>;
@@ -235,7 +264,7 @@ export function renamePolicyIdentityComparisons(source: string, aliases: Readonl
     }
     Object.values(node).forEach(visit);
   }
-  visit(abilityParser.parse(source, { ecmaVersion: 'latest', sourceType: 'module' }));
+  visit(parseAbility(source));
   return replacements.sort((a, b) => b.start - a.start).reduce((code, { start, end, value }) =>
     code.slice(0, start) + JSON.stringify(value) + code.slice(end), source);
 }
@@ -251,7 +280,8 @@ export function compileUseCaseAbility(source: string): (identity: Identity) => M
 
 function compileAbility(source: string, scenario: PolicyTarget): EditedAbility {
   if (scenario !== 'use-cases' && source.length > maxAbilitySourceLength) fail('The ability definition exceeds the editor limit.');
-  const program = abilityParser.parse(source, { ecmaVersion: 'latest', sourceType: 'module', locations: true });
+  const program = parseAbility(source);
+  program.body = program.body.filter(statement => statement.type !== 'EmptyStatement');
   const [statement] = program.body;
   const exported = statement?.type === 'ExportNamedDeclaration';
   const method = exported ? statement.declaration : statement;

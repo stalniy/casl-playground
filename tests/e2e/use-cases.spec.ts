@@ -439,6 +439,31 @@ test('users can be added from the acting identity control with predefined roles'
     .getByRole('option', { name: 'Jordan Lee (manager)' })).toBeAttached();
 });
 
+test('typed policies expose User, apply, and persist', async ({ page }) => {
+  await start(page);
+  const editor = page.getByRole('textbox', { name: 'CASL policy' });
+  const source = `type WorkspaceId = number;
+export function rulesFor(user: User) {
+  const { can, build } = new AbilityBuilder(createMongoAbility);
+  const id: WorkspaceId = 2 as WorkspaceId;
+  if (user.role === 'viewer') {
+    can('read', 'Workspace', { id });
+  }
+  return build();
+}`;
+  await replaceCode(editor, source.replace("user.role === 'viewer'", 'user.missing === true'));
+  await expect(page.locator('casl-ability-editor .squiggly-error').first()).toBeVisible();
+  await replaceCode(editor, source);
+  await expect(page.locator('casl-ability-editor .squiggly-error')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Apply policy' }).click();
+  await expect(page.getByText('Policy applied.')).toBeVisible();
+  await page.getByRole('combobox', { name: 'Acting identity' }).selectOption('maya');
+  await expect(page.getByRole('region', { name: 'Application' }).getByRole('cell', { name: 'name 2' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('textbox', { name: 'CASL policy' })).toBeVisible();
+  await expect(policySource(page)).toContainText('user: User');
+});
+
 test('policy editor completes CASL build options and shows their signature', async ({ page }) => {
   await start(page);
   const editor = page.getByRole('textbox', { name: 'CASL policy' });
