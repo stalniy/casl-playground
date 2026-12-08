@@ -4,7 +4,9 @@ export interface Snapshots {
   clear(prefix: string): Promise<void>;
 }
 
-export function indexedDbSnapshots(): Snapshots {
+export type SnapshotCatalog = Snapshots & { keys(prefix: string): Promise<string[]> };
+
+export function indexedDbSnapshots(): SnapshotCatalog {
   let opening: Promise<IDBDatabase> | undefined;
   function open() {
     opening ??= new Promise<IDBDatabase>((resolve, reject) => {
@@ -30,12 +32,13 @@ export function indexedDbSnapshots(): Snapshots {
     });
   }
 
+  const range = (prefix: string) => IDBKeyRange.bound(prefix, `${prefix}\uffff`);
   return {
+    keys: prefix => transaction('readonly', store => store.getAllKeys(range(prefix))).then(keys => keys.map(String)),
     read: key => transaction<Uint8Array | undefined>('readonly', store => store.get(key)),
     async write(key, value) { await transaction('readwrite', store => store.put(value, key)); },
     async clear(prefix) {
-      const range = IDBKeyRange.bound(prefix, `${prefix}\uffff`);
-      await transaction('readwrite', store => store.delete(range));
+      await transaction('readwrite', store => store.delete(range(prefix)));
     },
   };
 }

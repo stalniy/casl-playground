@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve, extname, sep } from 'node:path';
 
 const dist = resolve('dist');
-const types = { '.js': 'text/javascript', '.html': 'text/html', '.wasm': 'application/wasm' };
+const types = { '.js': 'text/javascript', '.html': 'text/html', '.css': 'text/css', '.ttf': 'font/ttf', '.wasm': 'application/wasm' };
 const fixture = `<!doctype html><title>Documentation host</title>
   <main>Documentation host</main>`;
 const worker = `

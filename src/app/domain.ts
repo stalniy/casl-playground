@@ -1,4 +1,4 @@
-export const roles = ['viewer', 'projectAdmin', 'workspaceAdmin'] as const;
+export const roles = ['viewer', 'manager', 'admin'] as const;
 export type Role = typeof roles[number];
 export type ResourceType = 'Project' | 'Workspace';
 export type Action = 'read' | 'create' | 'update' | 'delete' | 'manage';

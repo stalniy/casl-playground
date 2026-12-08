@@ -1,1 +1,897 @@
-export { CaslPlayground, type CaslObserveDetail } from './playground/casl-playground';
+import { LitElement, html, nothing, type PropertyValues } from 'lit';
+import { keyed } from 'lit/directives/keyed.js';
+import { header, type RuntimeState, type Theme } from './chrome';
+import { execute, readResponse, type RequestDraft, type Selection } from './client';
+import type { ScenarioId } from '../app/domain';
+import { aclType, aclTypes, policyAclType, presetPolicy } from '../app/use-case/presets';
+import { defaultApiBase, traceMessage, type HttpTrace } from '../runtime/protocol';
+import { connectRuntime } from '../runtime/register';
+import { defaultConfig, defaultSchemas, defaultSeedSource, schemaBindings } from '../app/use-case/defaults';
+import { abilityFor, can, defaultPolicy } from '../app/use-case/policy';
+import {
+  ormNames, recordPath, recordsPath, useCaseIdentities,
+  type Model, type Orm, type RecordData, type UseCase, type UseCaseConfig,
+} from '../app/use-case/types';
+import { RequestInspector, type ComposerDialog } from './request-inspector/controller';
+import { requestInspectorStyles } from './request-inspector/styles';
+import { confirmation, dialogActions, modal, syncDialog, type DialogActions, type DialogContent } from './dialog';
+import { playgroundStyle } from './playground-style';
+import { completionShortcutLabel } from './ability-editor';
+import { theme } from './theme';
+import { docsLink, scenarioDocsLink } from './shared/docs-link';
+import { icon } from './shared/icon';
+import { json } from './shared/json';
+import { recordForm, recordValues, type RelationChoices, type RelationOptions } from './record-form';
+import { useCaseStyles } from './use-case-style';
+
+const workspaceTabs = ['Policy', 'Schema & seeds'] as const;
+type WorkspaceTab = typeof workspaceTabs[number];
+const rowActions = [
+  { label: 'View', icon: 'view', permission: 'read', dialog: 'view' },
+  { label: 'Edit', icon: 'edit', permission: 'update', dialog: 'record' },
+  { label: 'Delete', icon: 'delete', permission: 'delete', dialog: 'delete' },
+] as const;
+type RowDialog = typeof rowActions[number]['dialog'];
+type Dialog = ComposerDialog | { kind: 'apply' | 'restore' }
+  | { kind: RowDialog; row: RecordData } | { kind: 'record'; row?: undefined };
+type CaseSummary = { id: string; name: string };
+const identities = useCaseIdentities;
+
+export interface CaslObserveDetail {
+  action: 'runtime';
+  outcome: 'ready' | 'error';
+  scenario: 'use-cases';
+  relationships: 'sql';
+}
+
+export class CaslPlayground extends LitElement {
+  static styles = [theme, playgroundStyle, requestInspectorStyles, useCaseStyles];
+  static properties = {
+    scenario: { reflect: true, useDefault: true },
+    mode: { reflect: true, useDefault: true },
+    theme: { reflect: true, useDefault: true },
+    session: { type: String },
+    apiBase: { attribute: 'api-base', useDefault: true },
+    workerUrl: { attribute: 'worker-url' },
+    workerScope: { attribute: 'worker-scope' },
+    identity: { reflect: true, useDefault: true },
+  };
+
+  scenario = 'actions';
+  mode: 'full' | 'compact' = 'full';
+  theme: Theme = 'auto';
+  session?: string;
+  apiBase = defaultApiBase;
+  workerUrl?: string;
+  workerScope?: string;
+  identity = identities[0].id;
+
+  readonly #instance = `embed-${crypto.randomUUID()}`;
+  #runtime: RuntimeState = 'starting';
+  #runtimeError = '';
+  #attempt = 0;
+  #listener?: AbortController;
+  #load?: AbortController;
+  #cases: CaseSummary[] = [];
+  #current?: UseCase;
+  #draft = defaultConfig();
+  #policyDraft = '';
+  #policyChoice: 'preserve' | 'draft' | 'default' = 'preserve';
+  #draftPreset: ScenarioId = 'actions';
+  #modelName = '';
+  #rows: RecordData[] = [];
+  #loading = false;
+  #busy = false;
+  #initialized = false;
+  #tab: WorkspaceTab = 'Policy';
+  #dialog?: Dialog;
+  #choices: RelationChoices = {};
+  #relationOptions: RelationOptions = {};
+  #error = '';
+  #status = '';
+  #dialogError = '';
+
+  readonly #inspector = new RequestInspector({
+    apiBase: () => this.apiBase.replace(/\/+$/, ''),
+    selection: () => this.#selection,
+    ready: () => this.#ready && !!this.#current,
+    initialDraft: () => ({ method: 'GET', path: this.#current && this.#model ? recordsPath(this.#current.id, this.#model.name) : '/use-cases' }),
+    update: () => this.requestUpdate(),
+    emit: detail => this.dispatchEvent(new CustomEvent('casl-inspector', { detail, bubbles: true, composed: true })),
+    observe: () => undefined,
+    transitionDetail: change => change(),
+    composer: () => this.#dialog?.kind === 'composer' ? this.#dialog : undefined,
+    openComposer: dialog => this.#openDialog(dialog),
+    updateComposer: dialog => { this.#dialog = dialog; this.requestUpdate(); },
+    closeComposer: () => this.#dismiss(),
+    setError: message => { this.#dialogError = message; this.requestUpdate(); },
+    invalid: () => undefined,
+    listUsers: async () => identities,
+    send: (draft, operation, selection) => this.#request(draft, operation, selection),
+    refresh: () => this.#refresh(),
+    download: response => this.#download(response),
+  });
+
+  get #session() { return this.session ?? this.#instance; }
+  get #ready() { return this.#runtime === 'ready'; }
+
+  get #selection(): Selection {
+    return { session: this.#session, identity: this.identity, scenario: 'use-cases', relationships: 'sql' };
+  }
+
+  get #model() { return this.#current?.models.find(model => model.name === this.#modelName); }
+  get #preferenceKey() { return `casl-playground:open-case:${this.apiBase}:${this.#session}`; }
+
+  connectedCallback() {
+    super.connectedCallback();
+    this.#listener = new AbortController();
+    navigator.serviceWorker?.addEventListener('message', this.#receive, { signal: this.#listener.signal });
+    navigator.serviceWorker?.addEventListener('controllerchange', this.#controllerChanged, { signal: this.#listener.signal });
+    if (this.hasUpdated) void this.#start();
+  }
+
+  disconnectedCallback() {
+    this.#listener?.abort();
+    this.#attempt++;
+    this.#load?.abort();
+    this.#inspector.cancelSend();
+    super.disconnectedCallback();
+  }
+
+  protected updated(changed: PropertyValues<this>) {
+    const apiChanged = changed.has('apiBase');
+    const sessionChanged = changed.has('session');
+    if ((apiChanged || sessionChanged) && this.#initialized) {
+      this.#inspector.clear();
+      this.#newCase();
+    }
+    if (this.isConnected && (!this.#attempt || apiChanged || changed.has('workerUrl') || changed.has('workerScope'))) {
+      void this.#start();
+    } else if (this.#ready && sessionChanged) {
+      void this.#initialize();
+    } else if (this.#ready && changed.has('identity') && this.#current) {
+      this.#inspector.selectionChanged();
+      this.#rows = [];
+      void this.#refresh();
+    }
+    // Set the value after Lit has rendered the options, including the custom policy option.
+    const preset = this.renderRoot.querySelector<HTMLSelectElement>('#acl-type');
+    if (preset) preset.value = this.#selectedPreset ?? '';
+    syncDialog(this.renderRoot, !!this.#dialog);
+  }
+
+  #controllerChanged = () => {
+    if (this.#runtime === 'ready') void this.#start();
+  };
+
+  async #start() {
+    const attempt = ++this.#attempt;
+    this.#runtime = 'starting';
+    this.#runtimeError = '';
+    this.requestUpdate();
+    try {
+      await connectRuntime({ apiBase: this.apiBase, workerUrl: this.workerUrl, workerScope: this.workerScope });
+      if (attempt !== this.#attempt) return;
+      this.#runtime = 'ready';
+      this.dispatchEvent(new CustomEvent('casl-ready', {
+        bubbles: true, composed: true, detail: { scenario: 'use-cases', session: this.#session },
+      }));
+    } catch (error) {
+      if (attempt !== this.#attempt) return;
+      this.#runtime = 'error';
+      this.#runtimeError = error instanceof Error ? error.message : String(error);
+    }
+    this.dispatchEvent(new CustomEvent<CaslObserveDetail>('casl-observe', {
+      bubbles: true, composed: true,
+      detail: { action: 'runtime', outcome: this.#runtime, scenario: 'use-cases', relationships: 'sql' },
+    }));
+    this.requestUpdate();
+    if (this.#ready) void this.#initialize();
+  }
+
+  #receive = (event: MessageEvent) => {
+    if (event.data?.type !== traceMessage) return;
+    const trace = event.data.trace as HttpTrace;
+    if (this.#inspector.capture(trace)) {
+      this.dispatchEvent(new CustomEvent('casl-request', { detail: { session: trace.session, trace }, bubbles: true, composed: true }));
+    }
+  };
+
+  #request(draft: RequestDraft, operation?: string, selection = this.#selection, signal?: AbortSignal) {
+    return execute(this.apiBase, selection, {
+      ...draft, headers: { ...draft.headers, ...(operation ? { 'x-playground-operation': operation } : {}) },
+    }, signal, id => this.#inspector.track(id));
+  }
+
+  #json<T>(draft: RequestDraft, operation?: string, signal?: AbortSignal) {
+    return this.#request(draft, operation, this.#selection, signal).then(readResponse<T>);
+  }
+
+  async #work(action: () => Promise<void>, inDialog = false) {
+    if (this.#busy || !this.#ready) return;
+    this.#busy = true;
+    this.#error = '';
+    this.#dialogError = '';
+    this.#status = '';
+    this.requestUpdate();
+    try {
+      await action();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (inDialog) this.#dialogError = message;
+      else this.#error = message;
+    } finally {
+      this.#busy = false;
+      this.requestUpdate();
+    }
+  }
+
+  async #initialize() {
+    await this.#work(async () => {
+      this.#cases = await this.#json<CaseSummary[]>({ method: 'GET', path: '/use-cases' });
+      this.#initialized = true;
+      if (this.#current) return;
+      const previous = localStorage.getItem(this.#preferenceKey);
+      const next = this.#cases.find(item => item.id === previous) ?? this.#cases[0];
+      if (next) {
+        await this.#openCase(next.id);
+      } else {
+        const useCase = await this.#json<UseCase>({
+          method: 'POST', path: '/use-cases/starter', body: json({ type: aclType(this.scenario) ?? 'actions' }),
+        });
+        this.#activate(useCase);
+        await this.#refresh();
+      }
+    });
+  }
+
+  #remember(useCase: UseCase) {
+    this.#current = useCase;
+    this.#policyDraft = useCase.policy;
+    this.#policyChoice = 'preserve';
+    if (!this.#cases.some(item => item.id === useCase.id)) this.#cases = [...this.#cases, { id: useCase.id, name: useCase.config.name }];
+    else this.#cases = this.#cases.map(item => item.id === useCase.id ? { ...item, name: useCase.config.name } : item);
+    localStorage.setItem(this.#preferenceKey, useCase.id);
+  }
+
+  async #openCase(id: string) {
+    if (id === this.#current?.id) return;
+    const useCase = await this.#json<UseCase>({ method: 'GET', path: `/use-cases/${id}` });
+    this.#activate(useCase);
+    await this.#refresh();
+  }
+
+  #activate(useCase: UseCase) {
+    this.#remember(useCase);
+    const { config } = useCase;
+    const { orm, source, seed } = config;
+    const legacyDefault = source === defaultSchemas[orm] && seed.mode === 'generated' && seed.source.trim() === '{}';
+    this.#draft = { ...config, seed: legacyDefault ? { ...seed, source: defaultSeedSource(orm) } : seed };
+    this.#tab = 'Policy';
+    this.#rows = [];
+    this.#modelName = useCase.models.find(model => model.operations.includes('delete'))?.name ?? useCase.models[0]?.name ?? '';
+  }
+
+  #newCase() {
+    this.#load?.abort();
+    this.#current = undefined;
+    this.#draft = defaultConfig();
+    this.#draftPreset = aclType(this.scenario) ?? 'actions';
+    this.#policyDraft = '';
+    this.#policyChoice = 'preserve';
+    this.#rows = [];
+    this.#modelName = '';
+    this.#error = '';
+    this.#status = '';
+    this.#tab = 'Policy';
+    this.requestUpdate();
+  }
+
+  async #refresh() {
+    this.#load?.abort();
+    const active = this.#current;
+    const model = this.#model;
+    if (!active || !model) {
+      this.#loading = false;
+      return;
+    }
+    const controller = new AbortController();
+    this.#load = controller;
+    this.#loading = true;
+    this.requestUpdate();
+    try {
+      const records = await this.#json<RecordData[]>({
+        method: 'GET', path: recordsPath(active.id, model.name),
+      }, 'list-records', controller.signal);
+      if (!controller.signal.aborted) this.#rows = records;
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        this.#rows = [];
+        this.#error = error instanceof Error ? error.message : String(error);
+      }
+    } finally {
+      if (!controller.signal.aborted) {
+        this.#loading = false;
+        this.requestUpdate();
+      }
+    }
+  }
+
+  #selectModel(name: string) {
+    this.#modelName = name;
+    this.#rows = [];
+    this.#error = '';
+    void this.#refresh();
+  }
+
+  async #apply() {
+    await this.#work(async () => {
+      const id = this.#current?.id ?? crypto.randomUUID();
+      const options = {
+        config: this.#draft,
+        revision: this.#current?.revision,
+        confirmed: !!this.#current,
+        defaultPolicy: this.#policyChoice === 'default',
+        policy: this.#policyChoice === 'draft' ? this.#policyDraft : undefined,
+        preset: !this.#current ? this.#draftPreset : this.#activePreset,
+      };
+      const useCase = await this.#json<UseCase>({ method: 'PUT', path: `/use-cases/${id}`, body: json(options) });
+      this.#dialog = undefined;
+      this.#activate(useCase);
+      this.#status = 'Use case saved and applied.';
+      await this.#refresh();
+    }, true);
+  }
+
+  get #activePreset() {
+    const active = this.#current;
+    return active && (policyAclType(active.policy) ?? (active.policy === defaultPolicy(active.models) ? 'actions' : undefined));
+  }
+
+  get #selectedPreset() { return this.#current ? this.#activePreset : this.#draftPreset; }
+
+  #selectPreset(type: ScenarioId) {
+    if (this.#current) void this.#savePolicy(false, presetPolicy(type, this.#current.models));
+    else {
+      this.#draftPreset = type;
+      this.requestUpdate();
+    }
+  }
+
+  async #savePolicy(restore = false, source = this.#policyDraft) {
+    const active = this.#current;
+    if (!active) return;
+    await this.#work(async () => {
+      const path = `/use-cases/${active.id}/policy`;
+      const activePreset = this.#activePreset;
+      const useCase = await this.#json<UseCase>(restore && !activePreset ? { method: 'DELETE', path }
+        : { method: 'PUT', path, body: json({ source: restore && activePreset ? presetPolicy(activePreset, active.models) : source }) });
+      this.#remember(useCase);
+      this.#dialog = undefined;
+        this.#status = restore ? 'Default policy restored.' : 'Policy applied.';
+      await this.#refresh();
+    }, restore);
+  }
+
+  async #import(file?: File) {
+    if (!file) return;
+    await this.#work(async () => {
+      const useCase = await this.#json<UseCase>({ method: 'POST', path: '/use-cases/import', binary: file });
+      this.#activate(useCase);
+      this.#status = 'Use case imported.';
+      await this.#refresh();
+    });
+  }
+
+  async #download(response: Response) {
+    if (!response.ok) await readResponse(response);
+    const url = URL.createObjectURL(await response.blob());
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${this.#current?.config.name.replace(/[^\w-]+/g, '-') ?? 'use-case'}.sqlite`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  #export() {
+    return this.#work(async () => {
+      if (this.#current) await this.#download(await this.#request({ method: 'GET', path: `/use-cases/${this.#current.id}/database` }));
+    });
+  }
+
+  #openDialog(dialog: Dialog) {
+    const fromDetails = this.#dialog?.kind === 'view';
+    this.#dialog = dialog;
+    this.#dialogError = '';
+    this.#choices = {};
+    this.#relationOptions = {};
+    if (dialog.kind === 'record') void this.#loadRelationOptions(dialog);
+    this.requestUpdate();
+    if (fromDetails) void this.updateComplete.then(() => {
+      if (this.#dialog !== dialog) return;
+      this.renderRoot.querySelector<HTMLElement>('dialog[open] [autofocus], dialog[open] input')?.focus();
+    });
+  }
+
+  #dismiss(event?: Event) {
+    event?.preventDefault();
+    if (this.#busy) return;
+    this.#dialog = undefined;
+    this.requestUpdate();
+  }
+
+  async #openRecord(model: Model, row: RecordData, kind: RowDialog) {
+    await this.#work(async () => {
+      if (!this.#current) return;
+      const record = await this.#json<RecordData>({ method: 'GET', path: recordPath(this.#current.id, model, row) }, 'read-record');
+      this.#openDialog({ kind, row: record });
+    });
+  }
+
+  async #mutate(method: 'POST' | 'PATCH' | 'DELETE', model: Model, row?: RecordData, values?: RecordData) {
+    await this.#work(async () => {
+      if (!this.#current) return;
+      const path = row ? recordPath(this.#current.id, model, row) : recordsPath(this.#current.id, model.name);
+      const response = await this.#request({ method, path, body: values && json(values) }, 'write-record');
+      this.#inspector.select(response.headers.get('x-request-id') ?? undefined);
+      await readResponse(response);
+      this.#dialog = undefined;
+        this.#status = method === 'POST' ? 'Record created.' : method === 'PATCH' ? 'Record updated.' : 'Record deleted.';
+      await this.#refresh();
+    }, true);
+  }
+
+  async #loadRelationOptions(dialog: Dialog) {
+    const active = this.#current;
+    const model = this.#model;
+    if (!active || !model) return;
+    const related = model.relations.flatMap(relation => {
+      const target = active.models.find(item => item.name === relation.target)!;
+      return [target.name, ...target.relations.map(link => link.target)];
+    });
+    await Promise.all([...new Set(related)].map(async target => {
+      let options: RecordData[] = [];
+      try {
+        options = await this.#json<RecordData[]>({
+          method: 'GET', path: recordsPath(active.id, target),
+        }, 'list-related-records');
+      } catch {
+        // A denied listing leaves the related select without readable candidates.
+      }
+      if (this.#dialog !== dialog) return;
+      this.#relationOptions = { ...this.#relationOptions, [target]: options };
+      this.requestUpdate();
+    }));
+  }
+
+  #setDraft(change: Partial<UseCaseConfig>) {
+    this.#draft = { ...this.#draft, ...change };
+    this.requestUpdate();
+  }
+
+  #loadDefaultSchema(orm: Orm) {
+    const { seed, orm: previousOrm } = this.#draft;
+    const useDefaultSeeds = seed.source === defaultSeedSource(previousOrm) ||
+      (seed.mode === 'generated' && seed.source.trim() === '{}');
+    this.#setDraft({
+      orm, source: defaultSchemas[orm],
+      seed: useDefaultSeeds ? { ...seed, source: defaultSeedSource(orm) } : seed,
+    });
+  }
+
+  #renderSchema() {
+    const { orm, name, source, seed } = this.#draft;
+    const manual = seed.mode === 'manual';
+    const seedSource = manual ? seed.source : source === defaultSchemas[orm] ? defaultSeedSource(orm) : undefined;
+    return html`<form
+        class="case-editor"
+        @submit=${(event: SubmitEvent) => { event.preventDefault(); this.#openDialog({ kind: 'apply' }); }}
+      >
+        <div class="group">
+          <label>Use case name<input
+              required
+              maxlength="100"
+              .value=${name}
+              @input=${(event: Event) => this.#setDraft({ name: (event.target as HTMLInputElement).value })}
+            ></label>
+          <label>ORM<select
+              @change=${(event: Event) => {
+              const orm = (event.target as HTMLSelectElement).value as Orm;
+              this.#loadDefaultSchema(orm);
+            }}
+            >${Object.entries(ormNames).map(([id, label]) => html`<option
+                value=${id}
+                ?selected=${orm === id}
+              >${label}</option>`)}</select></label>
+        </div>
+        <div class="code-field">
+          <span>Schema source</span>
+          <casl-ability-editor
+            .value=${source}
+            .editorLabel=${'Schema source'}
+            .orm=${orm}
+            @ability-input=${(event: CustomEvent<string>) => this.#setDraft({ source: event.detail })}
+          ></casl-ability-editor>
+        </div>
+        <p
+          class="meta"
+          id="schema-help"
+        >Write JavaScript using ${schemaBindings[orm]}. Export each model by its CASL subject name.
+          You can also export a SQLite migration string as <code>migration</code>. Press ${completionShortcutLabel} for suggestions.</p>
+        <div class="group"><button
+            type="button"
+            @click=${() => this.#loadDefaultSchema(orm)}
+          >Load default schema</button>${docsLink('advanced/ability-to-database-query/', 'Filter records with CASL')}</div>
+        <label>Seed records<select
+            @change=${(event: Event) => this.#setDraft({ seed: { ...seed, mode: (event.target as HTMLSelectElement).value as typeof seed.mode } })}
+          >
+            <option
+              value="generated"
+              ?selected=${seed.mode === 'generated'}
+            >Generate sample records</option>
+            <option value="manual" ?selected=${seed.mode === 'manual'}>Enter seed JSON</option>
+          </select></label>
+      ${seedSource !== undefined ? html`<label>Seed JSON by model<textarea
+          .value=${seedSource}
+          ?readonly=${!manual}
+          ?required=${manual}
+          spellcheck="false"
+          @input=${(event: Event) => this.#setDraft({ seed: { ...seed, source: (event.target as HTMLTextAreaElement).value } })}
+        ></textarea></label>` : nothing}
+      ${this.#current ? html`<label>Policy after applying<select
+            @change=${(event: Event) => {
+            this.#policyChoice = (event.target as HTMLSelectElement).value as 'preserve' | 'draft' | 'default';
+            this.requestUpdate();
+          }}
+          >
+            <option
+              value="preserve"
+              ?selected=${this.#policyChoice === 'preserve'}
+            >Keep current policy</option>
+            <option
+              value="draft"
+              ?selected=${this.#policyChoice === 'draft'}
+            >Use policy editor draft</option>
+            <option
+              value="default"
+              ?selected=${this.#policyChoice === 'default'}
+            >Generate default policy</option>
+          </select></label>` : nothing}
+        <div class="group"><button
+            class="primary"
+            ?disabled=${!this.#ready || this.#busy || !source.trim()}
+          >Save and apply</button></div>
+      </form>`;
+  }
+
+  #renderPolicy() {
+    const selected = this.#selectedPreset;
+    const customPolicyOption = selected
+      ? nothing
+      : html`<option value="" disabled>Custom policy</option>`;
+    const selector = html`
+      <div class="group policy-preset">
+        <div>
+          <label>
+            ACL type
+            <select
+              id="acl-type"
+              ?disabled=${!this.#ready || this.#busy}
+              @change=${(event: Event) => {
+              const select = event.target as HTMLSelectElement;
+              const type = aclType(select.value);
+              select.value = selected ?? '';
+              if (type) this.#selectPreset(type);
+            }}
+            >
+              ${customPolicyOption}
+              ${Object.entries(aclTypes).map(([id, label]) =>
+                html`<option value=${id}>${label}</option>`)
+              }
+            </select>
+          </label>
+        </div>
+        ${selected ? scenarioDocsLink(selected, 'denormalized') : nothing}
+      </div>
+    `;
+    if (!this.#current) return html`${selector}<p class="meta">Apply a schema to edit this ability.</p>
+      <button @click=${() => { this.#tab = 'Schema & seeds'; this.requestUpdate(); }}>Open Schema &amp; seeds</button>`;
+    return html`
+      <form
+        class="case-editor"
+        @submit=${(event: SubmitEvent) => { event.preventDefault(); void this.#savePolicy(); }}
+      >
+        ${selector}
+        <div class="code-field">
+          <div class="group space-between">
+            <span>CASL policy</span>
+            ${docsLink('guide/define-rules/', 'Define CASL rules')}
+          </div>
+          <casl-ability-editor
+            .value=${this.#policyDraft}
+            .editorLabel=${'CASL policy'}
+            .models=${this.#current.models}
+            @ability-input=${(event: CustomEvent<string>) => { this.#policyDraft = event.detail; this.requestUpdate(); }}
+          ></casl-ability-editor>
+        </div>
+        <p class="meta">Use <code>rulesFor(user)</code> with <code>can</code>, <code>cannot</code>, and model names from the schema.
+          Press ${completionShortcutLabel} for suggestions.</p>
+        <div class="group">
+          <button
+            class="primary"
+            ?disabled=${this.#busy || !this.#ready || !this.#policyDraft.trim()}
+          >Apply policy</button>
+          <button
+            type="button"
+            ?disabled=${this.#busy || !this.#ready}
+            @click=${() => this.#openDialog({ kind: 'restore' })}
+          >Restore default policy</button>
+        </div>
+      </form>
+    `;
+  }
+
+  #renderApplication() {
+    const active = this.#current;
+    const model = this.#model;
+    if (!active) return html`<p class="empty">Apply a schema to open the generated application.</p>`;
+    if (!model) return html`<p class="empty">The active schema has no exposed models.</p>`;
+    const ability = abilityFor(active.policy, this.identity);
+    const fields = model.fields.slice(0, 5);
+    const canCreate = model.operations.includes('create') && can(ability, 'create', model);
+    const display = (value: unknown) => typeof value === 'string' ? value : JSON.stringify(value);
+    const keyedRow = (record: RecordData) => model.key.length > 0 && model.key.every(key => record[key] != null);
+    return html`
+      <div class="group">
+        <label>Model<select
+            @change=${(event: Event) => this.#selectModel((event.target as HTMLSelectElement).value)}
+            ?disabled=${this.#busy}
+          >${active.models.map(item => html`<option
+              value=${item.name}
+              ?selected=${item === model}
+            >${item.name}</option>`)}</select></label>
+        <label>Acting identity<select
+            ?disabled=${this.#busy}
+            @change=${(event: Event) => {
+              const identity = identities.find(item => item.id === (event.target as HTMLSelectElement).value);
+              if (!identity) return;
+              this.identity = identity.id;
+              this.dispatchEvent(new CustomEvent('casl-identity-change', {
+                detail: { session: this.#session, identity }, bubbles: true, composed: true,
+              }));
+            }}
+          >${identities.map(identity => html`<option
+              value=${identity.id}
+              ?selected=${identity.id === this.identity}
+            >${identity.name}</option>`)}</select></label>
+        ${model.operations.includes('create') ? html`<button
+            class="primary case-switch"
+            ?disabled=${!canCreate || this.#busy || !this.#ready}
+            title=${canCreate ? '' : 'The active identity cannot create this model'}
+            @click=${() => this.#openDialog({ kind: 'record' })}
+          >Create ${model.name}</button>` : nothing}
+      </div>
+      ${model.reason ? html`<p class="meta">${model.reason}</p>` : nothing}
+      ${active.warnings.length ? html`<details class="meta">
+          <summary>Some sample records could not be generated</summary>
+          <ul>${active.warnings.map(warning => html`<li>${warning}</li>`)}</ul>
+        </details>` : nothing}
+      ${this.#loading ? html`<p class="empty" role="status">Loading records…</p>`
+        : this.#rows.length ? html`<div
+            class="table-scroll"
+            tabindex="0"
+            aria-label=${`${model.name} records`}
+          >
+            <table class="case-table">
+              <thead><tr>${fields.map(field => html`<th scope="col">${field.name}</th>`)}
+                  ${model.key.length ? html`<th
+                      class="row-actions"
+                      scope="col"
+                    >Actions</th>` : nothing}</tr></thead>
+              <tbody>${this.#rows.map(record => html`<tr>
+            ${fields.map(field => html`<td>${display(record[field.name])}</td>`)}
+            ${model.key.length ? html`<td class="row-actions">${keyedRow(record)
+              ? html`<div class="row-action-buttons">${rowActions.filter(action => model.operations.includes(action.permission)).map(action => {
+                const allowed = can(ability, action.permission, model, record);
+                return html`<button
+                    class=${action.icon === 'delete' ? 'danger' : ''}
+                    type="button"
+                    aria-haspopup="dialog"
+                    aria-label=${action.label}
+                    title=${allowed ? action.label : `${action.label} unavailable for this identity`}
+                    ?disabled=${this.#busy || !allowed}
+                    @click=${() => this.#openRecord(model, record, action.dialog)}
+                  >${icon(action.icon)}</button>`;
+              })}</div>`
+              : html`<small>No identifier</small>`}</td>` : nothing}
+                </tr>`)}</tbody>
+            </table></div>` : html`<p class="empty">No records are visible to this identity.</p>`}
+      `;
+  }
+
+  #renderRecordDetails(model: Model, row: RecordData, view: DialogActions): DialogContent {
+    const ability = abilityFor(this.#current!.policy, this.identity);
+    return {
+      title: `${model.name} details`,
+      body: html`<div class="record-details">
+          <dl>${model.fields.map(field => html`<dt>${field.name}</dt>
+            <dd>${typeof row[field.name] === 'string' ? row[field.name] : JSON.stringify(row[field.name])}</dd>`)}</dl>
+          <div class="dialog-actions">
+            <button type="button" autofocus @click=${() => view.dismiss()}>Close</button>
+            ${model.operations.includes('update') ? html`<button
+                class="primary"
+                ?disabled=${view.busy || !can(ability, 'update', model, row)}
+                @click=${() => this.#openDialog({ kind: 'record', row })}
+              >Edit</button>` : nothing}
+            ${model.operations.includes('delete') ? html`<button
+                class="danger"
+                ?disabled=${view.busy || !can(ability, 'delete', model, row)}
+                @click=${() => this.#openDialog({ kind: 'delete', row })}
+              >Delete</button>` : nothing}
+          </div>
+        </div>`,
+    };
+  }
+
+  #renderDialog(view: DialogActions): DialogContent | undefined {
+    const dialog = this.#dialog;
+    const model = this.#model;
+    switch (dialog?.kind) {
+      case 'apply':
+        return {
+          title: this.#current ? 'Rebuild this database?' : 'Apply this schema?',
+          confirm: true,
+          body: confirmation(view, this.#current
+            ? 'Applying these changes rebuilds this database from the selected seeds. Use schema code you trust.'
+            : 'The Service Worker runs this JavaScript to build the SQLite database. Use schema code you trust.',
+          this.#current ? 'Rebuild database' : 'Apply schema', () => void this.#apply()),
+        };
+      case 'restore':
+        return {
+          title: 'Restore the default policy?', confirm: true,
+          body: confirmation(view, 'Replace the edited policy with the defaults for this schema.', 'Restore policy', () => void this.#savePolicy(true)),
+        };
+      case 'view':
+        return model && this.#current ? this.#renderRecordDetails(model, dialog.row, view) : undefined;
+      case 'delete':
+        return model ? {
+          title: `Delete this ${model.name}?`, confirm: true,
+          body: confirmation(view, 'Delete this record from the use case.', 'Delete record', () => void this.#mutate('DELETE', model, dialog.row)),
+        } : undefined;
+      case 'record': {
+        if (!model || !this.#current) return;
+        const ability = abilityFor(this.#current.policy, this.identity);
+        const form = {
+          model, row: dialog.row, models: this.#current.models, choices: this.#choices, options: this.#relationOptions,
+          change: (key: string, value: string) => {
+            this.#choices = { ...this.#choices, [key]: value };
+            this.requestUpdate();
+          },
+          canCreate: (model: Model) => model.operations.includes('create') && can(ability, 'create', model),
+        };
+        return {
+          title: `${dialog.row ? 'Edit' : 'Create'} ${model.name}`, wide: true,
+          body: html`<form @submit=${(event: SubmitEvent) => {
+            event.preventDefault();
+            try {
+              const values = recordValues(form, new FormData(event.currentTarget as HTMLFormElement));
+              void this.#mutate(dialog.row ? 'PATCH' : 'POST', model, dialog.row, values);
+            } catch (error) {
+              this.#dialogError = error instanceof Error ? error.message : String(error);
+              this.requestUpdate();
+            }
+          }}>
+              <fieldset ?disabled=${this.#busy} style="border: 0; margin: 0; padding: 0">
+                ${recordForm(form)}
+                ${dialogActions(view, dialog.row ? 'Save changes' : 'Create record')}
+              </fieldset>
+            </form>`,
+        };
+      }
+      case 'composer': return this.#inspector.composerDialog(dialog, identities, view, this.#dialogError);
+    }
+  }
+
+  render() {
+    const current = this.#current;
+    const dialogView = { busy: this.#busy, ready: this.#ready, dismiss: (event?: Event) => this.#dismiss(event) };
+    return html`<div class="shell">
+        ${header(this.#runtime, this.theme, theme => { this.theme = theme; })}
+        <main class="main">
+          <div class="intro"><div>
+              <h1>Build a CASL use case</h1>
+              <p>Define a schema, run the generated app, and inspect its authorization decisions.</p>
+            </div></div>
+          ${this.#runtimeError ? html`<div
+              class="error group result"
+              role="alert"
+            >${this.#runtimeError}<button @click=${() => this.#start()}>Retry</button></div>` : nothing}
+          ${this.#renderWorkspace(current, dialogView)}
+        </main>
+      </div>`;
+  }
+
+  #renderWorkspace(current: UseCase | undefined, dialogView: DialogActions) {
+    return html`
+      <section class="panel case-toolbar" aria-label="Use cases">
+        <div class="body">
+          <div class="group">
+            <label>Saved use case <select
+                ?disabled=${this.#busy || !this.#ready}
+                @change=${(event: Event) => {
+                  const id = (event.target as HTMLSelectElement).value;
+                  if (id) void this.#work(() => this.#openCase(id));
+                }}
+              >
+                <option value="" ?selected=${!current} disabled>Choose a use case</option>
+                ${this.#cases.map(item => html`<option
+                    value=${item.id}
+                    ?selected=${item.id === current?.id}
+                  >${item.name}</option>`)}
+              </select></label>
+            <button
+              ?disabled=${this.#busy || !this.#ready}
+              @click=${() => this.#newCase()}
+            >New use case</button>
+          </div>
+          <div class="group">
+            <input
+              id="import-case"
+              type="file"
+              accept=".sqlite,.sqlite3,.db,application/vnd.sqlite3"
+              hidden
+              @change=${(event: Event) => {
+              const input = event.target as HTMLInputElement;
+              const file = input.files?.[0];
+              input.value = '';
+              void this.#import(file);
+            }}
+            >
+            <button
+              ?disabled=${this.#busy || !this.#ready}
+              @click=${() => this.renderRoot.querySelector<HTMLInputElement>('#import-case')?.click()}
+            >Import SQLite</button>
+            <button
+              ?disabled=${!current || this.#busy || !this.#ready}
+              @click=${() => this.#export()}
+            >Export SQLite</button>
+          </div>
+        </div>
+      </section>
+      ${!this.#ready || !this.#initialized ? html`<p
+          class="empty"
+          role="status"
+        >Opening the browser database…</p>` : nothing}
+      ${this.#error ? html`<p class="error case-error" role="alert">${this.#error}</p>` : nothing}
+      ${this.#status ? html`<p class="meta case-error" role="status">${this.#status}</p>` : nothing}
+      <div class="layout case-layout">
+        <section class="panel case-main" aria-label="Application">
+          <header class="panel-head"><h2>${current?.config.name ?? 'Application'}</h2>
+            ${current ? html`<small>${ormNames[current.config.orm]}</small>` : nothing}</header>
+          <div class="body">${this.#renderApplication()}</div>
+        </section>
+        <aside class="case-tools" aria-label="Use case tools">
+          <nav class="tabs" aria-label="Use case tools">
+            ${workspaceTabs.map(tab => html`<button
+                aria-pressed=${this.#tab === tab}
+                @click=${() => { this.#tab = tab; this.#error = ''; this.requestUpdate(); }}
+              >${tab}</button>`)}
+          </nav>
+          ${keyed(this.#tab, html`
+            <section class="panel case-settings" aria-label=${this.#tab}>
+              <div class="body">${this.#tab === 'Schema & seeds' ? this.#renderSchema() : this.#renderPolicy()}</div>
+            </section>`)}
+        </aside>
+        ${this.#inspector.render(true)}
+      </div>
+      ${modal(this.#dialog?.kind, this.#renderDialog(dialogView), this.#dialogError, dialogView)}`;
+  }
+}
+
+if (!customElements.get('casl-playground')) customElements.define('casl-playground', CaslPlayground);
+
+declare global {
+  interface HTMLElementTagNameMap {
+    'casl-playground': CaslPlayground;
+  }
+}

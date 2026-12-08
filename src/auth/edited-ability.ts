@@ -1,17 +1,18 @@
 import { Ability, AbilityBuilder, createMongoAbility, type AnyAbility, type MongoAbility } from '@casl/ability';
 import { tsPlugin } from '@sveltejs/acorn-typescript';
-import { Parser, type Expression, type Statement } from 'acorn';
+import { Parser, type BinaryExpression, type Expression, type Statement } from 'acorn';
 import type { Identity, RelationshipMode, ScenarioId } from '../app/domain';
 
 const abilityParser = Parser.extend(tsPlugin());
 
 export const maxAbilitySourceLength = 12_000;
-type Value = string | boolean | Value[] | { [key: string]: Value };
+type Value = string | boolean | number | null | Value[] | { [key: string]: Value };
 type Values = Map<string, Value>;
 type Builder =
   | { kind: 'claims'; ability: AbilityBuilder<Ability<string>> }
   | { kind: 'subjects'; ability: AbilityBuilder<MongoAbility> };
 type Step = (values: Values, builder: Builder) => void;
+type PolicyTarget = ScenarioId | 'use-cases';
 export type EditedAbility = (identity: Identity, mode: RelationshipMode) => AnyAbility;
 
 function fail(message: string): never {
@@ -19,15 +20,20 @@ function fail(message: string): never {
 }
 
 function isRecord(value: Value): value is Record<string, Value> {
-  return typeof value === 'object' && !Array.isArray(value);
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 function expression(node: Expression): (values: Values) => Value {
-  if (node.type === 'Literal' && (typeof node.value === 'string' || typeof node.value === 'boolean')) {
-    const value = node.value;
+  if (node.type === 'Literal' && (node.value === null || ['string', 'boolean', 'number'].includes(typeof node.value))) {
+    const value = node.value as string | boolean | number | null;
     return () => value;
   }
-  if (node.type === 'Identifier') return values => values.get(node.name) ?? fail(`Unknown name “${node.name}”.`);
+  if (node.type === 'Identifier') return values => values.has(node.name) ? values.get(node.name)! : fail(`Unknown name “${node.name}”.`);
+  if (node.type === 'UnaryExpression' && node.operator === '-' &&
+      node.argument.type === 'Literal' && typeof node.argument.value === 'number') {
+    const value = -node.argument.value;
+    return () => value;
+  }
   if (node.type === 'MemberExpression' && !node.computed && !node.optional &&
       node.object.type === 'Identifier' && node.object.name === 'user' && node.property.type === 'Identifier') {
     const key = node.property.name;
@@ -114,7 +120,7 @@ function ruleArgument(value: Value | undefined, allowed: string[], label: string
   return Array.isArray(value) ? value.map(validate) : validate(value);
 }
 
-function rule(step: 'can' | 'cannot', args: Value[], builder: Builder) {
+function rule(step: 'can' | 'cannot', args: Value[], builder: Builder, target: PolicyTarget, reason?: string) {
   const [rawAction, rawSubject, condition] = args;
   if (builder.kind === 'claims') {
     const action = ruleArgument(rawAction,
@@ -125,25 +131,37 @@ function rule(step: 'can' | 'cannot', args: Value[], builder: Builder) {
       const subject = ruleArgument(rawSubject, ['all'], 'subject');
       if (subject.length === 0) return;
     }
-    builder.ability[step](action);
+    const grant = builder.ability[step](action);
+    if (reason !== undefined) grant.because(reason);
     return;
   }
 
+  if (target === 'use-cases' && rawSubject === undefined && typeof rawAction === 'string') {
+    // Normalize action-only claims into the equivalent action and model for SQL filtering.
+    const separator = rawAction.indexOf(':');
+    if (separator <= 0 || separator === rawAction.length - 1) fail('Use a claim in the form action:Model.');
+    return rule(step, [rawAction.slice(0, separator), rawAction.slice(separator + 1)], builder, target, reason);
+  }
   const action = ruleArgument(rawAction, ['read', 'create', 'update', 'delete', 'manage'], 'action');
-  const subject = ruleArgument(rawSubject, ['Project', 'Workspace', 'all'], 'subject');
-  if (condition === undefined) {
-    builder.ability[step](action, subject);
-  } else {
+  const modelNames = [rawSubject].flat();
+  if (target === 'use-cases' && (!modelNames.length || modelNames.some(name => typeof name !== 'string' || !name))) {
+    fail('Use a model name or an array of model names as the subject.');
+  }
+  const subject = target === 'use-cases' ? rawSubject as string | string[]
+    : ruleArgument(rawSubject, ['Project', 'Workspace', 'all'], 'subject');
+  if (condition !== undefined && target !== 'use-cases') {
     const fields = ['id', 'name', 'tenantId'];
     if (Array.isArray(subject) ? subject.includes('Project') : subject === 'Project') {
       fields.push('status', 'workspaceId', 'memberships', 'projectAdminIds', 'workspaceMemberIds');
     }
     validateCondition(condition, fields);
-    builder.ability[step](action, subject, condition as Record<string, unknown>);
   }
+  if (condition !== undefined && !isRecord(condition)) fail('Use a condition object or omit it.');
+  const grant = builder.ability[step](action, subject, condition);
+  if (reason !== undefined) grant.because(reason);
 }
 
-function compileStatement(node: Statement, scenario: ScenarioId, bindings: string[]): Step {
+function compileStatement(node: Statement, scenario: PolicyTarget, bindings: string[]): Step {
   if (node.type === 'EmptyStatement') return () => {};
   if (node.type === 'BlockStatement') {
     const steps = node.body.map(statement => compileStatement(statement, scenario, bindings));
@@ -168,21 +186,71 @@ function compileStatement(node: Statement, scenario: ScenarioId, bindings: strin
     return values => declarations.forEach(({ name, get }) => values.set(name, get(values)));
   }
   if (node.type === 'ExpressionStatement' && node.expression.type === 'CallExpression' && !node.expression.optional) {
-    const { callee, arguments: args } = node.expression;
-    const minArguments = scenario === 'claims' ? 1 : 2;
+    let call = node.expression;
+    let reason: string | undefined;
+    if (call.callee.type === 'MemberExpression' && !call.callee.computed && !call.callee.optional &&
+        call.callee.property.type === 'Identifier' && call.callee.property.name === 'because' &&
+        call.callee.object.type === 'CallExpression' && !call.callee.object.optional) {
+      const [argument] = call.arguments;
+      if (call.arguments.length !== 1 || argument?.type !== 'Literal' || typeof argument.value !== 'string') {
+        fail('Use a string literal with because().');
+      }
+      reason = argument.value;
+      call = call.callee.object;
+    }
+    const { callee, arguments: args } = call;
+    const minArguments = scenario === 'claims' || scenario === 'use-cases' ? 1 : 2;
     if (callee.type === 'Identifier' && (callee.name === 'can' || callee.name === 'cannot') &&
         args.length >= minArguments && args.length <= 3) {
       const name = callee.name;
       if (!bindings.includes(name)) fail(`Add ${name} to the builder bindings.`);
       const getters = args.map(arg => arg.type === 'SpreadElement' ? fail('Use explicit rule arguments.') : expression(arg));
-      return (values, builder) => rule(name, getters.map(get => get(values)), builder);
+      return (values, builder) => rule(name, getters.map(get => get(values)), builder, scenario, reason);
     }
   }
   return fail(`Unsupported statement (${node.type}). Use can, cannot, const, or if/else.`);
 }
 
+export function renamePolicyIdentityComparisons(source: string, aliases: ReadonlyMap<string, string>) {
+  const isUserId = (node: BinaryExpression['left']) =>
+    node.type === 'MemberExpression' && !node.computed &&
+    node.object.type === 'Identifier' && node.object.name === 'user' &&
+    node.property.type === 'Identifier' && node.property.name === 'id';
+  const replacements: { start: number; end: number; value: string }[] = [];
+  function visit(node: unknown) {
+    if (Array.isArray(node)) {
+      node.forEach(visit);
+      return;
+    }
+    if (!node || typeof node !== 'object' || !('type' in node)) return;
+    if (node.type === 'BinaryExpression') {
+      const { operator, left, right } = node as BinaryExpression;
+      if (operator === '===' || operator === '!==') {
+        const literal = isUserId(left) ? right : isUserId(right) ? left : undefined;
+        if (literal?.type === 'Literal' && typeof literal.value === 'string') {
+          const value = aliases.get(literal.value);
+          if (value) replacements.push({ start: literal.start, end: literal.end, value });
+        }
+      }
+    }
+    Object.values(node).forEach(visit);
+  }
+  visit(abilityParser.parse(source, { ecmaVersion: 'latest', sourceType: 'module' }));
+  return replacements.sort((a, b) => b.start - a.start).reduce((code, { start, end, value }) =>
+    code.slice(0, start) + JSON.stringify(value) + code.slice(end), source);
+}
+
 export function compileEditedAbility(source: string, scenario: ScenarioId): EditedAbility {
-  if (source.length > maxAbilitySourceLength) fail('The ability definition exceeds the editor limit.');
+  return compileAbility(source, scenario);
+}
+
+export function compileUseCaseAbility(source: string): (identity: Identity) => MongoAbility {
+  const build = compileAbility(source, 'use-cases');
+  return identity => build(identity, 'sql') as MongoAbility;
+}
+
+function compileAbility(source: string, scenario: PolicyTarget): EditedAbility {
+  if (scenario !== 'use-cases' && source.length > maxAbilitySourceLength) fail('The ability definition exceeds the editor limit.');
   const program = abilityParser.parse(source, { ecmaVersion: 'latest', sourceType: 'module', locations: true });
   const [statement] = program.body;
   const exported = statement?.type === 'ExportNamedDeclaration';

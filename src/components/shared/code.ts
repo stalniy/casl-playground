@@ -1,10 +1,10 @@
 import { html } from 'lit';
-import { typescriptLanguage } from '@codemirror/lang-javascript';
-import { jsonLanguage } from '@codemirror/lang-json';
+import { parser as javascript } from '@lezer/javascript';
+import { parser as json } from '@lezer/json';
 import { SQLite } from '@codemirror/lang-sql';
 import { highlightTree, tagHighlighter, tags } from '@lezer/highlight';
 
-export const codeHighlight = tagHighlighter([
+const codeHighlight = tagHighlighter([
   { tag: [tags.keyword, tags.modifier, tags.operatorKeyword], class: 'token-keyword' },
   { tag: [tags.string, tags.special(tags.string), tags.regexp], class: 'token-string' },
   { tag: [tags.bool, tags.null, tags.number, tags.atom], class: 'token-literal' },
@@ -14,12 +14,12 @@ export const codeHighlight = tagHighlighter([
   { tag: [tags.operator, tags.punctuation], class: 'token-punctuation' },
 ]);
 
-const languages = { typescript: typescriptLanguage, json: jsonLanguage, sql: SQLite.language };
+const languages = { typescript: javascript.configure({ dialect: 'ts' }), json, sql: SQLite.language.parser };
 
 export function highlighted(code: string, language: keyof typeof languages) {
   let end = 0;
   const parts: unknown[] = [];
-  highlightTree(languages[language].parser.parse(code), codeHighlight, (from, to, classes) => {
+  highlightTree(languages[language].parse(code), codeHighlight, (from, to, classes) => {
     if (from > end) parts.push(code.slice(end, from));
     parts.push(html`<span class=${classes}>${code.slice(from, to)}</span>`);
     end = to;

@@ -3,14 +3,17 @@ import type { Identity, ScenarioId } from '../app/domain';
 import type { inspectAbility } from '../auth/enforcement';
 
 export type AbilityDecision = ReturnType<typeof inspectAbility>;
-export type AbilityCheck = AbilityDecision & {
+export type AbilityCheck = Omit<AbilityDecision, 'action' | 'subject' | 'call'> & {
+  action: string;
+  subject: string;
+  call: { action: string; type: string; attributes?: Record<string, unknown> };
   stage: 'type' | 'object';
-  resourceState?: 'Current record' | 'Proposed record';
+  resourceState?: 'Current record' | 'Proposed record' | 'Related record';
 };
 
 export interface PredicateTrace {
   stage: 'sql-filter';
-  scenario: ScenarioId;
+  scenario: ScenarioId | 'use-cases';
   action: string;
   subject: string;
   relevantRules: unknown[];

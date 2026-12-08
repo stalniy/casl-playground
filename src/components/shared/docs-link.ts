@@ -3,10 +3,10 @@ import type { RelationshipMode, ScenarioId } from '../../app/domain';
 
 const scenarioDocs = {
   claims: ['cookbook/claim-authorization/', 'Claim-based authorization'],
-  actions: ['guide/intro/#basics', 'Actions and subjects'],
+  actions: ['guide/define-rules/#rules', 'Actions and subjects'],
   rbac: ['cookbook/roles-with-static-permissions/', 'Roles with predefined permissions'],
   abac: ['guide/conditions-in-depth/', 'Attribute-based conditions'],
-  rebac: ['guide/conditions-in-depth/#match-one-of-few-items-in-an-array-property', 'Membership in an array'],
+  rebac: ['guide/conditions-in-depth/#match-one-of-few-items-in-an-array-property', 'Filter by related record'],
 } as const satisfies Record<ScenarioId, readonly [path: string, label: string]>;
 
 export function docsLink(path: string, label: string) {

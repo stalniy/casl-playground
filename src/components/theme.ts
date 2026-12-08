@@ -6,6 +6,7 @@ const dark = css`
   --p-border: #2b354d; --p-text: #e8ecf7; --p-muted: #a7b3cd; --p-accent: #8de5c4;
   --code-keyword: #c6a9f6; --code-string: #a7dbad; --code-literal: #f2bf8b;
   --code-type: #82dbd5; --code-property: #a9c5ff;
+  --code-cursor: #fff;
   --p-accent-bg: #1b383b; --p-danger: #ff9aab; --p-danger-bg: #3a2436; --p-focus: #a1aef9;
 `;
 
@@ -71,6 +72,7 @@ export const theme = css`
   .token-property { color: var(--code-property) }
   .token-punctuation { color: var(--muted) }
   .group { display: flex; gap: .45rem; align-items: center; flex-wrap: wrap }
+  .group.space-between { justify-content: space-between; }
   .pill { font: .75rem/1.35 var(--casl-mono, var(--p-mono)); background: var(--raised); border: 1px solid var(--border);
     border-radius: 5px; padding: .19rem .38rem; white-space: nowrap; color: var(--muted) }
   .pill.good { color: var(--accent); background: var(--accent-bg); border-color: transparent }
