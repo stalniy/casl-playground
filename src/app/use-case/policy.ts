@@ -20,7 +20,7 @@ function ruleLine(rule: PolicyRule, indent: string) {
 
 export function codeForRules(perIdentity: Record<string, PolicyRule[]>, shared: PolicyRule[] = []) {
   const lines = [
-    'export function rulesFor(user) {',
+    'export function rulesFor(user: User) {',
     '  const { can, cannot, build } = new AbilityBuilder(createMongoAbility);',
   ];
   if (shared.length) lines.push('', ...shared.map(rule => ruleLine(rule, '  ')));

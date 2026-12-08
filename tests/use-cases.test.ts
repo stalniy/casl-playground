@@ -27,7 +27,7 @@ test('a failed IndexedDB write leaves the prior policy, schema, and edited recor
     reader: [{ action: 'read', subject: 'Workspace', conditions: { id: { $gte: 2 } } }],
   });
   const edited = await cases.policy('session', 'case', trace(), legacyPolicy);
-  expect(edited.policy).toContain('export function rulesFor(user)');
+  expect(edited.policy).toContain('export function rulesFor(user: User)');
   expect(edited.policy).toContain('user.id === "alice"');
   expect(edited.policy).toContain('user.id === "maya"');
   expect(edited.policy).toContain('.because("Edit this use case")');

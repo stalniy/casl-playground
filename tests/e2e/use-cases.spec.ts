@@ -53,7 +53,7 @@ CREATE TABLE pairs ("left" INTEGER NOT NULL, "right" INTEGER NOT NULL, note TEXT
 }
 
 function rulesFor(editor: string, reader = '') {
-  return `export function rulesFor(user) {
+  return `export function rulesFor(user: User) {
   const { can, cannot, build } = new AbilityBuilder(createMongoAbility);
   if (user.id === "alice") { ${editor} }
   if (user.id === "maya") { ${reader} }
@@ -72,7 +72,7 @@ async function replaceCode(editor: Locator, source: string) {
 
 const policySource = (page: Page) => page.locator('casl-ability-editor .view-lines');
 const suggestions = (page: Page) => page.getByRole('listbox', { name: 'Suggest' });
-const subjectCompletionSource = `export function rulesFor(user) {
+const subjectCompletionSource = `export function rulesFor(user: User) {
   const { can, build } = new AbilityBuilder(createMongoAbility);
   can("read", "Wor");}`;
 
@@ -235,7 +235,15 @@ test('record UI assigns existing and inline relations, and captured requests rep
   await workspace.selectOption('[3]');
   await dialog.getByRole('button', { name: 'Save changes' }).click();
   const updated = page.getByRole('row').filter({ hasText: 'Edited workspace assignment' });
-  await expect(updated.getByRole('cell', { name: '3', exact: true })).toBeVisible();
+  await updated.getByRole('button', { name: 'name 3', exact: true }).click();
+  const relatedDetails = page.getByRole('dialog', { name: 'Workspace details' });
+  await expect(relatedDetails.locator('dd')).toHaveText(['3', 'name 3']);
+  await relatedDetails.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(dialog.getByRole('textbox', { name: /^name\b/ })).toHaveValue('name 3');
+  await dialog.getByRole('textbox', { name: /^name\b/ }).fill('Renamed workspace');
+  await dialog.getByRole('button', { name: 'Save changes' }).click();
+  await expect(updated.getByRole('button', { name: 'Renamed workspace' })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Model', exact: true })).toHaveValue('Project');
 
   await page.getByRole('button', { name: 'Create Project' }).click();
   await dialog.getByRole('textbox', { name: /^name\b/ }).fill('Inline workspace assignment');
@@ -311,6 +319,50 @@ test('use cases share the example identities and grant writes by user ID', async
   ]);
 });
 
+test('relationship cells show readable labels, fall back to identifiers, and respect identity changes', async ({ page }) => {
+  await start(page);
+  const activeId = await page.getByLabel('Saved use case').inputValue();
+  const current = (await request<UseCase>(page, 'GET', `/${activeId}`)).body;
+  const summary = 'A summary long enough to be truncated in the relationship cell';
+  const source = `export const Target = sqliteTable('targets', {
+  id: integer().primaryKey(), name: text(), title: text(), summary: text(), description: text(),
+});
+export const Child = sqliteTable('children', {
+  id: integer().primaryKey(), targetId: integer().references(() => Target.id),
+});`;
+  await apply(page, {
+    ...defaultConfig(), source,
+    seed: { mode: 'manual', source: JSON.stringify({
+      Target: [
+        { id: 1, name: 'Named', title: 'Ignored title' },
+        { id: 2, name: '', title: 'A title', summary: 'Ignored summary' },
+        { id: 3, summary },
+        { id: 4, description: 'A description' },
+        { id: 5 },
+      ],
+      Child: [1, 2, 3, 4, 5].map(id => ({ id, targetId: id })),
+    }) },
+  }, activeId, { confirmed: true, revision: current.revision, policy: rulesFor(
+    'can("manage", "all");', 'can("read", "Child"); can("read", "Target", { id: 1 });',
+  ) });
+  await page.reload();
+  await page.getByRole('combobox', { name: 'Model', exact: true }).selectOption('Child');
+  const table = page.getByRole('table');
+  for (const label of ['Named', 'A title', summary, 'A description', '5']) {
+    await expect(table.getByRole('button', { name: label, exact: true })).toBeVisible();
+  }
+  const summaryButton = table.getByRole('button', { name: summary, exact: true });
+  await expect(summaryButton).toHaveAttribute('title', summary);
+  expect(await summaryButton.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true);
+  await table.getByRole('button', { name: '5', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Target details' }).locator('dd').first()).toHaveText('5');
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+  await page.getByLabel('Acting identity').selectOption('maya');
+  await expect(table.getByRole('button', { name: 'Named', exact: true })).toBeVisible();
+  await expect(table.getByRole('button', { name: 'A title', exact: true })).toHaveCount(0);
+  await expect(table.getByRole('row').nth(2).getByRole('cell').nth(1)).toHaveText('2');
+});
+
 test('default seed JSON is visible and can be edited and applied', async ({ page }) => {
   await start(page);
   await page.getByRole('button', { name: 'New use case' }).click();
@@ -336,9 +388,38 @@ test('default seed JSON is visible and can be edited and applied', async ({ page
   await page.getByRole('button', { name: 'Apply schema' }).click();
   await page.getByRole('combobox', { name: 'Model' }).selectOption('Project');
   await expect(page.getByRole('cell', { name: 'My seeded project' })).toBeVisible();
+  const savedCase = await page.getByRole('combobox', { name: 'Saved use case' }).inputValue();
   await page.reload();
+  await expect(page.getByRole('combobox', { name: 'Saved use case' })).toHaveValue(savedCase);
+  await expect(page.getByRole('button', { name: 'New use case' })).toBeEnabled();
   await page.getByRole('button', { name: 'Schema & seeds', exact: true }).click();
   await expect(seeds).toHaveValue(edited);
+});
+
+test('applied policy and schema confirmations are temporary and do not shift the workspace', async ({ page }) => {
+  await start(page);
+  const app = page.getByRole('region', { name: 'Application' });
+  const workspaceY = () => app.evaluate(element => element.getBoundingClientRect().top + window.scrollY);
+  const initialY = await workspaceY();
+  const status = page.locator('.case-status');
+
+  await page.getByRole('button', { name: 'Apply policy' }).click();
+  await expect(status).toHaveText('Policy applied.');
+  expect(await workspaceY()).toBe(initialY);
+
+  await page.waitForTimeout(3000);
+  await page.getByRole('button', { name: 'Apply policy' }).click();
+  await expect(status).toHaveText('Policy applied.');
+  await page.waitForTimeout(2500);
+  await expect(status).toHaveText('Policy applied.');
+  await expect(status).toBeEmpty({ timeout: 4000 });
+
+  await page.getByRole('button', { name: 'Schema & seeds', exact: true }).click();
+  await page.getByRole('button', { name: 'Save and apply' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Rebuild database' }).click();
+  await expect(status).toHaveText('Use case saved and applied.');
+  expect(await workspaceY()).toBe(initialY);
+  await expect(status).toBeEmpty({ timeout: 7000 });
 });
 
 test('schema and policy tabs keep the application visible and provide code completions', async ({ page }) => {
@@ -378,20 +459,20 @@ test('schema and policy tabs keep the application visible and provide code compl
   ));
 
   const editor = page.getByRole('textbox', { name: 'CASL policy' });
-  await expect(policySource(page)).toContainText('export function rulesFor(user)');
+  await expect(policySource(page)).toContainText('export function rulesFor(user: User)');
   await replaceCode(editor, subjectCompletionSource);
   for (const key of ['ArrowLeft', 'ArrowLeft', 'ArrowLeft', 'ArrowLeft']) await editor.press(key);
   await editor.press('Control+Space');
   await expect(suggestions(page).getByRole('listitem', { name: /Workspace/ })).toBeVisible();
   await editor.press('Escape');
-  await replaceCode(editor, `export function rulesFor(user) {
+  await replaceCode(editor, `export function rulesFor(user: User) {
   const { can, build } = new AbilityBuilder(createMongoAbility);
   can("read", "Project", { arch });}`);
   for (let i = 0; i < ' });}'.length; i++) await editor.press('ArrowLeft');
   await editor.press('Control+Space');
   await expect(suggestions(page).getByRole('listitem', { name: /^archived,/ })).toBeVisible();
   await editor.press('Escape');
-  await replaceCode(editor, 'export function rulesFor(user) { user.ten }');
+  await replaceCode(editor, 'export function rulesFor(user: User) { user.ten }');
   await editor.press('ArrowLeft');
   await editor.press('ArrowLeft');
   await editor.press('Control+Space');
@@ -467,7 +548,7 @@ export function rulesFor(user: User) {
 test('policy editor completes CASL build options and shows their signature', async ({ page }) => {
   await start(page);
   const editor = page.getByRole('textbox', { name: 'CASL policy' });
-  await replaceCode(editor, `export function rulesFor(user) {
+  await replaceCode(editor, `export function rulesFor(user: User) {
   const { build } = new AbilityBuilder(createMongoAbility);
   return build({ anyA });
 }`);
@@ -509,7 +590,7 @@ test('policy editor shows a type hint when hovering over build', async ({ page }
   await start(page);
   await page.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('dark');
   const editor = page.getByRole('textbox', { name: 'CASL policy' });
-  await replaceCode(editor, `export function rulesFor(user) {
+  await replaceCode(editor, `export function rulesFor(user: User) {
   const { build } = new AbilityBuilder(createMongoAbility);
   build
 }`);
@@ -568,21 +649,24 @@ test('changing ACL type applies the preset immediately without rebuilding record
   const acl = page.getByRole('combobox', { name: 'ACL type' });
   const app = page.getByRole('region', { name: 'Application' });
   const model = app.getByRole('combobox', { name: 'Model' });
+  const projectRow = (id: string) => app.getByRole('row').filter({
+    has: page.getByRole('cell', { name: id, exact: true }),
+  });
   await expect(acl).toHaveValue('actions');
   await model.selectOption('Project');
-  await expect(app.getByRole('cell', { name: 'name 2' })).toBeVisible();
+  await expect(projectRow('2').getByRole('cell').nth(1)).toHaveText('name 2');
   await acl.selectOption('abac');
   await expect(page.getByRole('link', { name: /attribute-based conditions/i })).toBeVisible();
   await expect(policySource(page)).toContainText('archived: false');
-  await expect(app.getByRole('cell', { name: 'name 2' })).toHaveCount(0);
+  await expect(projectRow('2')).toHaveCount(0);
   await acl.selectOption('rebac');
   await expect(policySource(page)).toContainText('$in');
-  await expect(app.getByRole('cell', { name: 'name 3' })).toHaveCount(0);
-  await expect(app.getByRole('cell', { name: 'name 1' })).toBeVisible();
+  await expect(projectRow('3')).toHaveCount(0);
+  await expect(projectRow('1').getByRole('cell').nth(1)).toHaveText('name 1');
 
   await acl.selectOption('claims');
   await expect(policySource(page)).toContainText('read:Project');
-  await expect(app.getByRole('cell', { name: 'name 2' })).toBeVisible();
+  await expect(projectRow('2').getByRole('cell').nth(1)).toHaveText('name 2');
   await app.getByRole('combobox', { name: 'Acting identity' }).selectOption('noah');
   await expect(app.getByRole('button', { name: 'Create Project' })).toBeDisabled();
   await acl.selectOption('rbac');

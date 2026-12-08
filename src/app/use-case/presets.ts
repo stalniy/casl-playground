@@ -24,7 +24,7 @@ export function presetPolicy(type: ScenarioId, models: Model[]) {
 
   const claims = type === 'claims';
   const lines = [
-    marker + 'export function rulesFor(user) {',
+    marker + 'export function rulesFor(user: User) {',
     `  const { can, cannot, build } = new AbilityBuilder(${claims ? 'Ability' : 'createMongoAbility'});`,
   ];
   const add = (rules: string[], predicate?: string) => {
