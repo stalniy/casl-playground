@@ -1,10 +1,11 @@
 import type { Database, SqlJsStatic } from 'sql.js';
 import { z } from 'zod';
 import { HTTPException } from 'hono/http-exception';
+import { roles, type Identity, type ScenarioId, type UserDirectory } from '../../app/domain';
 import type { SnapshotCatalog } from '../db/snapshots';
-import type { ScenarioId } from '../../app/domain';
 import { defaultConfig } from '../../app/use-case/defaults';
 import { presetPolicy } from '../../app/use-case/presets';
+import { useCaseIdentities } from '../../app/use-case/types';
 import type { ExecutionTrace } from '../trace';
 import { describeModels, snapshotTable } from './models';
 import { connectOrm, type OrmConnection } from './orms';
@@ -17,6 +18,12 @@ import { ormNames, type UseCase, type UseCaseConfig } from '../../app/use-case/t
 
 const format = 1;
 const metadataTable = quote(snapshotTable);
+const identitySchema = z.strictObject({
+  id: z.string().min(1),
+  name: z.string().trim().min(1).max(80),
+  role: z.enum(roles),
+  tenantId: z.string().min(1),
+});
 export const configSchema = z.strictObject({
   name: z.string().trim().min(1).max(100),
   orm: z.enum(Object.keys(ormNames) as [keyof typeof ormNames, ...(keyof typeof ormNames)[]]),
@@ -77,6 +84,18 @@ export class UseCases {
   ) {}
 
   #prefix(session: string) { return `use-cases/${session}/`; }
+  #identityKey(session: string) { return `use-case-identities/${session}/directory`; }
+
+  async #readIdentityDirectory(session: string): Promise<UserDirectory> {
+    const data = await this.snapshots.read(this.#identityKey(session));
+    const users = data
+      ? z.array(identitySchema).parse(JSON.parse(new TextDecoder().decode(data)))
+      : useCaseIdentities;
+    return {
+      users,
+      tenants: [...new Set(useCaseIdentities.map(user => user.tenantId))],
+    };
+  }
 
   #serial<T>(session: string, id: string, work: (key: string) => Promise<T>) {
     const key = this.#prefix(session) + id;
@@ -87,6 +106,28 @@ export class UseCases {
     const clear = () => { if (this.#pending.get(key) === next) this.#pending.delete(key); };
     void next.then(clear, clear);
     return next;
+  }
+
+  listUsers(session: string) {
+    return this.#serial(session, 'identity-directory', () => this.#readIdentityDirectory(session));
+  }
+
+  findUser(session: string, id: string) {
+    return this.listUsers(session).then(directory => directory.users.find(user => user.id === id));
+  }
+
+  createUser(session: string, data: Omit<Identity, 'id'>) {
+    return this.#serial(session, 'identity-directory', async () => {
+      const directory = await this.#readIdentityDirectory(session);
+      if (!directory.tenants.includes(data.tenantId)) {
+        throw new HTTPException(400, { message: 'Choose a tenant from this scenario.' });
+      }
+      const user = { id: crypto.randomUUID(), ...data };
+      await this.snapshots.write(this.#identityKey(session), new TextEncoder().encode(
+        JSON.stringify([...directory.users, user]),
+      ));
+      return user;
+    });
   }
 
   #snapshot(connection: OrmConnection, useCase: UseCase, create = false) {
@@ -156,13 +197,15 @@ export class UseCases {
   policy(session: string, id: string, trace: ExecutionTrace, source?: string) {
     return this.#serial(session, id, async key => {
       const [sqlite, data] = await Promise.all([this.sqlite(), this.#storage(key)]);
+      const directory = await this.listUsers(session);
       const metadata = this.#inspect(sqlite, data, readMetadata);
       const connection = await connectOrm(sqlite, metadata.config.orm, trace, data);
       let useCase: UseCase;
       let snapshot: Uint8Array;
       try {
         useCase = restore(connection.db, id, metadata);
-        useCase.policy = source === undefined ? defaultPolicy(useCase.models) : validatePolicy(source, useCase.models);
+        useCase.policy = source === undefined ? defaultPolicy(useCase.models)
+          : validatePolicy(source, useCase.models, directory.users);
         useCase.revision = crypto.randomUUID();
         snapshot = this.#snapshot(connection, useCase);
       } finally {
@@ -181,6 +224,7 @@ export class UseCases {
     options: { revision?: string; confirmed?: boolean; defaultPolicy?: boolean; policy?: string; preset?: ScenarioId; openExisting?: boolean }) {
     return this.#serial(session, id, async key => {
       const [sqlite, data] = await Promise.all([this.sqlite(), this.snapshots.read(key)]);
+      const directory = await this.listUsers(session);
       const prior = data && this.#inspect(sqlite, data, readMetadata);
       if (prior && data && options.openExisting) return this.#inspect(sqlite, data, db => restore(db, id, prior));
       if (prior && (!options.confirmed || options.revision !== prior.revision)) {
@@ -197,7 +241,7 @@ export class UseCases {
         const source = options.defaultPolicy ? fallback() : options.policy ?? prior?.policy ?? fallback();
         let policy: string;
         try {
-          policy = validatePolicy(source, models);
+          policy = validatePolicy(source, models, directory.users);
         } catch (error) {
           return problem(409, `The policy does not validate against the staged schema. ${error instanceof Error ? error.message : String(error)}`);
         }
@@ -220,11 +264,12 @@ export class UseCases {
     const id = crypto.randomUUID();
     return this.#serial(session, id, async key => {
       const sqlite = await this.sqlite();
+      const directory = await this.listUsers(session);
       const useCase = this.#inspect(sqlite, data, db => {
         const [result] = rows<{ quick_check: string }>(db, 'PRAGMA quick_check');
         if (result?.quick_check !== 'ok') throw new Error(`Invalid SQLite database. ${result?.quick_check ?? 'Integrity check failed.'}`);
         const useCase = restore(db, id, readMetadata(db));
-        validatePolicy(useCase.policy, useCase.models);
+        validatePolicy(useCase.policy, useCase.models, directory.users);
         return useCase;
       });
       // Opening the selected driver verifies this file can reopen before publishing it.

@@ -294,7 +294,9 @@ test('use cases share the example identities and grant writes by user ID', async
   await start(page);
 
   const identity = page.getByRole('combobox', { name: 'Acting identity' });
-  await expect(identity.getByRole('option')).toHaveText(['Alice Morgan', 'Noah Kim', 'Maya Patel', 'Eli Brooks']);
+  await expect(identity.getByRole('option')).toHaveText([
+    'Alice Morgan (manager)', 'Noah Kim (manager)', 'Maya Patel (viewer)', 'Eli Brooks (admin)',
+  ]);
   const create = page.getByRole('button', { name: 'Create Workspace' });
   await expect(create).toBeEnabled();
   for (const id of ['noah', 'maya', 'eli']) {
@@ -305,7 +307,7 @@ test('use cases share the example identities and grant writes by user ID', async
   await page.getByRole('button', { name: 'Compose request' }).click();
   const composer = page.getByRole('dialog').getByRole('combobox', { name: 'Send as' });
   await expect(composer.getByRole('option')).toHaveText([
-    'Alice Morgan (projectAdmin)', 'Noah Kim (projectAdmin)', 'Maya Patel (viewer)', 'Eli Brooks (workspaceAdmin)',
+    'Alice Morgan (manager)', 'Noah Kim (manager)', 'Maya Patel (viewer)', 'Eli Brooks (admin)',
   ]);
 });
 
@@ -414,6 +416,29 @@ test('schema and policy tabs keep the application visible and provide code compl
   expect(mobileInspector!.y).toBeGreaterThan(mobileSettings!.y + mobileSettings!.height);
 });
 
+test('users can be added from the acting identity control with predefined roles', async ({ page }) => {
+  await start(page);
+
+  await page.getByRole('button', { name: 'Add user' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add a user' });
+  const role = dialog.getByRole('combobox', { name: 'Role' });
+  await expect(role.locator('option')).toHaveText(['viewer', 'manager', 'admin']);
+  await dialog.getByRole('textbox', { name: 'Name' }).fill('Jordan Lee');
+  await role.selectOption('manager');
+  await dialog.getByRole('combobox', { name: 'Tenant' }).selectOption('tenant-2');
+  await dialog.getByRole('button', { name: 'Add user' }).click();
+
+  const identity = page.getByRole('combobox', { name: 'Acting identity' });
+  await expect(page.getByText('Jordan Lee added. Acting as Jordan Lee.')).toBeVisible();
+  await expect(identity.locator('option')).toHaveCount(5);
+  await expect(identity.locator('option:checked')).toHaveText('Jordan Lee (manager)');
+  await expect(page.getByRole('cell', { name: 'name 1' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Compose request' }).click();
+  await expect(page.getByRole('dialog').getByRole('combobox', { name: 'Send as' })
+    .getByRole('option', { name: 'Jordan Lee (manager)' })).toBeAttached();
+});
+
 test('policy editor completes CASL build options and shows their signature', async ({ page }) => {
   await start(page);
   const editor = page.getByRole('textbox', { name: 'CASL policy' });
@@ -434,6 +459,25 @@ test('policy editor completes CASL build options and shows their signature', asy
   await expect(signature).toBeVisible();
   await expect(signature).toHaveCSS('background-color', 'rgb(23, 29, 45)');
   await expect(signature).toHaveCSS('color', 'rgb(232, 236, 247)');
+});
+
+test('policy editor mounts before its type declarations finish loading', async ({ page }) => {
+  let releaseTypes!: () => void;
+  const typesHeld = new Promise<void>(resolve => { releaseTypes = resolve; });
+  const policyTypes = /\/assets\/policy-[^/]+\.js$/;
+  await page.route(policyTypes, async route => {
+    await typesHeld;
+    await route.continue();
+  });
+
+  try {
+    const typesRequested = page.waitForRequest(request => policyTypes.test(new URL(request.url()).pathname));
+    await page.goto('/');
+    await typesRequested;
+    await expect(page.getByRole('textbox', { name: 'CASL policy' })).toBeVisible();
+  } finally {
+    releaseTypes();
+  }
 });
 
 test('policy editor shows a type hint when hovering over build', async ({ page }) => {

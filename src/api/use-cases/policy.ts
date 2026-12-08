@@ -8,6 +8,7 @@ import { quote } from './sqlite';
 import { z } from 'zod';
 import { compileUseCaseAbility, renamePolicyIdentityComparisons } from '../../auth/edited-ability';
 import { codeForRules, defaultPolicy } from '../../app/use-case/policy';
+import type { Identity } from '../../app/domain';
 import { useCaseIdentities, type CrudAction, type Model, type RecordData } from '../../app/use-case/types';
 
 const actions = ['read', 'create', 'update', 'delete', 'manage'] as const;
@@ -79,10 +80,10 @@ function validateCreateFields(condition: Condition | null, model: Model, models:
   }
 }
 
-export function validatePolicy(source: string, models: Model[]) {
+export function validatePolicy(source: string, models: Model[], users: readonly Identity[] = useCaseIdentities) {
   const code = policySource(source, models);
   const build = compileUseCaseAbility(code);
-  for (const identity of useCaseIdentities) {
+  for (const identity of users) {
     const rules = build(identity).rules;
     for (const [index, rawRule] of rules.entries()) {
       try {

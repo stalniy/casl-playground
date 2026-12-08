@@ -62,7 +62,7 @@ export function presetPolicy(type: ScenarioId, models: Model[]) {
       const actions = model.operations.filter(action => action !== 'read');
       return actions.length ? [call(actions, model.name, condition(model))] : [];
     });
-    add(writes, type === 'rbac' ? 'user.role === "projectAdmin" || user.role === "workspaceAdmin"' : 'user.id === "alice"');
+    add(writes, type === 'rbac' ? 'user.role === "manager" || user.role === "admin"' : 'user.id === "alice"');
   }
   lines.push('', '  return build();', '}');
   return lines.join('\n');

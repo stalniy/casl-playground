@@ -28,8 +28,8 @@ export const definitions: Record<ScenarioId, (user: Identity, mode: Relationship
     const { can, build } = new AbilityBuilder(createMongoAbility);
 
     can('read', 'Project');
-    if (user.role === 'projectAdmin') can('update', 'Project');
-    if (user.role === 'workspaceAdmin') can('manage', ['Workspace', 'Project']);
+    if (user.role === 'manager') can('update', 'Project');
+    if (user.role === 'admin') can('manage', ['Workspace', 'Project']);
 
     return build();
   },
@@ -37,10 +37,10 @@ export const definitions: Record<ScenarioId, (user: Identity, mode: Relationship
     const { can, build } = new AbilityBuilder(createMongoAbility);
 
     can('read', 'Project', { tenantId: user.tenantId });
-    if (user.role === 'projectAdmin') {
+    if (user.role === 'manager') {
       can('update', 'Project', { tenantId: user.tenantId });
     }
-    if (user.role === 'workspaceAdmin') {
+    if (user.role === 'admin') {
       can('manage', ['Workspace', 'Project'], { tenantId: user.tenantId });
     }
 
@@ -50,7 +50,7 @@ export const definitions: Record<ScenarioId, (user: Identity, mode: Relationship
     const { can, build } = new AbilityBuilder(createMongoAbility);
 
     can('read', 'Project', { tenantId: user.tenantId });
-    if (user.role === 'workspaceAdmin') {
+    if (user.role === 'admin') {
       can('manage', ['Workspace', 'Project'], { tenantId: user.tenantId });
     }
 
@@ -64,7 +64,7 @@ export const definitions: Record<ScenarioId, (user: Identity, mode: Relationship
         tenantId: user.tenantId,
         memberships: {
           // mapped to @ucast/sql `some` interpreter
-          $elemMatch: { userId: user.id, role: 'projectAdmin' }
+          $elemMatch: { userId: user.id, role: 'manager' }
         },
       });
     }

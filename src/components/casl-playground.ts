@@ -3,6 +3,7 @@ import { keyed } from 'lit/directives/keyed.js';
 import { header, type RuntimeState, type Theme } from './chrome';
 import { execute, readResponse, type RequestDraft, type Selection } from './client';
 import type { ScenarioId } from '../app/domain';
+import { roles, type Identity, type UserDirectory } from '../app/domain';
 import { aclType, aclTypes, policyAclType, presetPolicy } from '../app/use-case/presets';
 import { defaultApiBase, traceMessage, type HttpTrace } from '../runtime/protocol';
 import { connectRuntime } from '../runtime/register';
@@ -32,7 +33,7 @@ const rowActions = [
   { label: 'Delete', icon: 'delete', permission: 'delete', dialog: 'delete' },
 ] as const;
 type RowDialog = typeof rowActions[number]['dialog'];
-type Dialog = ComposerDialog | { kind: 'apply' | 'restore' }
+type Dialog = ComposerDialog | { kind: 'apply' | 'restore' | 'user' }
   | { kind: RowDialog; row: RecordData } | { kind: 'record'; row?: undefined };
 type CaseSummary = { id: string; name: string };
 const identities = useCaseIdentities;
@@ -73,6 +74,8 @@ export class CaslPlayground extends LitElement {
   #listener?: AbortController;
   #load?: AbortController;
   #cases: CaseSummary[] = [];
+  #users: Identity[] = identities;
+  #tenants: string[] = [];
   #current?: UseCase;
   #draft = defaultConfig();
   #policyDraft = '';
@@ -106,7 +109,7 @@ export class CaslPlayground extends LitElement {
     closeComposer: () => this.#dismiss(),
     setError: message => { this.#dialogError = message; this.requestUpdate(); },
     invalid: () => undefined,
-    listUsers: async () => identities,
+    listUsers: async () => this.#users,
     send: (draft, operation, selection) => this.#request(draft, operation, selection),
     refresh: () => this.#refresh(),
     download: response => this.#download(response),
@@ -228,6 +231,12 @@ export class CaslPlayground extends LitElement {
 
   async #initialize() {
     await this.#work(async () => {
+      const directory = await this.#json<UserDirectory>({ method: 'GET', path: '/use-cases/users' });
+      this.#users = directory.users;
+      this.#tenants = directory.tenants;
+      if (!this.#users.some(user => user.id === this.identity) && this.#users[0]) {
+        this.#setIdentity(this.#users[0]);
+      }
       this.#cases = await this.#json<CaseSummary[]>({ method: 'GET', path: '/use-cases' });
       this.#initialized = true;
       if (this.#current) return;
@@ -322,6 +331,13 @@ export class CaslPlayground extends LitElement {
     this.#rows = [];
     this.#error = '';
     void this.#refresh();
+  }
+
+  #setIdentity(identity: Identity) {
+    this.identity = identity.id;
+    this.dispatchEvent(new CustomEvent('casl-identity-change', {
+      detail: { session: this.#session, identity }, bubbles: true, composed: true,
+    }));
   }
 
   async #apply() {
@@ -636,7 +652,7 @@ export class CaslPlayground extends LitElement {
     const model = this.#model;
     if (!active) return html`<p class="empty">Apply a schema to open the generated application.</p>`;
     if (!model) return html`<p class="empty">The active schema has no exposed models.</p>`;
-    const ability = abilityFor(active.policy, this.identity);
+    const ability = abilityFor(active.policy, this.identity, this.#users);
     const fields = model.fields.slice(0, 5);
     const canCreate = model.operations.includes('create') && can(ability, 'create', model);
     const display = (value: unknown) => typeof value === 'string' ? value : JSON.stringify(value);
@@ -650,20 +666,30 @@ export class CaslPlayground extends LitElement {
               value=${item.name}
               ?selected=${item === model}
             >${item.name}</option>`)}</select></label>
-        <label>Acting identity<select
-            ?disabled=${this.#busy}
-            @change=${(event: Event) => {
-              const identity = identities.find(item => item.id === (event.target as HTMLSelectElement).value);
-              if (!identity) return;
-              this.identity = identity.id;
-              this.dispatchEvent(new CustomEvent('casl-identity-change', {
-                detail: { session: this.#session, identity }, bubbles: true, composed: true,
-              }));
-            }}
-          >${identities.map(identity => html`<option
-              value=${identity.id}
-              ?selected=${identity.id === this.identity}
-            >${identity.name}</option>`)}</select></label>
+        <div class="identity-control">
+          <label>
+            Acting identity
+            <select
+              ?disabled=${this.#busy}
+              @change=${(event: Event) => {
+                const identity = this.#users.find(item => item.id === (event.target as HTMLSelectElement).value);
+                if (identity) this.#setIdentity(identity);
+              }}
+            >${this.#users.map(identity => html`
+              <option value=${identity.id} ?selected=${identity.id === this.identity}>
+                ${identity.name} (${identity.role})
+              </option>
+            `)}</select>
+          </label>
+          <button
+            type="button"
+            class="add-user"
+            aria-label="Add user"
+            title="Add user"
+            ?disabled=${this.#busy || !this.#ready}
+            @click=${() => this.#openDialog({ kind: 'user' })}
+          >+</button>
+        </div>
         ${model.operations.includes('create') ? html`<button
             class="primary case-switch"
             ?disabled=${!canCreate || this.#busy || !this.#ready}
@@ -710,7 +736,7 @@ export class CaslPlayground extends LitElement {
   }
 
   #renderRecordDetails(model: Model, row: RecordData, view: DialogActions): DialogContent {
-    const ability = abilityFor(this.#current!.policy, this.identity);
+    const ability = abilityFor(this.#current!.policy, this.identity, this.#users);
     return {
       title: `${model.name} details`,
       body: html`<div class="record-details">
@@ -751,6 +777,44 @@ export class CaslPlayground extends LitElement {
           title: 'Restore the default policy?', confirm: true,
           body: confirmation(view, 'Replace the edited policy with the defaults for this schema.', 'Restore policy', () => void this.#savePolicy(true)),
         };
+      case 'user':
+        return {
+          title: 'Add a user',
+          body: html`<form @submit=${(event: SubmitEvent) => {
+            event.preventDefault();
+            const form = event.currentTarget as HTMLFormElement;
+            const values = new FormData(form);
+            const name = values.get('name');
+            const role = roles.find(value => value === values.get('role'));
+            const tenantId = values.get('tenantId');
+            if (typeof name !== 'string' || !role || typeof tenantId !== 'string') {
+              this.#dialogError = 'Enter a name and choose a predefined role and tenant.';
+              this.requestUpdate();
+              return;
+            }
+            void this.#work(async () => {
+              const user = await this.#json<Identity>({
+                method: 'POST', path: '/use-cases/users', body: json({ name, role, tenantId }),
+              });
+              this.#users = [...this.#users, user];
+              this.#dialog = undefined;
+              this.#setIdentity(user);
+              this.#status = `${user.name} added. Acting as ${user.name}.`;
+            }, true);
+          }}>
+              <fieldset ?disabled=${this.#busy} style="border: 0; margin: 0; padding: 0">
+                <label>Name<input name="name" maxlength="80" required autofocus></label>
+                <label>Role<select name="role" required>
+                  ${roles.map(role => html`<option value=${role}>${role}</option>`)}
+                  </select></label>
+                <label>Tenant<select name="tenantId" required ?disabled=${!this.#tenants.length}>
+                  ${this.#tenants.map(tenant => html`<option value=${tenant}>${tenant}</option>`)}
+                  </select></label>
+                ${this.#tenants.length ? nothing : html`<p class="meta">No tenants are available in this scenario.</p>`}
+                ${dialogActions(view, 'Add user', false, !this.#tenants.length)}
+              </fieldset>
+            </form>`,
+        };
       case 'view':
         return model && this.#current ? this.#renderRecordDetails(model, dialog.row, view) : undefined;
       case 'delete':
@@ -760,7 +824,7 @@ export class CaslPlayground extends LitElement {
         } : undefined;
       case 'record': {
         if (!model || !this.#current) return;
-        const ability = abilityFor(this.#current.policy, this.identity);
+        const ability = abilityFor(this.#current.policy, this.identity, this.#users);
         const form = {
           model, row: dialog.row, models: this.#current.models, choices: this.#choices, options: this.#relationOptions,
           change: (key: string, value: string) => {
@@ -788,7 +852,7 @@ export class CaslPlayground extends LitElement {
             </form>`,
         };
       }
-      case 'composer': return this.#inspector.composerDialog(dialog, identities, view, this.#dialogError);
+      case 'composer': return this.#inspector.composerDialog(dialog, this.#users, view, this.#dialogError);
     }
   }
 

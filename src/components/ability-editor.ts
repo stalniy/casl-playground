@@ -103,26 +103,26 @@ export class AbilityEditor extends LitElement {
     this.#editor = undefined;
     this.#context = undefined;
     this.#contextSource = '';
+    this.#bindings = undefined;
   }
 
   async #mount() {
     this.#unmount();
     const version = this.#mountVersion;
     const orm = this.orm;
+    const bindingsPromise = loadEditorTypes(orm ?? 'policy').then(
+      bindings => ({ bindings }),
+      error => ({ error }),
+    );
     try {
-      const [monaco, bindings] = await Promise.all([import('./monaco'), loadEditorTypes(orm ?? 'policy')]);
+      const monaco = await import('./monaco');
       if (!this.isConnected || version !== this.#mountVersion) return;
-      this.#loadError = '';
-      this.requestUpdate();
-      this.#bindings = bindings;
       const { editor, sheet, javascriptDefaults, typescriptDefaults, Uri, KeyCode, KeyMod } = monaco;
       const root = this.shadowRoot!;
       if (!root.adoptedStyleSheets.includes(sheet)) root.adoptedStyleSheets = [sheet, ...root.adoptedStyleSheets];
       const defaults = orm ? javascriptDefaults : typescriptDefaults;
-      monaco.addEditorLibraries(defaults, bindings.files);
       const mount = this.renderRoot.querySelector<HTMLElement>('.mount')!;
       const uri = Uri.parse(`file:///casl-editor/${++nextModel}/source.${orm ? 'js' : 'ts'}`);
-      this.#registerContext(defaults, uri.toString());
       if (!orm) this.#completions = monaco.playgroundCompletions(uri);
       const model = editor.createModel(this.value, orm ? 'javascript' : 'typescript', uri);
       this.#editor = editor.create(mount, {
@@ -158,10 +158,23 @@ export class AbilityEditor extends LitElement {
         this.value = value;
         this.dispatchEvent(new CustomEvent('ability-input', { detail: value, bubbles: true }));
       });
+
+      this.#loadError = '';
+      this.requestUpdate();
+      const result = await bindingsPromise;
+      if (!this.isConnected || version !== this.#mountVersion) return;
+      if ('error' in result) throw result.error;
+      this.#bindings = result.bindings;
+      monaco.addEditorLibraries(defaults, result.bindings.files);
+      this.#registerContext(defaults, uri.toString());
     } catch (error) {
       if (this.isConnected && version === this.#mountVersion) {
-        this.#unmount();
-        this.#loadError = 'The code editor could not load.';
+        if (!this.#editor) {
+          this.#unmount();
+          this.#loadError = 'The code editor could not load.';
+        } else {
+          this.#loadError = 'Editor language support could not load.';
+        }
         this.requestUpdate();
         console.error(error);
       }
@@ -171,7 +184,9 @@ export class AbilityEditor extends LitElement {
   async #setContext() {
     const { javascriptDefaults, typescriptDefaults } = await import('./monaco');
     const model = this.#editor?.getModel();
-    if (model) this.#registerContext(this.orm ? javascriptDefaults : typescriptDefaults, model.uri.toString());
+    if (model && this.#bindings) {
+      this.#registerContext(this.orm ? javascriptDefaults : typescriptDefaults, model.uri.toString());
+    }
   }
 
   #registerContext(defaults: typeof import('./monaco').typescriptDefaults, uri: string) {

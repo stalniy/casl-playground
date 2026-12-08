@@ -1,5 +1,6 @@
 import { subject, type MongoAbility } from '@casl/ability';
 import { compileUseCaseAbility } from '../../auth/edited-ability';
+import type { Identity } from '../domain';
 import { useCaseIdentities, type CrudAction, type Model, type RecordData } from './types';
 
 export interface PolicyRule {
@@ -41,9 +42,9 @@ export function defaultPolicy(models: Model[]) {
   return codeForRules({ alice: write }, read);
 }
 
-export function abilityFor(source: string, identity: string) {
-  const user = useCaseIdentities.find(user => user.id === identity);
-  if (!user) throw new Error(`Unknown simulated identity ${identity}.`);
+export function abilityFor(source: string, identity: string | Identity, users: readonly Identity[] = useCaseIdentities) {
+  const user = typeof identity === 'string' ? users.find(user => user.id === identity) : identity;
+  if (!user) throw new Error(`Unknown simulated identity ${typeof identity === 'string' ? identity : identity.id}.`);
   return compileUseCaseAbility(source)(user);
 }
 

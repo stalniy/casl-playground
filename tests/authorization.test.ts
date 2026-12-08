@@ -39,7 +39,7 @@ describe.each(scenarios.map(scenario => [scenario.id, scenario] as const))('%s',
     const restricted = scenario.id === 'abac' || scenario.id === 'rebac';
     expect(accessible('read', 'Project')).toEqual(seed.projects.filter(project => !restricted || project.tenantId === user.tenantId).map(project => project.id));
     const usesIdentity = scenario.id === 'claims' || scenario.id === 'actions';
-    const workspaceAdmin = usesIdentity ? ['alice', 'noah'].includes(user.id) : user.role === 'workspaceAdmin';
+    const workspaceAdmin = usesIdentity ? ['alice', 'noah'].includes(user.id) : user.role === 'admin';
     const workspaces = workspaceAdmin ? seed.workspaces.filter(workspace => !restricted || workspace.tenantId === user.tenantId).map(workspace => workspace.id) : [];
     for (const action of actions) {
       expect(accessible(action, 'Workspace')).toEqual(workspaces);
@@ -92,7 +92,7 @@ describe('ReBAC policy examples', () => {
   beforeAll(() => { scenario = findScenario('rebac')!; });
   it.each([
     ['denormalized', ['tenant-1', 'alice']],
-    ['sql', ['tenant-1', 'alice', 'projectAdmin']],
+    ['sql', ['tenant-1', 'alice', 'manager']],
   ] as const)('uses tenant and project administrator membership in %s mode', (mode, expectedParams) => {
     const alice = seed.identities[0];
     const ability = scenario.ability(alice, mode);

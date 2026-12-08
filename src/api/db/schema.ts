@@ -30,7 +30,7 @@ export function initializeDatabase(db: Database, seed: Seed) {
     );
     CREATE TABLE project_memberships (
       projectId TEXT NOT NULL, userId TEXT NOT NULL, tenantId TEXT NOT NULL,
-      role TEXT NOT NULL CHECK (role = 'projectAdmin') REFERENCES roles(id),
+      role TEXT NOT NULL CHECK (role = 'manager') REFERENCES roles(id),
       PRIMARY KEY (projectId, userId),
       FOREIGN KEY (projectId, tenantId) REFERENCES projects(id, tenantId) ON DELETE CASCADE,
       FOREIGN KEY (userId, tenantId) REFERENCES users(id, tenantId)

@@ -13,6 +13,9 @@ export const useCaseStyles = css`
   .case-main > .body { display: grid; gap: .8rem }
   .case-main p, .case-settings p { overflow-wrap: anywhere }
   .case-main label, .case-settings label, .code-field { display: grid; gap: .3rem; min-width: 0 }
+  .identity-control { display: flex; align-items: end; gap: .35rem; min-width: 0 }
+  .identity-control label { flex: 1 1 auto }
+  .identity-control .add-user { inline-size: 2.25rem; block-size: 2.25rem; padding: 0; font-size: 1.15rem; line-height: 1 }
   .case-switch { margin-inline-start: auto }
   .case-editor { display: grid; gap: .8rem }
   .case-editor .group { align-items: end }

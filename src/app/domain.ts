@@ -25,7 +25,7 @@ export interface Workspace {
 
 export interface Membership {
   userId: string;
-  role: 'projectAdmin';
+  role: 'manager';
 }
 
 export interface Project extends Workspace {
