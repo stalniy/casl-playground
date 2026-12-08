@@ -69,6 +69,8 @@ export class AbilityEditor extends LitElement {
   #completions?: IDisposable;
   #contextSource = '';
   #bindings?: Awaited<ReturnType<typeof loadEditorTypes>>;
+  #language?: typeof import('./monaco-language');
+  #pendingCompletion = false;
   #mountVersion = 0;
   #loadError = '';
 
@@ -104,26 +106,22 @@ export class AbilityEditor extends LitElement {
     this.#context = undefined;
     this.#contextSource = '';
     this.#bindings = undefined;
+    this.#language = undefined;
+    this.#pendingCompletion = false;
   }
 
   async #mount() {
     this.#unmount();
     const version = this.#mountVersion;
     const orm = this.orm;
-    const bindingsPromise = loadEditorTypes(orm ?? 'policy').then(
-      bindings => ({ bindings }),
-      error => ({ error }),
-    );
     try {
       const monaco = await import('./monaco');
       if (!this.isConnected || version !== this.#mountVersion) return;
-      const { editor, sheet, javascriptDefaults, typescriptDefaults, Uri, KeyCode, KeyMod } = monaco;
+      const { editor, sheet, Uri, KeyCode, KeyMod } = monaco;
       const root = this.shadowRoot!;
       if (!root.adoptedStyleSheets.includes(sheet)) root.adoptedStyleSheets = [sheet, ...root.adoptedStyleSheets];
-      const defaults = orm ? javascriptDefaults : typescriptDefaults;
       const mount = this.renderRoot.querySelector<HTMLElement>('.mount')!;
       const uri = Uri.parse(`file:///casl-editor/${++nextModel}/source.${orm ? 'js' : 'ts'}`);
-      if (!orm) this.#completions = monaco.playgroundCompletions(uri);
       const model = editor.createModel(this.value, orm ? 'javascript' : 'typescript', uri);
       this.#editor = editor.create(mount, {
         model,
@@ -158,15 +156,34 @@ export class AbilityEditor extends LitElement {
         this.value = value;
         this.dispatchEvent(new CustomEvent('ability-input', { detail: value, bubbles: true }));
       });
+      this.#editor.onKeyDown(event => {
+        if (this.#language || !(event.ctrlKey || event.metaKey) || event.browserEvent.code !== 'Space') return;
+        event.preventDefault();
+        event.stopPropagation();
+        this.#pendingCompletion = true;
+      });
 
       this.#loadError = '';
       this.requestUpdate();
-      const result = await bindingsPromise;
+      // Let the browser paint the usable editor before loading language services and declarations.
+      await new Promise<void>(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
       if (!this.isConnected || version !== this.#mountVersion) return;
-      if ('error' in result) throw result.error;
-      this.#bindings = result.bindings;
-      monaco.addEditorLibraries(defaults, result.bindings.files);
+      const [language, bindings] = await Promise.all([
+        import('./monaco-language'), loadEditorTypes(orm ?? 'policy'),
+      ]);
+      if (!this.isConnected || version !== this.#mountVersion) return;
+      this.#language = language;
+      this.#bindings = bindings;
+      const defaults = orm ? language.javascriptDefaults : language.typescriptDefaults;
+      if (!orm) this.#completions = language.playgroundCompletions(uri);
+      language.addEditorLibraries(defaults, bindings.files);
       this.#registerContext(defaults, uri.toString());
+      if (this.#pendingCompletion) {
+        this.#pendingCompletion = false;
+        if (this.#editor.hasTextFocus()) {
+          this.#editor.trigger('keyboard', 'editor.action.triggerSuggest', undefined);
+        }
+      }
     } catch (error) {
       if (this.isConnected && version === this.#mountVersion) {
         if (!this.#editor) {
@@ -181,15 +198,14 @@ export class AbilityEditor extends LitElement {
     }
   }
 
-  async #setContext() {
-    const { javascriptDefaults, typescriptDefaults } = await import('./monaco');
+  #setContext() {
     const model = this.#editor?.getModel();
-    if (model && this.#bindings) {
-      this.#registerContext(this.orm ? javascriptDefaults : typescriptDefaults, model.uri.toString());
+    if (model && this.#bindings && this.#language) {
+      this.#registerContext(this.orm ? this.#language.javascriptDefaults : this.#language.typescriptDefaults, model.uri.toString());
     }
   }
 
-  #registerContext(defaults: typeof import('./monaco').typescriptDefaults, uri: string) {
+  #registerContext(defaults: typeof import('./monaco-language').typescriptDefaults, uri: string) {
     const { bindings, declarations } = this.#bindings!;
     const exports = editorBindings(this.orm, bindings).join(', ');
     const policy = this.orm ? '' : policyDeclarations(this.models);
