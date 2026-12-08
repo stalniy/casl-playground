@@ -388,7 +388,10 @@ test('default seed JSON is visible and can be edited and applied', async ({ page
   await page.getByRole('button', { name: 'Apply schema' }).click();
   await page.getByRole('combobox', { name: 'Model' }).selectOption('Project');
   await expect(page.getByRole('cell', { name: 'My seeded project' })).toBeVisible();
+  const savedCase = await page.getByRole('combobox', { name: 'Saved use case' }).inputValue();
   await page.reload();
+  await expect(page.getByRole('combobox', { name: 'Saved use case' })).toHaveValue(savedCase);
+  await expect(page.getByRole('button', { name: 'New use case' })).toBeEnabled();
   await page.getByRole('button', { name: 'Schema & seeds', exact: true }).click();
   await expect(seeds).toHaveValue(edited);
 });
