@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { UseCases } from '../api/use-cases/store';
 import { handle } from '@hono/service-worker';
 import initSqlJs, { type SqlJsStatic } from 'sql.js';
 import wasmAsset from 'sql.js/dist/sql-wasm.wasm?url';
@@ -54,16 +55,22 @@ export function createPlaygroundFetchHandler(worker: ServiceWorkerGlobalScope, o
     })().catch(error => { initialization = undefined; throw error; });
     return initialization;
   };
-  const sessions = new DatabaseSessions(sqlite, indexedDbSnapshots(),
-    worker.navigator.locks ? (key, work) => worker.navigator.locks.request(key, work) as ReturnType<typeof work> : undefined);
-  const api = createApi(base, sessions);
+  const snapshots = indexedDbSnapshots();
+  const lock = worker.navigator.locks
+    ? <T>(key: string, work: () => Promise<T>) => worker.navigator.locks.request(key, work) as Promise<T>
+    : undefined;
+  const sessions = new DatabaseSessions(sqlite, snapshots, lock);
+  const api = createApi(base, sessions, new UseCases(sqlite, snapshots, lock));
   const transport = new Hono();
   transport.all('*', async c => {
     const started = performance.now();
     const event = c.executionCtx as unknown as FetchEvent;
     const request = c.req.raw;
     const actual: ExecutionTrace = { steps: [], authorization: [], sql: [] };
-    const original = event.clientId ? request.clone() : undefined;
+    const path = new URL(request.url).pathname.slice(base.length);
+    const generated = path === '/use-cases' || path.startsWith('/use-cases/');
+    const original = event.clientId && (!generated || /^\/use-cases\/[^/]+\/records(?:\/|$)/.test(path))
+      ? request.clone() : undefined;
     const response = await api.fetch(request, { trace: actual });
     response.headers.set('x-casl-playground', '1');
     response.headers.set('cache-control', 'no-store');

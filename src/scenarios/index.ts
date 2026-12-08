@@ -29,7 +29,7 @@ export const scenarios: Scenario[] = [
     id: 'rbac',
     label: 'RBAC',
     seed, ability: definitions.rbac,
-    description: 'Roles map to CASL rules. A projectAdmin can update projects across both tenants.'
+    description: 'Roles map to CASL rules. A manager can update projects across both tenants.'
   },
   {
     id: 'abac',
@@ -44,7 +44,7 @@ export const scenarios: Scenario[] = [
     seed,
     ability: definitions.rebac,
     relationships: true,
-    description: 'Project admins can edit their projects within their tenant. Use Eli to change project membership, then switch identities to test access.'
+    description: 'Project managers can edit their projects within their tenant. Use Eli to change project membership, then switch identities to test access.'
   },
 ];
 

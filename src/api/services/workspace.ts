@@ -94,7 +94,7 @@ export function workspaceService(
             return forbidden();
           }
           if (change.enabled) {
-            q.run("INSERT OR IGNORE INTO project_memberships VALUES (?, ?, ?, 'projectAdmin')", [projectId, change.userId, tenant]);
+            q.run("INSERT OR IGNORE INTO project_memberships VALUES (?, ?, ?, 'manager')", [projectId, change.userId, tenant]);
           } else {
             q.run('DELETE FROM project_memberships WHERE projectId = ? AND userId = ?', [projectId, change.userId]);
           }

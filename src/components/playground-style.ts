@@ -25,11 +25,6 @@ export const playgroundStyle = css`
   .intro { margin-bottom: 1rem; display: flex; align-items: end; justify-content: space-between; gap: 1rem; flex-wrap: wrap }
   h1 { font-size: clamp(1.42rem, 3cqi, 2.15rem); letter-spacing: -.045em; line-height: 1.13 }
   .intro p { color: var(--muted); margin-top: .48rem; font-size: .95rem }
-  .scenario { background: var(--surface); border: 1px solid var(--border); border-radius: 9px; margin-bottom: .85rem }
-  .scenario .tabs { padding-left: .55rem }
-  .scenario-info { padding: .65rem .85rem; display: flex; gap: .55rem 1rem; justify-content: space-between; align-items: center; flex-wrap: wrap }
-  .scenario-info p { flex: 1 1 34rem; color: var(--muted); font-size: .875rem }
-  .scenario-info .docs-link { display: inline-block; max-width: 100% }
   .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .93fr); gap: .85rem; align-items: start; min-height: 490px; }
   .panel { min-width: 0; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); overflow: hidden }
   .panel-head { background: var(--raised); border-bottom: 1px solid var(--border); padding: .58rem .8rem; display: flex; justify-content: space-between; align-items: center; gap: .5rem; flex-wrap: wrap }
@@ -52,14 +47,10 @@ export const playgroundStyle = css`
   .dialog-actions { margin-top: 1rem; display: flex; justify-content: flex-end; gap: .5rem; flex-wrap: wrap }
   .dialog-error { margin-top: .8rem; overflow-wrap: anywhere }
   .result { margin-bottom: .65rem }
-  .tools { margin-top: .85rem; display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap }
-  .mobile-tabs { display: none; margin-bottom: .6rem }
   :host([mode=compact]) .top-inner { padding: .55rem .75rem }
   :host([mode=compact]) .main { padding: .7rem .75rem }
   :host([mode=compact]) .intro { display: none }
-  :host([mode=compact]) .mobile-tabs { display: flex }
   :host([mode=compact]) .layout { grid-template-columns: minmax(0, 1fr) }
-  :host([mode=compact]) .panel[data-active=false] { display: none }
   @media (prefers-reduced-motion: no-preference) {
     .modal[open] { animation: tab-enter 140ms ease-out both }
     .tab-enter, :host([mode=compact]) .panel[data-active=true] {
@@ -73,9 +64,7 @@ export const playgroundStyle = css`
   @container playground (max-width: 760px) {
     .top-inner { padding: .65rem .8rem }
     .main { padding: .9rem .8rem }
-    .mobile-tabs { display: flex }
     .layout { grid-template-columns: minmax(0, 1fr) }
-    .panel[data-active=false] { display: none }
     .runtime { font-size: .73rem }
     @media (prefers-reduced-motion: no-preference) {
       .panel[data-active=true] { animation: tab-enter 180ms ease-out both }
@@ -83,8 +72,6 @@ export const playgroundStyle = css`
   }
   @container playground (max-width: 400px) {
     .runtime { display: none }
-    .scenario .tabs { flex-wrap: wrap; padding-inline: .4rem }
-    .scenario .tabs button { flex-shrink: 0; padding-inline: .3rem; font-size: .82rem }
     .main, .top-inner { padding-inline: .5rem }
   }
 `;

@@ -1,8 +1,8 @@
-import { replayDraft, type RequestDraft, type Selection } from '../../app/client';
+import { replayDraft, type RequestDraft, type Selection } from '../client';
 import type { Identity } from '../../app/domain';
 import type { HttpTrace } from '../../runtime/protocol';
 import { findScenario } from '../../scenarios';
-import type { DialogActions, DialogContent } from '../playground/dialog';
+import type { DialogActions, DialogContent } from '../dialog';
 import { requestComposer } from './request-composer';
 import type { RequestDetail } from './request-detail';
 import { inspector } from './request-inspector';
@@ -13,6 +13,7 @@ export type InspectorObservation = 'clear' | 'select' | 'trace' | 'headers-body'
 
 interface InspectorHost {
   apiBase: () => string;
+  initialDraft?: () => RequestDraft;
   selection: () => Selection;
   ready: () => boolean;
   update: () => void;
@@ -49,7 +50,9 @@ export class RequestInspector {
   }
 
   capture(trace: HttpTrace) {
-    if (trace.session !== this.host.selection().session || this.#ignored.has(trace.id)) return;
+    const selection = this.host.selection();
+    if (trace.session !== selection.session || this.#ignored.has(trace.id)) return;
+    if ((selection.scenario === 'use-cases') !== new URL(trace.url).pathname.startsWith(`${this.host.apiBase()}/use-cases/`)) return;
     const url = new URL(trace.url);
     if (url.origin !== location.origin || !url.pathname.startsWith(`${this.host.apiBase()}/`)) return;
     this.#traces = [trace, ...this.#traces.filter(row => row.id !== trace.id)].slice(0, 100);
@@ -133,18 +136,19 @@ export class RequestInspector {
   async #replay(trace: HttpTrace) {
     let selection: Selection | undefined;
     try {
-      const scenario = findScenario(trace.scenario);
-      if (!scenario) throw new Error('This request has no replayable scenario.');
       const draft = replayDraft(this.host.apiBase(), trace);
+      const generated = draft.path.startsWith('/use-cases/');
+      const scenario = findScenario(trace.scenario);
+      if (!generated && !scenario) throw new Error('This request has no replayable scenario.');
       selection = {
-        session: this.host.selection().session, scenario: scenario.id, identity: trace.identity,
+        session: this.host.selection().session, scenario: generated ? 'use-cases' : scenario!.id, identity: trace.identity,
         relationships: trace.request.headers['x-playground-relationships'] === 'sql' ? 'sql' : 'denormalized',
       };
       this.host.openComposer({
         kind: 'composer',
         replay: { draft, selection },
       });
-      if (scenario.id === this.host.selection().scenario) return;
+      if (!scenario || scenario.id === this.host.selection().scenario) return;
       const users = await this.host.listUsers({
         ...selection, identity: scenario.seed.identities[0].id,
       });
@@ -176,6 +180,7 @@ export class RequestInspector {
         cancel: () => view.dismiss(),
         send: event => this.#compose(event),
         updateDraft: draft => {
+          if (dialog.replay?.selection.scenario === 'use-cases') return;
           if (dialog.replay) this.host.updateComposer({ ...dialog, replay: { ...dialog.replay, draft } });
           else {
             this.#draft = draft;
@@ -200,7 +205,10 @@ export class RequestInspector {
         this.host.emit({ interaction: 'clear' });
         this.host.observe('clear');
       },
-      openComposer: () => this.host.openComposer({ kind: 'composer' }),
+      openComposer: () => {
+        if (this.host.initialDraft) this.#draft = this.host.initialDraft();
+        this.host.openComposer({ kind: 'composer' });
+      },
       replay: trace => void this.#replay(trace),
       select: trace => {
         this.select(trace.id);

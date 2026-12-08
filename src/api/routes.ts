@@ -1,4 +1,6 @@
 import { Hono } from 'hono';
+import { registerUseCases } from './use-cases/routes';
+import type { UseCases } from './use-cases/store';
 import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
 import type { DatabaseSessions } from './db/session-store';
@@ -27,7 +29,7 @@ import { registerPostReset } from './routes/post-reset';
 import { registerPostResetAll } from './routes/post-reset-all';
 import { registerGetDatabase } from './routes/get-database';
 
-export function createApi(basePath: string, sessions: DatabaseSessions) {
+export function createApi(basePath: string, sessions: DatabaseSessions, useCases?: UseCases) {
   const app = new Hono<Environment>().basePath(basePath);
   app.onError((error, c) => {
     if (error instanceof HTTPException) return c.json({ error: error.message }, error.status);
@@ -36,6 +38,7 @@ export function createApi(basePath: string, sessions: DatabaseSessions) {
   });
   app.notFound(c => c.json({ error: 'Unknown playground endpoint.' }, 404));
   registerGetHealth(app);
+  if (useCases) registerUseCases(app, useCases);
 
   app.use('*', async (c, next) => {
     const session = validate(identifier, c.req.header('x-playground-session'));
