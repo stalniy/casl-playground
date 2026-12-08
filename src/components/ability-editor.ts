@@ -122,7 +122,7 @@ export class AbilityEditor extends LitElement {
       if (!root.adoptedStyleSheets.includes(sheet)) root.adoptedStyleSheets = [sheet, ...root.adoptedStyleSheets];
       const mount = this.renderRoot.querySelector<HTMLElement>('.mount')!;
       const uri = Uri.parse(`file:///casl-editor/${++nextModel}/source.${orm ? 'js' : 'ts'}`);
-      const model = editor.createModel(this.value, orm ? 'javascript' : 'typescript', uri);
+      const model = editor.createModel(this.value, 'plaintext', uri);
       this.#editor = editor.create(mount, {
         model,
         ariaLabel: this.editorLabel,
@@ -174,6 +174,8 @@ export class AbilityEditor extends LitElement {
       if (!this.isConnected || version !== this.#mountVersion) return;
       this.#language = language;
       this.#bindings = bindings;
+      // Register language support before selecting it for the model so Monaco activates tokenization.
+      editor.setModelLanguage(model, orm ? 'javascript' : 'typescript');
       const defaults = orm ? language.javascriptDefaults : language.typescriptDefaults;
       if (!orm) this.#completions = language.playgroundCompletions(uri);
       language.addEditorLibraries(defaults, bindings.files);

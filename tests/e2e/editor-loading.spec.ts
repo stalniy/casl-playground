@@ -13,3 +13,13 @@ test('editor renders before its type declarations start loading', async ({ page 
   await expect(page.getByRole('textbox', { name: 'CASL policy' })).toBeVisible();
   await expect.poll(() => [...loadedAfterRender].sort()).toEqual(['policy', 'tsMode']);
 });
+
+test('policy editor syntax colors its TypeScript tokens', async ({ page }) => {
+  await page.goto('/');
+  const editor = page.locator('casl-ability-editor');
+  await expect(page.getByRole('textbox', { name: 'CASL policy' })).toBeVisible();
+  const comment = editor.locator('.view-line .mtk3').first();
+  await expect(comment).toBeVisible();
+  const textColor = await editor.locator('.view-line .mtk1').first().evaluate(element => getComputedStyle(element).color);
+  await expect.poll(() => comment.evaluate(element => getComputedStyle(element).color)).not.toBe(textColor);
+});
