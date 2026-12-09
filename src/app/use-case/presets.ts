@@ -21,6 +21,25 @@ function call(action: string | string[], model: string, conditions?: string) {
 export function presetPolicy(type: ScenarioId, models: Model[]) {
   const marker = `// ACL type: ${type}\n`;
   if (type === 'actions') return marker + defaultPolicy(models);
+  if (type === 'rebac' && models.some(model => model.name === 'ProjectMembership') &&
+      models.some(model => model.name === 'Project')) {
+    return marker + `export function rulesFor(user: User, mode: RelationshipMode) {
+  const { can, cannot, build } = new AbilityBuilder(createMongoAbility);
+  can("read", "Workspace", { tenantId: user.tenantId });
+  can("read", "Project", { tenantId: user.tenantId });
+  can("read", "ProjectMembership", { project: { tenantId: user.tenantId } });
+  if (user.role === "admin") {
+    can("manage", "Workspace", { tenantId: user.tenantId });
+    can("manage", "Project", { tenantId: user.tenantId });
+  }
+  if (mode === "denormalized") {
+    can("update", "Project", { tenantId: user.tenantId, projectAdminIds: { $in: [user.id] } });
+  } else {
+    can("update", "Project", { tenantId: user.tenantId, memberships: { $elemMatch: { userId: user.id, role: "manager" } } });
+  }
+  return build();
+}`;
+  }
 
   const claims = type === 'claims';
   const lines = [

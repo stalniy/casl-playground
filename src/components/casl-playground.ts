@@ -121,7 +121,8 @@ export class CaslPlayground extends LitElement {
   get #ready() { return this.#runtime === 'ready'; }
 
   get #selection(): Selection {
-    return { session: this.#session, identity: this.identity, scenario: 'use-cases', relationships: 'sql' };
+    return { session: this.#session, identity: this.identity, scenario: 'use-cases',
+      relationships: this.#current?.relationshipApproach ?? 'sql' };
   }
 
   get #model() { return this.#current?.models.find(model => model.name === this.#modelName); }
@@ -404,6 +405,17 @@ export class CaslPlayground extends LitElement {
     }
   }
 
+  async #selectApproach(approach: 'denormalized' | 'sql') {
+    const active = this.#current;
+    if (!active?.relationshipApproach) return;
+    await this.#work(async () => {
+      const useCase = await this.#json<UseCase>({ method: 'PUT', path: `/use-cases/${active.id}/approach`,
+        body: json({ approach }) });
+      this.#remember(useCase);
+      await this.#refresh();
+    });
+  }
+
   async #savePolicy(restore = false, source = this.#policyDraft) {
     const active = this.#current;
     if (!active) return;
@@ -478,7 +490,9 @@ export class CaslPlayground extends LitElement {
     await this.#work(async () => {
       if (!this.#current) return;
       const path = row ? recordPath(this.#current.id, model, row) : recordsPath(this.#current.id, model.name);
-      const response = await this.#request({ method, path, body: values && json(values) }, 'write-record');
+      const submitted = method === 'POST' && this.#current.relationshipApproach && model.name === 'Project'
+        ? { ...values, projectAdminIds: [] } : values;
+      const response = await this.#request({ method, path, body: submitted && json(submitted) }, 'write-record');
       this.#inspector.select(response.headers.get('x-request-id') ?? undefined);
       await readResponse(response);
       this.#dialog = undefined;
@@ -491,7 +505,7 @@ export class CaslPlayground extends LitElement {
     const active = this.#current;
     const model = dialog.kind === 'record' && dialog.model ? dialog.model : this.#model;
     if (!active || !model) return;
-    const related = model.relations.flatMap(relation => {
+    const related = model.relations.filter(relation => relation.cardinality !== 'many').flatMap(relation => {
       const target = active.models.find(item => item.name === relation.target)!;
       return [target.name, ...target.relations.map(link => link.target)];
     });
@@ -638,6 +652,17 @@ export class CaslPlayground extends LitElement {
           </label>
         </div>
         ${selected ? scenarioDocsLink(selected, 'denormalized') : nothing}
+        ${this.#current?.relationshipApproach ? html`<label>Relationship approach<select
+              ?disabled=${this.#busy || !this.#ready}
+              @change=${(event: Event) => void this.#selectApproach((event.target as HTMLSelectElement).value as 'denormalized' | 'sql')}
+            ><option
+                value="denormalized"
+                ?selected=${this.#current.relationshipApproach === 'denormalized'}
+              >Denormalized</option>
+              <option
+                value="sql"
+                ?selected=${this.#current.relationshipApproach === 'sql'}
+              >SQL relations</option></select></label>` : nothing}
       </div>
     `;
     if (!this.#current) return html`${selector}<p class="meta">Apply a schema to edit this ability.</p>
@@ -682,7 +707,7 @@ export class CaslPlayground extends LitElement {
     const model = this.#model;
     if (!active) return html`<p class="empty">Apply a schema to open the generated application.</p>`;
     if (!model) return html`<p class="empty">The active schema has no exposed models.</p>`;
-    const ability = abilityFor(active.policy, this.identity, this.#users);
+    const ability = abilityFor(active.policy, this.identity, this.#users, active.relationshipApproach);
     const fields = model.fields.filter(field => !model.relations.some(relation =>
       relation.fields.indexOf(field.name) > 0)).slice(0, 5);
     const canCreate = model.operations.includes('create') && can(ability, 'create', model);
@@ -741,13 +766,14 @@ export class CaslPlayground extends LitElement {
           >
             <table class="case-table">
               <thead><tr>${fields.map(field => html`<th scope="col">${field.name}</th>`)}
+                  ${active.relationshipApproach && model.name === 'Project' ? html`<th scope="col">Manager members</th>` : nothing}
                   ${model.key.length ? html`<th
                       class="row-actions"
                       scope="col"
                     >Actions</th>` : nothing}</tr></thead>
               <tbody>${this.#rows.map(record => html`<tr>
                   ${fields.map(field => {
-              const relation = model.relations.find(item => item.fields[0] === field.name);
+              const relation = model.relations.find(item => item.cardinality !== 'many' && item.fields[0] === field.name);
               const target = relation && active.models.find(item => item.name === relation.target);
               const related = relation && target && relation.fields.every(name => record[name] != null)
                 ? this.#relatedRows[target.name]?.find(row => relation.fields.every((name, index) =>
@@ -767,6 +793,28 @@ export class CaslPlayground extends LitElement {
                     title=${text}
                   >${text}</span>` : text}</td>`;
             })}
+                  ${active.relationshipApproach && model.name === 'Project' ? html`<td>
+                      ${(Array.isArray(record.memberships) ? record.memberships as RecordData[] : []).map(member => html`<span>
+                          ${this.#users.find(user => user.id === member.userId)?.name ?? member.userId}
+                          ${this.#canManageProject(ability, record) ? html`<button
+                              type="button"
+                              class="danger"
+                              ?disabled=${this.#busy}
+                              aria-label=${`Remove ${member.userId}`}
+                              @click=${() => void this.#mutateMembership(record, String(member.userId), false)}
+                            >Remove</button>` : nothing}
+                        </span>`)}
+                      ${this.#canManageProject(ability, record) ? html`<select
+                          aria-label=${`Add manager to ${record.name}`}
+                          @change=${(event: Event) => {
+                  const select = event.target as HTMLSelectElement;
+                  if (select.value) void this.#mutateMembership(record, select.value, true);
+                }}
+                        ><option value="">Add manager…</option>
+                          ${this.#users.filter(user => user.tenantId === record.tenantId &&
+                  !(Array.isArray(record.memberships) && (record.memberships as RecordData[]).some(member => member.userId === user.id)))
+                  .map(user => html`<option value=${user.id}>${user.name}</option>`)}</select>` : nothing}
+                    </td>` : nothing}
             ${model.key.length ? html`<td class="row-actions">${keyedRow(record)
               ? html`<div class="row-action-buttons">${rowActions.filter(action => model.operations.includes(action.permission)).map(action => {
                 const allowed = can(ability, action.permission, model, record);
@@ -786,8 +834,33 @@ export class CaslPlayground extends LitElement {
       `;
   }
 
+  #canManageProject(ability: ReturnType<typeof abilityFor>, project: RecordData) {
+    const active = this.#current;
+    const workspace = this.#relatedRows.Workspace?.find(row => row.id === project.workspaceId);
+    const model = active?.models.find(item => item.name === 'Workspace');
+    return !!(workspace && model && can(ability, 'update', model, workspace) &&
+      workspace.tenantId === project.tenantId);
+  }
+
+  async #mutateMembership(project: RecordData, userId: string, member: boolean) {
+    const active = this.#current;
+    if (!active) return;
+    await this.#work(async () => {
+      try {
+        const response = await this.#request({ method: 'PATCH',
+          path: `/use-cases/${active.id}/projects/${encodeURIComponent(String(project.id))}/memberships`,
+          body: json({ userId, member }) }, 'edit-membership');
+        this.#inspector.select(response.headers.get('x-request-id') ?? undefined);
+        await readResponse(response);
+        this.#showStatus(member ? 'Manager added.' : 'Manager removed.');
+      } finally {
+        await this.#refresh();
+      }
+    });
+  }
+
   #renderRecordDetails(model: Model, row: RecordData, view: DialogActions): DialogContent {
-    const ability = abilityFor(this.#current!.policy, this.identity, this.#users);
+    const ability = abilityFor(this.#current!.policy, this.identity, this.#users, this.#current!.relationshipApproach);
     return {
       title: `${model.name} details`,
       body: html`<div class="record-details">
@@ -875,9 +948,11 @@ export class CaslPlayground extends LitElement {
         } : undefined;
       case 'record': {
         if (!model || !this.#current) return;
-        const ability = abilityFor(this.#current.policy, this.identity, this.#users);
+        const ability = abilityFor(this.#current.policy, this.identity, this.#users, this.#current.relationshipApproach);
+        const editableModel = this.#current.relationshipApproach && model.name === 'Project'
+          ? { ...model, fields: model.fields.filter(field => field.name !== 'projectAdminIds') } : model;
         const form = {
-          model, row: dialog.row, models: this.#current.models, choices: this.#choices, options: this.#relationOptions,
+          model: editableModel, row: dialog.row, models: this.#current.models, choices: this.#choices, options: this.#relationOptions,
           change: (key: string, value: string) => {
             this.#choices = { ...this.#choices, [key]: value };
             this.requestUpdate();
@@ -914,8 +989,8 @@ export class CaslPlayground extends LitElement {
         ${header(this.#runtime, this.theme, theme => { this.theme = theme; })}
         <main class="main">
           <div class="intro"><div>
-              <h1>Build a CASL use case</h1>
-              <p>Define a schema, run the generated app, and inspect its authorization decisions.</p>
+              <h1>Define once. Enforce everywhere</h1>
+              <p>From UI changes to API traces, with custom entities' schema and Ability definitions.</p>
             </div></div>
           ${this.#runtimeError ? html`<div
               class="error group result"

@@ -64,15 +64,35 @@ export function validateRecord(model: Model, record: RecordData, creating: boole
   return values;
 }
 
-async function select(connection: OrmConnection, model: Model, filter: Filter, single = false) {
+async function hydrate(connection: OrmConnection, models: Model[], model: Model, record: RecordData,
+  seen = new Set<string>()): Promise<RecordData> {
+  if (seen.has(model.name)) return record;
+  const next = new Set(seen).add(model.name);
+  const related: RecordData = {};
+  for (const relation of model.relations) {
+    const target = models.find(item => item.name === relation.target)!;
+    if (relation.fields.some(field => record[field] == null)) {
+      related[relation.name] = relation.cardinality === 'many' ? [] : null;
+      continue;
+    }
+    const filter = fieldFilter(target, relation.targetFields, relation.fields.map(field => record[field]));
+    const rows = await connection.query(`SELECT ${selectFields(target)} FROM ${quote(target.table)} WHERE ${filter.sql}`, filter.params);
+    const values = await Promise.all(rows.map(row => hydrate(connection, models, target, fromSql(target, row), next)));
+    related[relation.name] = relation.cardinality === 'many' ? values : values[0] ?? null;
+  }
+  return { ...record, ...related };
+}
+
+async function select(connection: OrmConnection, model: Model, filter: Filter, single = false, models?: Model[]) {
   const result = connection.records ? await connection.records.list(model, filter, single) : await connection.query(
     `SELECT ${selectFields(model)} FROM ${quote(model.table)} WHERE ${filter.sql}${single ? ' LIMIT 2' : ''}`, filter.params,
   );
-  return result.map(row => fromSql(model, row));
+  const records = result.map(row => fromSql(model, row));
+  return models ? Promise.all(records.map(row => hydrate(connection, models, model, row))) : records;
 }
 
-async function first(connection: OrmConnection, model: Model, filter: Filter) {
-  const records = await select(connection, model, filter, true);
+async function first(connection: OrmConnection, model: Model, filter: Filter, models?: Model[]) {
+  const records = await select(connection, model, filter, true, models);
   if (records.length > 1) problem(409, `The ${model.name} identifier matches more than one record.`);
   return records[0];
 }
@@ -104,6 +124,17 @@ interface RecordContext {
   trace: ExecutionTrace;
 }
 
+function needsHydration(ability: MongoAbility, model: Model) {
+  const hasRelation = (value: unknown): boolean => {
+    if (!value || typeof value !== 'object') return false;
+    if (Array.isArray(value)) return value.some(hasRelation);
+    return Object.entries(value).some(([key, child]) =>
+      model.relations.some(relation => key === relation.name || key.startsWith(`${relation.name}.`)) || hasRelation(child));
+  };
+  return (['read', 'create', 'update', 'delete'] as const).some(action =>
+    ability.rulesFor(action, model.name).some(rule => hasRelation(rule.conditions)));
+}
+
 function allowed(context: RecordContext, action: CrudAction, model: Model, attributes?: RecordData,
   state?: Parameters<typeof check>[5]) {
   if (!check(context.trace, context.ability, action, model, attributes, state)) {
@@ -113,8 +144,9 @@ function allowed(context: RecordContext, action: CrudAction, model: Model, attri
 
 async function readableRelation(context: RecordContext, target: Model, filter: Filter) {
   allowed(context, 'read', target);
-  const readable = predicate(context.trace, context.ability, 'read', target);
-  const selected = await first(context.connection, target, combined(readable, filter));
+  const readable = predicate(context.trace, context.ability, 'read', target, context.models);
+  const selected = await first(context.connection, target, combined(readable, filter),
+    needsHydration(context.ability, target) ? context.models : undefined);
   if (!selected) problem(403, `The selected ${target.name} record is unavailable to this identity.`);
   allowed(context, 'read', target, selected, 'Related record');
   return selected;
@@ -177,15 +209,16 @@ export async function executeRecord(
   context: RecordContext, model: Model, action: CrudAction, id: string | undefined, input?: unknown,
 ): Promise<RecordData | RecordData[] | undefined> {
   const { connection, trace, ability } = context;
+  const relatedModels = needsHydration(ability, model) ? context.models : undefined;
   if (!model.operations.includes(action) || (id !== undefined && !model.key.length)) {
     problem(405, model.reason ?? `The ${model.name} model does not support ${action}.`);
   }
   allowed(context, action, model);
   const identity = id === undefined ? undefined : recordId(model, id);
-  const filter = action === 'create' ? unrestricted : combined(predicate(trace, ability, action, model), identity);
+  const filter = action === 'create' ? unrestricted : combined(predicate(trace, ability, action, model, context.models), identity);
   if (action === 'read') {
-    if (!identity) return select(connection, model, filter);
-    const record = await first(connection, model, filter);
+    if (!identity) return select(connection, model, filter, false, relatedModels);
+    const record = await first(connection, model, filter, relatedModels);
     if (!record) problem(404, `No readable ${model.name} record matched the identifier.`);
     return record;
   }
@@ -198,16 +231,17 @@ export async function executeRecord(
         if (!model.relations.some(relation => relation.name === name)) throw new Error(`Unknown relation ${model.name}.${name}.`);
       }
       const related = [];
-      for (const relation of model.relations) {
+      for (const relation of model.relations.filter(item => item.cardinality !== 'many')) {
         const record = await applyRelation(context, relation, Object.hasOwn(assignments, relation.name) ? assignments[relation.name] : undefined, values);
         if (record) related.push([relation.name, record]);
       }
       const stored = await insertRecord(connection, model, values);
-      allowed(context, 'create', model, { ...Object.fromEntries(related), ...stored }, 'Proposed record');
-      return stored;
+      const complete = relatedModels ? await hydrate(connection, relatedModels, model, stored) : stored;
+      allowed(context, 'create', model, { ...Object.fromEntries(related), ...complete }, 'Proposed record');
+      return complete;
     }
 
-    const current = await first(connection, model, filter);
+    const current = await first(connection, model, filter, relatedModels);
     if (!current) problem(404, `No ${model.name} record matched the identifier and ${action} policy.`);
     allowed(context, action, model, current, 'Current record');
     if (action === 'delete') {
@@ -220,7 +254,7 @@ export async function executeRecord(
     const values = asObject(input, `Changes to ${model.name}`);
     const fields = validateRecord(model, values, false);
     const proposed = { ...current, ...values };
-    for (const relation of model.relations) {
+      for (const relation of model.relations.filter(item => item.cardinality !== 'many')) {
       if (relation.fields.some(field => JSON.stringify(current[field]) !== JSON.stringify(proposed[field]))) {
         await assignedRelation(context, relation, proposed);
       }
@@ -238,7 +272,7 @@ export async function executeRecord(
     if (!modified) problem(409, `SQLite did not update the ${model.name} record.`);
     const row = fromSql(model, modified);
     const stored = row && model.key.every(key => row[key] != null)
-      ? await first(connection, model, fieldFilter(model, model.key, model.key.map(key => row[key]))) : row;
+      ? await first(connection, model, fieldFilter(model, model.key, model.key.map(key => row[key])), relatedModels) : row;
     if (!stored) problem(409, `SQLite changed the ${model.name} identifier during the update.`);
     if (model.fields.some(field => field.generated) || JSON.stringify(stored) !== JSON.stringify(proposed)) {
       allowed(context, 'update', model, stored, 'Proposed record');

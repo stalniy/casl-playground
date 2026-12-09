@@ -120,3 +120,40 @@ export function defaultSeedSource(orm: Orm) {
 export function defaultConfig(orm: Orm = 'drizzle'): UseCaseConfig {
   return { name: 'Projects', orm, source: defaultSchemas[orm], seed: { mode: 'generated', source: defaultSeedSource(orm) } };
 }
+
+export function rebacConfig(): UseCaseConfig {
+  return {
+    name: 'Projects · ReBAC', orm: 'drizzle',
+    source: `export const Workspace = sqliteTable('workspaces', {
+  id: text().primaryKey(), name: text().notNull(), tenantId: text('tenant_id').notNull(),
+});
+export const Project = sqliteTable('projects', {
+  id: text().primaryKey(), name: text().notNull(), tenantId: text('tenant_id').notNull(),
+  workspaceId: text('workspace_id').notNull().references(() => Workspace.id),
+  projectAdminIds: text('project_admin_ids', { mode: 'json' }).notNull(),
+});
+export const ProjectMembership = sqliteTable('project_memberships', {
+  projectId: text('project_id').notNull().references(() => Project.id),
+  userId: text('user_id').notNull(), role: text().notNull(),
+}, table => [primaryKey({ columns: [table.projectId, table.userId] })]);`,
+    seed: { mode: 'manual', source: JSON.stringify({
+      Workspace: [
+        { id: 'platform', name: 'Platform', tenantId: 'tenant-1' },
+        { id: 'design', name: 'Design', tenantId: 'tenant-1' },
+        { id: 'orbit', name: 'Orbit', tenantId: 'tenant-2' },
+      ],
+      Project: [
+        { id: 'atlas', name: 'Atlas API', tenantId: 'tenant-1', workspaceId: 'platform', projectAdminIds: ['alice'] },
+        { id: 'studio', name: 'Design System', tenantId: 'tenant-1', workspaceId: 'design', projectAdminIds: ['alice'] },
+        { id: 'beacon', name: 'Beacon Dashboard', tenantId: 'tenant-1', workspaceId: 'platform', projectAdminIds: ['maya'] },
+        { id: 'orbit-launch', name: 'Orbit Launch', tenantId: 'tenant-2', workspaceId: 'orbit', projectAdminIds: ['noah'] },
+      ],
+      ProjectMembership: [
+        { projectId: 'atlas', userId: 'alice', role: 'manager' },
+        { projectId: 'studio', userId: 'alice', role: 'manager' },
+        { projectId: 'beacon', userId: 'maya', role: 'manager' },
+        { projectId: 'orbit-launch', userId: 'noah', role: 'manager' },
+      ],
+    }, null, 2) },
+  };
+}

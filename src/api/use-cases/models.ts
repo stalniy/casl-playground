@@ -104,7 +104,21 @@ export function describeModels(db: Database, mappings: Mapping[]): Model[] {
       let name = mapping.relationNames?.[group[0].from] ?? inferredName;
       if (model.fields.some(field => field.name === name)) name = `${name} relation`;
       if (model.relations.some(relation => relation.name === name)) name = `${name} (${foreignKey})`;
-      model.relations.push({ name, target: target.model.name, fields, targetFields });
+      model.relations.push({ name, target: target.model.name, fields, targetFields, cardinality: 'one' });
+    }
+  }
+  // SQLite foreign keys also describe the inverse side of a relation. Expose it
+  // for policy conditions, even when the ORM does not declare an inverse property.
+  for (const { model } of byMapping.values()) {
+    for (const relation of model.relations.filter(item => item.cardinality === 'one')) {
+      const target = byMapping.get(relation.target)!.model;
+      const base = model.name.startsWith(target.name) && model.name.length > target.name.length
+        ? model.name.slice(target.name.length) : model.name;
+      const name = base[0].toLowerCase() + base.slice(1) + 's';
+      if (!target.relations.some(item => item.name === name) && !target.fields.some(field => field.name === name)) {
+        target.relations.push({ name, target: model.name, fields: relation.targetFields,
+          targetFields: relation.fields, cardinality: 'many' });
+      }
     }
   }
   return Array.from(byMapping.values(), entry => entry.model);

@@ -22,7 +22,16 @@ const policyRule = z.strictObject({
 
 const legacyPolicy = z.strictObject({ editor: z.array(policyRule), reader: z.array(policyRule) });
 const legacyIds = new Map([['editor', 'alice'], ['reader', 'maya']]);
-const toSql = createSqlInterpreter({ ...allInterpreters });
+const toSql = createSqlInterpreter({
+  ...allInterpreters,
+  elemMatch: allInterpreters.some,
+  in(node: FieldCondition<unknown[]>, composer, context) {
+    if (node.field === 'projectAdminIds') {
+      return composer.sql`EXISTS (SELECT 1 FROM json_each(${composer.field(node.field)}) WHERE value IN (${composer.manyParams(node)}))`;
+    }
+    return allInterpreters.in(node, composer, context);
+  },
+});
 
 export function policySource(source: string, models?: Model[]) {
   const json = source.trimStart().startsWith('{');
@@ -48,43 +57,86 @@ function compile(rules: unknown) {
   return createMongoAbility(rules as RawRuleOf<MongoAbility>[]);
 }
 
-function translate(ability: MongoAbility, action: CrudAction, model: Model) {
+interface RelationSqlMetadata {
+  toColumnName(name: string): string;
+  resolveRelation(name: string): {
+    relatedTable: string; ownField: string[]; relatedField: string[]; metadata: RelationSqlMetadata;
+  } | undefined;
+}
+
+function relationAst(node: Condition, model: Model, models: Model[]): Condition {
+  if (node instanceof CompoundCondition) {
+    return new CompoundCondition(node.operator, node.value.map(child => relationAst(child, model, models)));
+  }
+  if (!(node instanceof FieldCondition)) return node;
+  const [head, ...tail] = node.field.split('.');
+  const relation = model.relations.find(item => item.name === head);
+  if (!relation) return node;
+  const target = models.find(item => item.name === relation.target)!;
+  if (tail.length) {
+    if (relation.cardinality === 'many') throw new Error(`Use $elemMatch for ${model.name}.${head}.`);
+    if (node.operator === 'ne' || node.operator === 'nin') {
+      throw new Error(`A negative condition on ${model.name}.${head} cannot match a missing relation consistently.`);
+    }
+    return new FieldCondition('is', head,
+      relationAst(new FieldCondition(node.operator, tail.join('.'), node.value), target, models));
+  }
+  if (node.operator === 'elemMatch') {
+    if (relation.cardinality !== 'many') throw new Error(`${model.name}.${head} is a to-one relation.`);
+    return new FieldCondition('some', head, relationAst(node.value as Condition, target, models));
+  }
+  if (node.operator === 'eq' && node.value && typeof node.value === 'object' && !Array.isArray(node.value)) {
+    if (relation.cardinality === 'many') throw new Error(`Use $elemMatch for ${model.name}.${head}.`);
+    const children = Object.entries(node.value).map(([field, value]) => {
+      if (value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).every(key => key.startsWith('$'))) {
+        return new CompoundCondition('and', Object.entries(value).map(([operator, operand]) => {
+          if (operator === '$ne' || operator === '$nin') {
+            throw new Error(`A negative condition on ${model.name}.${head} cannot match a missing relation consistently.`);
+          }
+          return relationAst(new FieldCondition(operator.slice(1), field, operand), target, models);
+        }));
+      }
+      return relationAst(new FieldCondition('eq', field, value), target, models);
+    });
+    return new FieldCondition('is', head, new CompoundCondition('and', children));
+  }
+  throw new Error(`Unsupported relation condition ${model.name}.${head}.`);
+}
+
+function translate(ability: MongoAbility, action: CrudAction, model: Model, models: Model[]) {
   const ast = rulesToAST(ability, action, model.name);
   if (!ast) return { sql: '0 = 1', params: [] as SqlValue[] };
   if (ast.operator === 'and' && Array.isArray(ast.value) && !ast.value.length) return { sql: '1 = 1', params: [] as SqlValue[] };
-  const [sql, params] = toSql(ast, {
-    ...sqlite, alias: model.table, escapeIdentifier: quote,
-    metadata: {
-      toColumnName(name) {
-        const field = model.fields.find(field => field.name === name);
-        if (!field) throw new Error(`Unknown policy field ${model.name}.${name}.`);
-        return field.column;
-      },
+  const metadata = (current: Model): RelationSqlMetadata => ({
+    toColumnName(name) {
+      const field = current.fields.find(field => field.name === name);
+      if (!field) throw new Error(`Unknown policy field ${current.name}.${name}.`);
+      return field.column;
+    },
+    resolveRelation(name) {
+      const relation = current.relations.find(item => item.name === name);
+      if (!relation) return undefined;
+      const target = models.find(item => item.name === relation.target)!;
+      return {
+        relatedTable: target.table,
+        ownField: relation.fields.map(name => current.fields.find(field => field.name === name)!.column),
+        relatedField: relation.targetFields.map(name => target.fields.find(field => field.name === name)!.column),
+        metadata: metadata(target),
+      };
     },
   });
+  const [sql, params] = toSql(relationAst(ast, model, models), {
+    ...sqlite, alias: model.table, escapeIdentifier: quote,
+    metadata: metadata(model),
+  });
   return { sql, params: params.map(value => typeof value === 'boolean' ? Number(value) : value) as SqlValue[] };
-}
-
-function validateCreateFields(condition: Condition | null, model: Model, models: Model[]) {
-  if (condition instanceof CompoundCondition) {
-    for (const child of condition.value) validateCreateFields(child, model, models);
-  } else if (condition instanceof FieldCondition) {
-    const field = model.fields.find(field => field.name === condition.field);
-    const path = condition.field.split('.');
-    const jsonField = model.fields.find(field => field.name === path[0] && field.type === 'json');
-    const relation = model.relations.find(relation => relation.name === path[0]);
-    const related = relation && models.find(model => model.name === relation.target);
-    if (!field && !jsonField && !related?.fields.some(field => field.name === path[1] && path.length === 2)) {
-      throw new Error(`Unknown policy field ${model.name}.${condition.field}.`);
-    }
-  }
 }
 
 export function validatePolicy(source: string, models: Model[], users: readonly Identity[] = useCaseIdentities) {
   const code = policySource(source, models);
   const build = compileUseCaseAbility(code);
-  for (const identity of users) {
-    const rules = build(identity).rules;
+  for (const identity of users) for (const mode of ['denormalized', 'sql'] as const) {
+    const rules = build(identity, mode).rules;
     for (const [index, rawRule] of rules.entries()) {
       try {
         const parsedRule = policyRule.parse(rawRule);
@@ -98,19 +150,15 @@ export function validatePolicy(source: string, models: Model[], users: readonly 
               // Check every rule, including rules that later rules would otherwise mask.
               const ability = compile([{ ...parsedRule, inverted: false, action, subject: model.name }]);
               ability.relevantRuleFor(action, subject(model.name, {}));
-              if (action === 'create') {
-                validateCreateFields(rulesToAST(ability, action, model.name), model, models);
-              } else {
-                const { sql, params } = translate(ability, action === 'manage' ? 'read' : action, model);
-                if (!sql || params.some(value => value !== null && typeof value === 'object' && !(value instanceof Uint8Array))) {
-                  throw new Error('The condition does not translate to SQLite scalar bindings.');
-                }
+              const { sql, params } = translate(ability, action === 'manage' ? 'read' : action, model, models);
+              if (!sql || params.some(value => value !== null && typeof value === 'object' && !(value instanceof Uint8Array))) {
+                throw new Error('The condition does not translate to SQLite scalar bindings.');
               }
             }
           }
         }
       } catch (error) {
-        throw new Error(`${identity.id} rule ${index + 1}. ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+        throw new Error(`${identity.id} (${mode}) rule ${index + 1}. ${error instanceof Error ? error.message : String(error)}`, { cause: error });
       }
     }
   }
@@ -136,8 +184,8 @@ export function check(
   return decision.allowed;
 }
 
-export function predicate(trace: ExecutionTrace, ability: MongoAbility, action: CrudAction, model: Model) {
-  const translated = translate(ability, action, model);
+export function predicate(trace: ExecutionTrace, ability: MongoAbility, action: CrudAction, model: Model, models: Model[]) {
+  const translated = translate(ability, action, model, models);
   const filter: PredicateTrace = {
     stage: 'sql-filter', scenario: 'use-cases', action, subject: model.name,
     relevantRules: ability.rulesFor(action, model.name).map(rule => rule.origin),

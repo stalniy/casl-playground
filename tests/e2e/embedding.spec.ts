@@ -19,6 +19,8 @@ test('embedded use cases honor their initial preset and identity and keep record
   const first = instance(page, 'embed-example');
   await expect(first).toHaveAttribute('mode', 'compact');
   await expect(first.getByRole('combobox', { name: 'ACL type' })).toHaveValue('rebac');
+  await expect(first.getByRole('button', { name: 'Create Workspace' })).toBeDisabled();
+  await first.getByRole('combobox', { name: 'Acting identity' }).selectOption('eli');
   await expect(first.getByRole('button', { name: 'Create Workspace' })).toBeEnabled();
 
   const second = await embed(page, 'second-embed', {
@@ -30,7 +32,9 @@ test('embedded use cases honor their initial preset and identity and keep record
   await expect(second).toHaveAttribute('theme', 'dark');
 
   await first.getByRole('button', { name: 'Create Workspace' }).click();
-  await first.getByRole('dialog').getByLabel('name').fill('Isolated workspace');
+  await first.getByRole('dialog').getByRole('textbox', { name: /^id\b/ }).fill('isolated-workspace');
+  await first.getByRole('dialog').getByRole('textbox', { name: /^name\b/ }).fill('Isolated workspace');
+  await first.getByRole('dialog').getByRole('textbox', { name: /^tenantId\b/ }).fill('tenant-1');
   await first.getByRole('button', { name: 'Create record' }).click();
   await expect(first.getByRole('cell', { name: 'Isolated workspace' })).toBeVisible();
   await expect(second.getByRole('cell', { name: 'Isolated workspace' })).toHaveCount(0);

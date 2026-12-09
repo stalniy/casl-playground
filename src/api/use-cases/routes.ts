@@ -6,6 +6,8 @@ import { identifier, validate } from '../validation';
 import { aclTypes } from '../../app/use-case/presets';
 import { abilityFor } from '../../app/use-case/policy';
 import { executeRecord, problem } from './records';
+import { transaction } from './records';
+import { check } from './policy';
 import { configSchema, type UseCases } from './store';
 import type { CrudAction } from '../../app/use-case/types';
 
@@ -23,6 +25,7 @@ const userInput = z.strictObject({
   role: z.enum(roles),
   tenantId: identifier,
 });
+const membershipInput = z.strictObject({ userId: identifier, member: z.boolean() });
 
 async function input(c: ApiContext) {
   return c.req.json().catch(() => problem(400, 'Expected a JSON request body.'));
@@ -75,6 +78,50 @@ export function registerUseCases(app: Api, cases: UseCases) {
     return c.json(await validated(() => cases.policy(session(c), caseId(c), c.env.trace, source)));
   });
   app.delete('/use-cases/:id/policy', async c => c.json(await cases.policy(session(c), caseId(c), c.env.trace)));
+  app.put('/use-cases/:id/approach', async c => {
+    const { approach } = validate(z.strictObject({ approach: z.enum(['denormalized', 'sql']) }), await input(c));
+    return c.json(await cases.approach(session(c), caseId(c), c.env.trace, approach));
+  });
+
+  app.patch('/use-cases/:id/projects/:project/memberships', async c => {
+    const { userId, member } = validate(membershipInput, await input(c));
+    const requested = c.req.header('x-playground-identity') ?? '';
+    const actor = await cases.findUser(session(c), requested);
+    c.env.trace.steps.push({ kind: 'identity', requested, user: actor ?? null });
+    if (!actor) throw new HTTPException(401, { message: 'Unknown use case identity.' });
+    const target = await cases.findUser(session(c), userId);
+    if (!target) problem(404, 'Unknown membership user.');
+    const projectId = validate(identifier, c.req.param('project'));
+    const result = await cases.use(session(c), caseId(c), c.env.trace, async (connection, useCase, save) => {
+      if (!useCase.relationshipApproach) problem(404, 'Membership editing is unavailable for this use case.');
+      const project = (await connection.query('SELECT * FROM projects WHERE id = ?', [projectId]))[0];
+      if (!project) problem(404, 'Project not found.');
+      const workspace = (await connection.query('SELECT * FROM workspaces WHERE id = ?', [project.workspace_id as string]))[0];
+      if (!workspace) problem(404, 'Parent workspace not found.');
+      const workspaceModel = useCase.models.find(model => model.name === 'Workspace')!;
+      const ability = abilityFor(useCase.policy, actor, [actor], useCase.relationshipApproach);
+      if (!check(c.env.trace, ability, 'update', workspaceModel, {
+        id: workspace.id, name: workspace.name, tenantId: workspace.tenant_id,
+      }, 'Current record')) problem(403, 'You cannot manage the parent workspace.');
+      if (project.tenant_id !== actor.tenantId || project.tenant_id !== target.tenantId ||
+          workspace.tenant_id !== project.tenant_id) problem(403, 'Membership users must belong to the project tenant.');
+      await transaction(connection, async () => {
+        if (member) await connection.query(
+          'INSERT INTO project_memberships (project_id, user_id, role) VALUES (?, ?, ?) ON CONFLICT(project_id, user_id) DO UPDATE SET role = excluded.role',
+          [projectId, userId, 'manager']);
+        else await connection.query('DELETE FROM project_memberships WHERE project_id = ? AND user_id = ?', [projectId, userId]);
+        const members = await connection.query('SELECT user_id FROM project_memberships WHERE project_id = ? AND role = ? ORDER BY user_id',
+          [projectId, 'manager']);
+        await connection.query('UPDATE projects SET project_admin_ids = ? WHERE id = ?', [
+          JSON.stringify(members.map(row => row.user_id)), projectId,
+        ]);
+      });
+      save();
+      return { projectId, members: (await connection.query(
+        'SELECT user_id AS userId, role FROM project_memberships WHERE project_id = ? ORDER BY user_id', [projectId])) };
+    });
+    return c.json(result);
+  });
 
   const records = async (c: ApiContext) => {
     const name = c.req.param('model');
@@ -101,7 +148,17 @@ export function registerUseCases(app: Api, cases: UseCases) {
     const result = await cases.use(session(c), caseId(c), trace, async (connection, useCase, save) => {
       const model = useCase.models.find(model => model.name === name);
       if (!model) return problem(404, `Unknown model ${name} in the active schema.`);
-      const context = { connection, models: useCase.models, ability: abilityFor(useCase.policy, user), trace };
+      if (useCase.relationshipApproach && action !== 'read') {
+        if (name === 'ProjectMembership') return problem(422, 'Edit ReBAC memberships through the project membership endpoint.');
+        if (name === 'Project' && body && typeof body === 'object' && !Array.isArray(body) &&
+            Object.hasOwn(body, 'projectAdminIds') &&
+            (action !== 'create' || !Array.isArray((body as Record<string, unknown>).projectAdminIds) ||
+              ((body as Record<string, unknown>).projectAdminIds as unknown[]).length > 0)) {
+          return problem(422, 'Project manager IDs are maintained by membership edits.');
+        }
+      }
+      const mode = useCase.relationshipApproach && c.req.header('x-playground-relationships') === 'sql' ? 'sql' : 'denormalized';
+      const context = { connection, models: useCase.models, ability: abilityFor(useCase.policy, user, [user], mode), trace };
       const result = await validated(() => executeRecord(context, model, action, id, body));
       if (action !== 'read') save();
       return result;

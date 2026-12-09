@@ -3,7 +3,13 @@ import { expect, test } from 'vitest';
 import type { SnapshotCatalog } from '../src/api/db/snapshots';
 import type { ExecutionTrace } from '../src/api/trace';
 import { defaultConfig } from '../src/app/use-case/defaults';
+import { ormNames, type Orm } from '../src/app/use-case/types';
 import { UseCases } from '../src/api/use-cases/store';
+import { abilityFor } from '../src/app/use-case/policy';
+import { executeRecord } from '../src/api/use-cases/records';
+import { Hono } from 'hono';
+import type { Environment } from '../src/api/context';
+import { registerUseCases } from '../src/api/use-cases/routes';
 
 const trace = (): ExecutionTrace => ({ authorization: [], steps: [], sql: [] });
 
@@ -78,4 +84,165 @@ test('generated seeds repeat for the same configuration', async () => {
   legacy.source = legacy.source.replaceAll('export const ', 'const ') + '\nreturn { models: { Workspace, Project } };';
   await cases.apply('session', 'legacy', legacy, trace(), {});
   expect(await projects('legacy')).toEqual(await projects('first'));
+});
+
+test('ReBAC starter switches policy predicates over the same membership data', async () => {
+  const sqlite = await initSqlJs();
+  const values = new Map<string, Uint8Array>();
+  let writeFails = false;
+  const cases = new UseCases(async () => sqlite, {
+    read: async key => values.get(key), write: async (key, value) => {
+      if (writeFails) throw new Error('test save failure');
+      values.set(key, value);
+    },
+    keys: async prefix => [...values.keys()].filter(key => key.startsWith(prefix)), clear: async () => values.clear(),
+  });
+  const useCase = await cases.starter('rebac', trace(), 'rebac');
+  expect(useCase.relationshipApproach).toBe('denormalized');
+  const project = useCase.models.find(model => model.name === 'Project')!;
+  const list = (mode: 'denormalized' | 'sql') => cases.use('rebac', 'starter', trace(), (connection, active) =>
+    executeRecord({ connection, models: active.models, ability: abilityFor(active.policy, 'maya', undefined, mode), trace: trace() },
+      project, 'update', 'beacon', {}));
+  expect((await list('denormalized') as Record<string, unknown>).id).toBe('beacon');
+  expect((await list('sql') as Record<string, unknown>).id).toBe('beacon');
+  const predicateFor = async (mode: 'denormalized' | 'sql') => {
+    const execution = trace();
+    await cases.use('rebac', 'starter', execution, (connection, active) => executeRecord({
+      connection, models: active.models, ability: abilityFor(active.policy, 'maya', undefined, mode), trace: execution,
+    }, project, 'update', 'beacon', {}));
+    return execution.authorization.find(entry => entry.stage === 'sql-filter')!;
+  };
+  const denormalized = await predicateFor('denormalized');
+  const normalized = await predicateFor('sql');
+  expect(denormalized.predicate).toContain('json_each');
+  expect(normalized.predicate).toContain('project_memberships');
+  expect(denormalized.params).toContain('maya');
+  expect(normalized.params).toContain('maya');
+  const updateAs = (identity: string, mode: 'denormalized' | 'sql', id: string) =>
+    cases.use('rebac', 'starter', trace(), (connection, active) => executeRecord({
+      connection, models: active.models, ability: abilityFor(active.policy, identity, undefined, mode), trace: trace(),
+    }, project, 'update', id, {}));
+  for (const mode of ['denormalized', 'sql'] as const) {
+    await expect(updateAs('maya', mode, 'atlas')).rejects.toThrow();
+    expect((await updateAs('eli', mode, 'atlas') as Record<string, unknown>).id).toBe('atlas');
+    await expect(updateAs('eli', mode, 'orbit-launch')).rejects.toThrow();
+  }
+  const membershipModel = useCase.models.find(model => model.name === 'ProjectMembership')!;
+  const visibleMemberships = await cases.use('rebac', 'starter', trace(), (connection, active) =>
+    executeRecord({ connection, models: active.models, ability: abilityFor(active.policy, 'maya'), trace: trace() },
+      membershipModel, 'read', undefined));
+  expect(visibleMemberships).toHaveLength(3);
+  const switched = await cases.approach('rebac', 'starter', trace(), 'sql');
+  expect(switched.relationshipApproach).toBe('sql');
+  expect((await cases.get('rebac', 'starter')).relationshipApproach).toBe('sql');
+  const imported = await cases.import('rebac', await cases.export('rebac', 'starter'));
+  expect(imported.relationshipApproach).toBe('sql');
+  await expect(cases.policy('rebac', 'starter', trace(), `export function rulesFor(user: User, mode: RelationshipMode) {
+    const { can, build } = new AbilityBuilder(createMongoAbility);
+    if (mode === "sql") can("read", "Project", { unsupported: user.id });
+    return build();
+  }`)).rejects.toThrow('Unknown policy field');
+  expect((await cases.get('rebac', 'starter')).relationshipApproach).toBe('sql');
+
+  const app = new Hono<Environment>();
+  registerUseCases(app, cases);
+  const edit = (identity: string, userId: string, member: boolean) => app.request(
+    '/use-cases/starter/projects/atlas/memberships', {
+      method: 'PATCH', headers: { 'x-playground-session': 'rebac', 'x-playground-identity': identity,
+        'content-type': 'application/json' }, body: JSON.stringify({ userId, member }),
+    }, { trace: trace() },
+  );
+  expect((await edit('alice', 'maya', true)).status).toBe(403);
+  expect((await edit('eli', 'noah', true)).status).toBe(403);
+  expect((await edit('eli', 'maya', true)).status).toBe(200);
+  for (const mode of ['denormalized', 'sql'] as const) {
+    expect((await updateAs('maya', mode, 'atlas') as Record<string, unknown>).id).toBe('atlas');
+  }
+  expect((await edit('eli', 'maya', true)).status).toBe(200);
+  const members = () => cases.use('rebac', 'starter', trace(), connection => connection.query(
+    'SELECT user_id FROM project_memberships WHERE project_id = ? ORDER BY user_id', ['atlas']));
+  expect((await members()).map(row => row.user_id)).toEqual(['alice', 'maya']);
+  expect((await cases.use('rebac', 'starter', trace(), connection => connection.query(
+    'SELECT project_admin_ids FROM projects WHERE id = ?', ['atlas'])))[0].project_admin_ids).toBe('["alice","maya"]');
+  expect((await edit('eli', 'maya', false)).status).toBe(200);
+  expect((await members()).map(row => row.user_id)).toEqual(['alice']);
+  writeFails = true;
+  expect((await edit('eli', 'maya', true)).status).toBe(500);
+  expect((await members()).map(row => row.user_id)).toEqual(['alice']);
+  writeFails = false;
+  for (const mode of ['denormalized', 'sql'] as const) {
+    await expect(updateAs('maya', mode, 'atlas')).rejects.toThrow();
+  }
+});
+
+test.each(Object.keys(ormNames) as Orm[])('%s uses related parent state for SQL and object checks', async orm => {
+  const sqlite = await initSqlJs();
+  const values = new Map<string, Uint8Array>();
+  const cases = new UseCases(async () => sqlite, {
+    read: async key => values.get(key), write: async (key, value) => { values.set(key, value); },
+    keys: async prefix => [...values.keys()].filter(key => key.startsWith(prefix)), clear: async () => values.clear(),
+  });
+  const policy = `export function rulesFor(user: User) {
+    const { can, build } = new AbilityBuilder(createMongoAbility);
+    can("read", "Project", { workspace: { name: "name 1" } });
+    return build();
+  }`;
+  const active = await cases.apply('relations', orm, defaultConfig(orm), trace(), { policy });
+  const model = active.models.find(item => item.name === 'Project')!;
+  const execution = trace();
+  const visible = await cases.use('relations', orm, execution, (connection, useCase) =>
+    executeRecord({ connection, models: useCase.models, ability: abilityFor(useCase.policy, 'maya'), trace: execution },
+      model, 'read', undefined));
+  expect(visible).toHaveLength(1);
+  expect((visible as Record<string, unknown>[])[0].workspace).toMatchObject({ name: 'name 1' });
+  expect(execution.authorization.some(entry => entry.stage === 'sql-filter' && entry.predicate.includes('EXISTS'))).toBe(true);
+});
+
+test('a to-many relation requires one row to satisfy the whole condition', async () => {
+  const sqlite = await initSqlJs();
+  const values = new Map<string, Uint8Array>();
+  const cases = new UseCases(async () => sqlite, {
+    read: async key => values.get(key), write: async (key, value) => { values.set(key, value); },
+    keys: async prefix => [...values.keys()].filter(key => key.startsWith(prefix)), clear: async () => values.clear(),
+  });
+  const config = {
+    ...defaultConfig(),
+    source: `export const Workspace = sqliteTable('workspaces', {
+      id: integer().primaryKey(), state: text().notNull(),
+    });
+    export const Project = sqliteTable('projects', {
+      id: integer().primaryKey(), workspaceId: integer('workspace_id').references(() => Workspace.id),
+    });
+    export const Grant = sqliteTable('grants', {
+      id: integer().primaryKey(), projectId: integer('project_id').notNull().references(() => Project.id),
+      userId: text('user_id').notNull(), role: text().notNull(),
+    });`,
+    seed: { mode: 'manual' as const, source: JSON.stringify({
+      Workspace: [{ id: 1, state: 'open' }],
+      Project: [{ id: 1, workspaceId: 1 }, { id: 2, workspaceId: null }],
+      Grant: [
+        { id: 1, projectId: 1, userId: 'maya', role: 'viewer' },
+        { id: 2, projectId: 1, userId: 'alice', role: 'manager' },
+      ],
+    }) },
+  };
+  const policy = `export function rulesFor(user: User) {
+    const { can, build } = new AbilityBuilder(createMongoAbility);
+    can("read", "Project", { workspace: { state: "open" } });
+    can("update", "Project", { grants: { $elemMatch: { userId: user.id, role: "manager" } } });
+    return build();
+  }`;
+  const active = await cases.apply('relations', 'many', config, trace(), { policy });
+  const project = active.models.find(item => item.name === 'Project')!;
+  const run = (action: 'read' | 'update', id?: string) => cases.use('relations', 'many', trace(),
+    (connection, useCase) => executeRecord({ connection, models: useCase.models,
+      ability: abilityFor(useCase.policy, 'maya'), trace: trace() }, project, action, id, action === 'update' ? {} : undefined));
+  expect((await run('read') as Record<string, unknown>[]).map(row => row.id)).toEqual([1]);
+  await expect(run('read', '2')).rejects.toThrow();
+  await expect(run('update', '1')).rejects.toThrow();
+  await cases.use('relations', 'many', trace(), async (connection, _case, save) => {
+    await connection.query('INSERT INTO grants (id, project_id, user_id, role) VALUES (?, ?, ?, ?)', [3, 1, 'maya', 'manager']);
+    save();
+  });
+  expect((await run('update', '1') as Record<string, unknown>).id).toBe(1);
 });

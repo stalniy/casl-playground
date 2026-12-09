@@ -18,7 +18,7 @@ function generatedRecord(model: Model, index: number, stored: Map<string, Record
   const values: RecordData = Object.fromEntries(model.fields
     .filter(field => !field.generated && (!field.defaulted || !field.primary))
     .map(field => [field.name, example(field, index)]));
-  for (const relation of model.relations) {
+  for (const relation of model.relations.filter(item => item.cardinality !== 'many')) {
     const choices = stored.get(relation.target) ?? [];
     const related = choices[(index - 1) % choices.length];
     for (const [position, field] of relation.fields.entries()) {
@@ -33,7 +33,7 @@ function dependencyOrder(models: Model[]) {
   const pending = [...models];
   const ordered: Model[] = [];
   while (pending.length) {
-    const next = pending.findIndex(model => model.relations.every(relation =>
+    const next = pending.findIndex(model => model.relations.filter(item => item.cardinality !== 'many').every(relation =>
       relation.target === model.name || !pending.some(target => target.name === relation.target)));
     ordered.push(pending.splice(next < 0 ? 0 : next, 1)[0]);
   }

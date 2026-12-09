@@ -36,6 +36,7 @@ export interface Relation {
   target: string;
   fields: string[];
   targetFields: string[];
+  cardinality?: 'one' | 'many';
 }
 
 export interface Model {
@@ -55,6 +56,7 @@ export interface UseCase {
   policy: string;
   warnings: string[];
   revision: string;
+  relationshipApproach?: 'denormalized' | 'sql';
 }
 
 export function recordsPath(id: string, model: string) {

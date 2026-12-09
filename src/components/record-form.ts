@@ -102,7 +102,7 @@ function assignment(row: RecordData | undefined, fields: string[]) {
 }
 
 function formRelations(view: FormView, model: Model, prefix: string, row?: RecordData, inline = false): TemplateResult[] {
-  return model.relations.map(relation => {
+  return model.relations.filter(relation => relation.cardinality !== 'many').map(relation => {
     const target = view.models.find(item => item.name === relation.target)!;
     const label = model.relations.some(link => link !== relation && link.target === relation.target)
       ? `${relation.name} (${target.name})` : target.name;
@@ -146,7 +146,7 @@ function formRelations(view: FormView, model: Model, prefix: string, row?: Recor
 
 function renderFields(view: FormView, model: Model, prefix: string, row?: RecordData, inline = false): TemplateResult {
   return html`<div class="record-fields">
-      ${formFields(model, prefix, row, model.relations.flatMap(relation => relation.fields))}
+      ${formFields(model, prefix, row, model.relations.filter(relation => relation.cardinality !== 'many').flatMap(relation => relation.fields))}
       ${formRelations(view, model, prefix, row, inline)}
     </div>`;
 }
@@ -157,7 +157,7 @@ export function recordForm(view: FormView) {
 
 function collectValues(view: FormView, data: FormData, model: Model, prefix: string, row?: RecordData) {
   const values = formValues(data, model, prefix, row);
-  for (const relation of model.relations) {
+  for (const relation of model.relations.filter(relation => relation.cardinality !== 'many')) {
     const selection = data.get(relationInput(prefix, relation));
     if (typeof selection !== 'string' || selection === 'create' || selection === assignment(row, relation.fields)) continue;
     if (selection === '') {
@@ -174,7 +174,7 @@ function collectValues(view: FormView, data: FormData, model: Model, prefix: str
 
 export function recordValues(view: FormView, data: FormData) {
   const values = collectValues(view, data, view.model, 'record', view.row);
-  const inline = view.model.relations.flatMap(relation => {
+  const inline = view.model.relations.filter(relation => relation.cardinality !== 'many').flatMap(relation => {
     if (data.get(relationInput('record', relation)) !== 'create') return [];
     const target = view.models.find(model => model.name === relation.target)!;
     return [[relation.name, { create: collectValues(view, data, target, `related:${relation.name}`) }]];

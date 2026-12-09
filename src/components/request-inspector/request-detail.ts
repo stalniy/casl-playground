@@ -38,6 +38,8 @@ export function requestDetail(view: RequestDetailView) {
           <div class="group result">
             ${statusPill(selected.status)}
             <span class="pill">${selected.scenario} · ${selected.identity}</span>
+            ${new URL(selected.url).pathname.includes('/use-cases/') && selected.request.headers['x-playground-relationships']
+              ? html`<span class="pill">${selected.request.headers['x-playground-relationships'] === 'sql' ? 'SQL relations' : 'Denormalized'}</span>` : ''}
             <span class="pill" title=${selected.id}>${selected.id.slice(0, 8)}</span>
           </div>
             ${keyed(view.detail, html`<div class="tab-enter">${view.detail === 'Trace' ? executionTimeline(selected) : headersAndBody(selected)}</div>`)}

@@ -116,7 +116,9 @@ function compileSchema(source: string, bindings: string[]) {
 }
 
 function readSchema(source: string, bindings: Record<string, unknown>): Schema {
-  const schema = compileSchema(source, Object.keys(bindings))(...Object.values(bindings));
+  const available = Object.entries(bindings).filter(([name]) => /^[A-Za-z_$][\w$]*$/.test(name) &&
+    !['default', 'export', 'import', 'class', 'function', 'return', 'new', 'const', 'let', 'var'].includes(name));
+  const schema = compileSchema(source, available.map(([name]) => name))(...available.map(([, value]) => value));
   if (!schema || !schema.models || typeof schema.models !== 'object' || Array.isArray(schema.models)) {
     throw new Error('Export models by their CASL subject names.');
   }

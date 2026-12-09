@@ -3,8 +3,8 @@ import { z } from 'zod';
 import { HTTPException } from 'hono/http-exception';
 import { roles, type Identity, type ScenarioId, type UserDirectory } from '../../app/domain';
 import type { SnapshotCatalog } from '../db/snapshots';
-import { defaultConfig } from '../../app/use-case/defaults';
-import { presetPolicy } from '../../app/use-case/presets';
+import { defaultConfig, rebacConfig } from '../../app/use-case/defaults';
+import { policyAclType, presetPolicy } from '../../app/use-case/presets';
 import { useCaseIdentities } from '../../app/use-case/types';
 import type { ExecutionTrace } from '../trace';
 import { describeModels, snapshotTable } from './models';
@@ -40,6 +40,7 @@ const modelMapping = z.strictObject({
 
 const metadataSchema = z.strictObject({
   revision: z.string(), config: configSchema, policy: z.string(), warnings: z.array(z.string()), mappings: z.array(modelMapping),
+  relationshipApproach: z.enum(['denormalized', 'sql']).optional(),
 });
 
 type Metadata = z.infer<typeof metadataSchema>;
@@ -57,12 +58,13 @@ function readMetadata(db: Database) {
 function metadataFor(useCase: UseCase): Metadata {
   return {
     revision: useCase.revision, config: useCase.config, policy: useCase.policy, warnings: useCase.warnings,
+    relationshipApproach: useCase.relationshipApproach,
     mappings: useCase.models.map(model => ({
       name: model.name, table: model.table,
       key: model.key.map(key => model.fields.find(field => field.name === key)!.column),
       fields: Object.fromEntries(model.fields.map(field => [field.name, field.column])),
       types: Object.fromEntries(model.fields.map(field => [field.name, field.type])),
-      relationNames: Object.fromEntries(model.relations.map(relation => [
+      relationNames: Object.fromEntries(model.relations.filter(relation => relation.cardinality !== 'many').map(relation => [
         model.fields.find(field => field.name === relation.fields[0])!.column, relation.name,
       ])),
     })),
@@ -71,7 +73,8 @@ function metadataFor(useCase: UseCase): Metadata {
 
 function restore(db: Database, id: string, metadata: Metadata): UseCase {
   const models = describeModels(db, metadata.mappings);
-  return { id, models, config: metadata.config, policy: policySource(metadata.policy, models), warnings: metadata.warnings, revision: metadata.revision };
+  return { id, models, config: metadata.config, policy: policySource(metadata.policy, models), warnings: metadata.warnings,
+    revision: metadata.revision, relationshipApproach: metadata.relationshipApproach };
 }
 
 export class UseCases {
@@ -206,6 +209,11 @@ export class UseCases {
         useCase = restore(connection.db, id, metadata);
         useCase.policy = source === undefined ? defaultPolicy(useCase.models)
           : validatePolicy(source, useCase.models, directory.users);
+        const preset = policyAclType(useCase.policy);
+        if (preset && preset !== 'rebac') useCase.relationshipApproach = undefined;
+        if (preset === 'rebac' && useCase.models.some(model => model.name === 'ProjectMembership')) {
+          useCase.relationshipApproach ??= 'denormalized';
+        }
         useCase.revision = crypto.randomUUID();
         snapshot = this.#snapshot(connection, useCase);
       } finally {
@@ -216,8 +224,28 @@ export class UseCases {
     });
   }
 
+  approach(session: string, id: string, trace: ExecutionTrace, approach: 'denormalized' | 'sql') {
+    return this.#serial(session, id, async key => {
+      const [sqlite, data] = await Promise.all([this.sqlite(), this.#storage(key)]);
+      const metadata = this.#inspect(sqlite, data, readMetadata);
+      const connection = await connectOrm(sqlite, metadata.config.orm, trace, data);
+      let useCase: UseCase;
+      let snapshot: Uint8Array;
+      try {
+        useCase = restore(connection.db, id, metadata);
+        if (!useCase.relationshipApproach) return problem(409, 'Relationship approach applies only to a ReBAC use case.');
+        useCase.relationshipApproach = approach;
+        snapshot = this.#snapshot(connection, useCase);
+      } finally {
+        await connection.close();
+      }
+      await this.#persist(key, snapshot);
+      return useCase;
+    });
+  }
+
   starter(session: string, trace: ExecutionTrace, preset: ScenarioId) {
-    return this.apply(session, 'starter', defaultConfig(), trace, { preset, openExisting: true });
+    return this.apply(session, 'starter', preset === 'rebac' ? rebacConfig() : defaultConfig(), trace, { preset, openExisting: true });
   }
 
   apply(session: string, id: string, config: UseCaseConfig, trace: ExecutionTrace,
@@ -246,7 +274,9 @@ export class UseCases {
           return problem(409, `The policy does not validate against the staged schema. ${error instanceof Error ? error.message : String(error)}`);
         }
         const warnings = await seedDatabase(connection, models, config.seed);
-        useCase = { id, config, models, policy, warnings, revision: crypto.randomUUID() };
+        useCase = { id, config, models, policy, warnings, revision: crypto.randomUUID(),
+          relationshipApproach: policyAclType(policy) === 'rebac' && models.some(model => model.name === 'ProjectMembership')
+            ? prior?.relationshipApproach ?? 'denormalized' : undefined };
         snapshot = this.#snapshot(connection, useCase, true);
       } finally {
         await connection.close();

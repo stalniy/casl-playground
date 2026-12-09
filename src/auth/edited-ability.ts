@@ -273,9 +273,9 @@ export function compileEditedAbility(source: string, scenario: ScenarioId): Edit
   return compileAbility(source, scenario);
 }
 
-export function compileUseCaseAbility(source: string): (identity: Identity) => MongoAbility {
+export function compileUseCaseAbility(source: string): (identity: Identity, mode?: RelationshipMode) => MongoAbility {
   const build = compileAbility(source, 'use-cases');
-  return identity => build(identity, 'sql') as MongoAbility;
+  return (identity, mode = 'denormalized') => build(identity, mode) as MongoAbility;
 }
 
 function compileAbility(source: string, scenario: PolicyTarget): EditedAbility {
@@ -291,7 +291,8 @@ function compileAbility(source: string, scenario: PolicyTarget): EditedAbility {
   }
 
   const names = method.params.map(param => param.type === 'Identifier' ? param.name : '');
-  if (names[0] !== 'user' || (scenario === 'rebac' ? names.length !== 2 || names[1] !== 'mode' : names.length !== 1)) {
+  if (names[0] !== 'user' || (scenario === 'rebac' ? names.length !== 2 || names[1] !== 'mode'
+    : scenario === 'use-cases' ? !(names.length === 1 || names.length === 2 && names[1] === 'mode') : names.length !== 1)) {
     fail('Keep the original user and relationship mode parameter names.');
   }
   const [setup, ...statements] = method.body.body;
@@ -320,7 +321,7 @@ function compileAbility(source: string, scenario: PolicyTarget): EditedAbility {
   const steps = statements.map(statement => compileStatement(statement, scenario, bindings));
   return (identity, mode) => {
     const values: Values = new Map([['user', { ...identity }]]);
-    if (scenario === 'rebac') values.set('mode', mode);
+    if (scenario === 'rebac' || scenario === 'use-cases' && names.length === 2) values.set('mode', mode);
     const builder: Builder = scenario === 'claims'
       ? { kind: 'claims', ability: new AbilityBuilder<Ability<string>>(Ability) }
       : { kind: 'subjects', ability: new AbilityBuilder(createMongoAbility) };

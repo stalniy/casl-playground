@@ -112,6 +112,33 @@ function record(model: string, id: Record<string, unknown> | number) {
   return `/records/${model}/${encodeURIComponent(JSON.stringify(id))}`;
 }
 
+test('ReBAC membership edits change project update access in both approaches', async ({ page }) => {
+  await page.goto('/?scenario=rebac');
+  await expect(page.getByRole('combobox', { name: 'ACL type' })).toHaveValue('rebac');
+  const approach = page.getByRole('combobox', { name: 'Relationship approach' });
+  await expect(approach).toHaveValue('denormalized');
+  await page.getByRole('combobox', { name: 'Model' }).selectOption('Project');
+  const identity = page.getByRole('combobox', { name: 'Acting identity' });
+  const atlas = page.getByRole('row').filter({ hasText: 'Atlas API' });
+  await identity.selectOption('maya');
+  await expect(atlas.getByRole('button', { name: 'Edit', exact: true })).toBeDisabled();
+  await identity.selectOption('eli');
+  await atlas.getByRole('combobox', { name: 'Add manager to Atlas API' }).selectOption('maya');
+  await expect(atlas).toContainText('Maya Patel');
+  await identity.selectOption('maya');
+  await expect(atlas.getByRole('button', { name: 'Edit', exact: true })).toBeEnabled();
+  await approach.selectOption('sql');
+  await expect(approach).toHaveValue('sql');
+  await expect(atlas.getByRole('button', { name: 'Edit', exact: true })).toBeEnabled();
+  await page.reload();
+  await expect(page.getByRole('combobox', { name: 'Relationship approach' })).toHaveValue('sql');
+  await page.getByRole('combobox', { name: 'Model' }).selectOption('Project');
+  await identity.selectOption('eli');
+  await atlas.getByRole('button', { name: 'Remove maya' }).click();
+  await identity.selectOption('maya');
+  await expect(atlas.getByRole('button', { name: 'Edit', exact: true })).toBeDisabled();
+});
+
 for (const orm of Object.keys(ormNames) as Orm[]) {
   test(`${ormNames[orm]} applies its native schema and runs seeded CRUD with bound authorization predicates`, async ({ page }) => {
     await start(page);

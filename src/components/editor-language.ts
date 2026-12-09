@@ -37,7 +37,12 @@ export function policyDeclarations(models: readonly Model[]) {
     const fields = model.fields.map(field => [field.name, fieldType(field)] as const);
     const relations = model.relations.flatMap(relation => {
       const target = models.find(candidate => candidate.name === relation.target);
-      return target?.fields.map(field => [`${relation.name}.${field.name}`, fieldType(field)] as const) ?? [];
+      if (!target) return [];
+      const shape = `{ ${target.fields.map(field => `${JSON.stringify(field.name)}: ${fieldType(field)}`).join('; ')} }`;
+      return [
+        [relation.name, relation.cardinality === 'many' ? `${shape}[]` : `${shape} | null`] as const,
+        ...target.fields.map(field => [`${relation.name}.${field.name}`, fieldType(field)] as const),
+      ];
     });
     const properties = new Map([...fields, ...relations]);
     const declaration = Array.from(properties, ([name, type]) => `${JSON.stringify(name)}: ${type}`).join('; ');
@@ -58,11 +63,14 @@ export interface User {
   tenantId: string;
 }
 export type Identity = User;
+export type RelationshipMode = 'denormalized' | 'sql';
 type Operators<T> = {
   $eq?: T; $ne?: T; $in?: T[]; $nin?: T[];
   $gt?: T; $gte?: T; $lt?: T; $lte?: T; $exists?: boolean;
 };
-type Conditions<T> = T extends object ? { [K in keyof T]?: T[K] | Operators<T[K]> } : never;
+type ConditionValue<T> = T extends (infer E)[] ? { $elemMatch?: Conditions<E> }
+  : T extends object ? Conditions<T> | Operators<T> : T | Operators<T>;
+type Conditions<T> = T extends object ? { [K in keyof T]?: ConditionValue<T[K]> } : never;
 type SharedFields = { [K in keyof Models[keyof Models]]: Models[keyof Models][K] };
 type FieldsFor<S extends Subject> = S extends 'all' ? SharedFields : Models[Extract<S, keyof Models>];
 type Rule = {
@@ -83,5 +91,5 @@ export declare const AbilityBuilder: {
 }
 
 export function editorBindings(orm: Orm | undefined, bindings: string[]) {
-  return orm ? bindings : [...bindings, 'AbilityBuilder', 'type User', 'type Identity'];
+  return orm ? bindings : [...bindings, 'AbilityBuilder', 'type User', 'type Identity', 'type RelationshipMode'];
 }
