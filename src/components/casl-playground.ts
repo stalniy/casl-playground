@@ -7,7 +7,7 @@ import { roles, type Identity, type UserDirectory } from '../app/domain';
 import { aclType, aclTypes, policyAclType, presetPolicy } from '../app/use-case/presets';
 import { defaultApiBase, traceMessage, type HttpTrace } from '../runtime/protocol';
 import { connectRuntime } from '../runtime/register';
-import { defaultConfig, defaultSchemas, defaultSeedSource, schemaBindings } from '../app/use-case/defaults';
+import { defaultConfig, defaultSchemas, defaultSeedSource, schemaBindings, userReferenceHelp } from '../app/use-case/defaults';
 import { abilityFor, can, defaultPolicy } from '../app/use-case/policy';
 import {
   ormNames, recordPath, recordsPath, useCaseIdentities,
@@ -34,7 +34,7 @@ const rowActions = [
 ] as const;
 type RowDialog = typeof rowActions[number]['dialog'];
 type Dialog = ComposerDialog | { kind: 'apply' | 'restore' | 'user' }
-  | { kind: RowDialog; row: RecordData; model: Model } | { kind: 'record'; row?: undefined; model?: undefined };
+  | { kind: RowDialog; row: RecordData; model: Model } | { kind: 'record'; row?: undefined; model?: Model };
 type CaseSummary = { id: string; name: string };
 const identities = useCaseIdentities;
 
@@ -483,6 +483,21 @@ export class CaslPlayground extends LitElement {
       if (!this.#current) return;
       const record = await this.#json<RecordData>({ method: 'GET', path: recordPath(this.#current.id, model, row) }, 'read-record');
       this.#openDialog({ kind, row: record, model });
+      if (kind === 'view') {
+        const active = this.#current;
+        await Promise.all([...new Set(model.relations.filter(relation => relation.cardinality === 'many')
+          .map(relation => relation.target))].map(async target => {
+          try {
+            const records = await this.#json<RecordData[]>({
+              method: 'GET', path: recordsPath(active.id, target),
+            }, 'list-related-records');
+            if (this.#current === active) this.#relatedRows = { ...this.#relatedRows, [target]: records };
+          } catch {
+            if (this.#current === active) this.#relatedRows = { ...this.#relatedRows, [target]: [] };
+          }
+          this.requestUpdate();
+        }));
+      }
     });
   }
 
@@ -492,13 +507,20 @@ export class CaslPlayground extends LitElement {
       const path = row ? recordPath(this.#current.id, model, row) : recordsPath(this.#current.id, model.name);
       const submitted = method === 'POST' && this.#current.relationshipApproach && model.name === 'Project'
         ? { ...values, projectAdminIds: [] } : values;
-      const response = await this.#request({ method, path, body: submitted && json(submitted) }, 'write-record');
-      this.#inspector.select(response.headers.get('x-request-id') ?? undefined);
-      await readResponse(response);
-      this.#dialog = undefined;
-      this.#showStatus(method === 'POST' ? 'Record created.' : method === 'PATCH' ? 'Record updated.' : 'Record deleted.');
-      await this.#refresh();
+      try {
+        const response = await this.#request({ method, path, body: submitted && json(submitted) }, 'write-record');
+        this.#inspector.select(response.headers.get('x-request-id') ?? undefined);
+        await readResponse(response);
+        this.#dialog = undefined;
+        this.#showStatus(method === 'POST' ? 'Record created.' : method === 'PATCH' ? 'Record updated.' : 'Record deleted.');
+      } finally {
+        await this.#refresh();
+      }
     }, true);
+  }
+
+  async #editChild(model: Model, row: RecordData, values: RecordData) {
+    await this.#mutate('PATCH', model, row, values);
   }
 
   async #loadRelationOptions(dialog: Dialog) {
@@ -578,6 +600,11 @@ export class CaslPlayground extends LitElement {
           id="schema-help"
         >Write JavaScript using ${schemaBindings[orm]}. Export each model by its CASL subject name.
           You can also export a SQLite migration string as <code>migration</code>. Press ${completionShortcutLabel} for suggestions.</p>
+        <details class="meta"><summary>Reference a built-in User</summary>
+          <p>Use the reserved <code>users(id)</code> table. User has id, name, role, and tenantId and is read-only in record CRUD.</p>
+          <pre>${userReferenceHelp[orm]}</pre>
+          <p>Manual seed JSON may include <code>User</code> rows with explicit IDs.</p>
+        </details>
         <div class="group"><button
             type="button"
             @click=${() => this.#loadDefaultSchema(orm)}
@@ -861,11 +888,62 @@ export class CaslPlayground extends LitElement {
 
   #renderRecordDetails(model: Model, row: RecordData, view: DialogActions): DialogContent {
     const ability = abilityFor(this.#current!.policy, this.identity, this.#users, this.#current!.relationshipApproach);
+    const collections = model.relations.filter(relation => relation.cardinality === 'many').map(relation => {
+      const child = this.#current!.models.find(item => item.name === relation.target)!;
+      const candidates = this.#relatedRows[child.name];
+      const members = candidates?.filter(record => relation.fields.every((field, index) =>
+        record[relation.targetFields[index]] === row[field])) ?? [];
+      const writable = child.operations.includes('update');
+      const clearable = relation.targetFields.every(name => child.fields.find(field => field.name === name)?.nullable);
+      const label = (record: RecordData) => String(record.name ?? record.title ?? child.key.map(key => record[key]).join(' · '));
+      const values = Object.fromEntries(relation.targetFields.map((field, index) => [field, row[relation.fields[index]]]));
+      return html`<section class="record-collection"><h3>${relation.name}</h3>
+        ${!candidates ? html`<p>Loading related records…</p>` : members.length
+          ? html`<ul>${members.map(member => html`<li>
+              <button
+                type="button"
+                class="relation-link"
+                @click=${() => void this.#openRecord(child, member, 'view')}
+              >${label(member)}</button>
+              ${writable && clearable && can(ability, 'update', child, member) ? html`<button
+                  type="button"
+                  ?disabled=${view.busy}
+                  @click=${() => void this.#editChild(child, member,
+                  Object.fromEntries(relation.targetFields.map(field => [field, null])))}
+                >Disconnect</button>` : nothing}
+            </li>`)}</ul>` : html`<p>No readable related records.</p>`}
+          ${child.operations.includes('create') && can(ability, 'create', child) ? html`<button
+              type="button"
+              ?disabled=${view.busy}
+              @click=${() => {
+            const link = child.relations.find(item => item.cardinality !== 'many' && item.target === model.name &&
+              item.fields.every((field, index) => field === relation.targetFields[index]));
+            this.#openDialog({ kind: 'record', model: child });
+            if (link) this.#choices = { ...this.#choices, [`record:relation:${link.name}`]:
+              JSON.stringify(relation.fields.map(field => row[field])) };
+          }}
+            >Create ${child.name}</button>` : nothing}
+          ${writable && candidates ? html`<select
+              aria-label=${`Connect ${child.name} to ${model.name}`}
+              ?disabled=${view.busy}
+              @change=${(event: Event) => {
+            const select = event.target as HTMLSelectElement;
+            const candidate = candidates[Number(select.value)];
+            if (candidate) void this.#editChild(child, candidate, values);
+            select.value = '';
+          }}
+            ><option value="">Connect or move a readable ${child.name}…</option>
+              ${candidates.map((candidate, index) =>
+            members.includes(candidate) || !can(ability, 'update', child, candidate) ? nothing
+              : html`<option value=${String(index)}>${label(candidate)}</option>`)}</select>` : nothing}
+        </section>`;
+    });
     return {
       title: `${model.name} details`,
       body: html`<div class="record-details">
           <dl>${model.fields.map(field => html`<dt>${field.name}</dt>
             <dd>${typeof row[field.name] === 'string' ? row[field.name] : JSON.stringify(row[field.name])}</dd>`)}</dl>
+          ${collections}
           <div class="dialog-actions">
             <button type="button" autofocus @click=${() => view.dismiss()}>Close</button>
             ${model.operations.includes('update') ? html`<button

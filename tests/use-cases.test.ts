@@ -13,6 +13,62 @@ import { registerUseCases } from '../src/api/use-cases/routes';
 
 const trace = (): ExecutionTrace => ({ authorization: [], steps: [], sql: [] });
 
+test('User references survive export and import and reject conflicting identities', async () => {
+  const sqlite = await initSqlJs();
+  const values = new Map<string, Uint8Array>();
+  const cases = new UseCases(async () => sqlite, {
+    read: async key => values.get(key),
+    write: async (key, value) => { values.set(key, value); },
+    keys: async prefix => [...values.keys()].filter(key => key.startsWith(prefix)),
+    clear: async prefix => { for (const key of values.keys()) if (key.startsWith(prefix)) values.delete(key); },
+  });
+  const config = {
+    name: 'User links', orm: 'drizzle' as const,
+    source: `export const Ticket = sqliteTable('tickets', {
+      id: integer().primaryKey(),
+      ownerId: text('owner_id').notNull(),
+    });
+    export const migration = 'CREATE TABLE tickets (id INTEGER PRIMARY KEY, owner_id TEXT NOT NULL REFERENCES users(id))';`,
+    seed: { mode: 'manual' as const, source: JSON.stringify({
+      User: [{ id: 'guest-1', name: 'Guest', role: 'viewer', tenantId: 'north' }],
+      Ticket: [{ id: 1, ownerId: 'guest-1' }],
+    }) },
+  };
+  const applied = await cases.apply('first', 'case', config, trace(), {});
+  expect(applied.models.find(model => model.name === 'User')?.operations).toEqual(['read']);
+  expect(applied.models.find(model => model.name === 'Ticket')?.relations[0].target).toBe('User');
+  expect(applied.models.find(model => model.name === 'User')?.relations[0].cardinality).toBe('many');
+  expect((await cases.listUsers('first')).users.some(user => user.id === 'guest-1')).toBe(true);
+  const imported = await cases.import('second', await cases.export('first', 'case'));
+  expect(imported.models.find(model => model.name === 'User')?.operations).toEqual(['read']);
+  expect((await cases.listUsers('second')).users.some(user => user.id === 'guest-1')).toBe(true);
+  const generated = await cases.apply('first', 'generated', { ...config, seed: { mode: 'generated', source: '{}' } }, trace(), {});
+  expect(generated.warnings).toEqual([]);
+  expect(await cases.use('first', 'generated', trace(), connection => connection.query('SELECT owner_id FROM tickets')))
+    .toHaveLength(3);
+  const before = values.get('use-cases/first/case');
+  await expect(cases.apply('first', 'case', { ...config, seed: { ...config.seed, source: JSON.stringify({
+    User: [{ id: 'guest-1', name: 'Different', role: 'viewer', tenantId: 'north' }],
+    Ticket: [{ id: 1, ownerId: 'guest-1' }],
+  }) } }, trace(), { revision: applied.revision, confirmed: true })).rejects.toThrow('conflicts');
+  expect(values.get('use-cases/first/case')).toEqual(before);
+  const corrupted = new sqlite.Database(await cases.export('first', 'case'));
+  corrupted.run('PRAGMA foreign_keys = OFF');
+  corrupted.run('DELETE FROM users WHERE id = ?', ['guest-1']);
+  const missingUser = corrupted.export();
+  corrupted.close();
+  const thirdDirectory = values.get('use-case-identities/third/directory');
+  await expect(cases.import('third', missingUser)).rejects.toThrow('unknown User ID');
+  expect(values.get('use-case-identities/third/directory')).toEqual(thirdDirectory);
+  const conflicting = new sqlite.Database(await cases.export('first', 'case'));
+  conflicting.run('UPDATE users SET name = ? WHERE id = ?', ['Impostor', 'guest-1']);
+  const conflictBytes = conflicting.export();
+  conflicting.close();
+  const firstDirectory = values.get('use-case-identities/first/directory');
+  await expect(cases.import('first', conflictBytes)).rejects.toThrow('conflicts');
+  expect(values.get('use-case-identities/first/directory')).toEqual(firstDirectory);
+});
+
 test('a failed IndexedDB write leaves the prior policy, schema, and edited records available', async () => {
   const values = new Map<string, Uint8Array>();
   let writeFails = false;
@@ -134,6 +190,12 @@ test('ReBAC starter switches policy predicates over the same membership data', a
   expect(visibleMemberships).toHaveLength(3);
   const switched = await cases.approach('rebac', 'starter', trace(), 'sql');
   expect(switched.relationshipApproach).toBe('sql');
+  const projectRows = await cases.use('rebac', 'starter', trace(), (connection, active) => executeRecord({
+    connection, models: active.models, ability: abilityFor(active.policy, 'eli', undefined, 'sql'), trace: trace(),
+  }, active.models.find(model => model.name === 'Project')!, 'read', undefined)) as Record<string, unknown>[];
+  expect(projectRows.find(row => row.id === 'atlas')?.memberships).toEqual(expect.arrayContaining([
+    expect.objectContaining({ userId: 'alice' }),
+  ]));
   expect((await cases.get('rebac', 'starter')).relationshipApproach).toBe('sql');
   const imported = await cases.import('rebac', await cases.export('rebac', 'starter'));
   expect(imported.relationshipApproach).toBe('sql');
@@ -194,7 +256,7 @@ test.each(Object.keys(ormNames) as Orm[])('%s uses related parent state for SQL 
     executeRecord({ connection, models: useCase.models, ability: abilityFor(useCase.policy, 'maya'), trace: execution },
       model, 'read', undefined));
   expect(visible).toHaveLength(1);
-  expect((visible as Record<string, unknown>[])[0].workspace).toMatchObject({ name: 'name 1' });
+  expect((visible as Record<string, unknown>[])[0].workspace).toBeNull();
   expect(execution.authorization.some(entry => entry.stage === 'sql-filter' && entry.predicate.includes('EXISTS'))).toBe(true);
 });
 

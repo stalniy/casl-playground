@@ -37,6 +37,7 @@ export interface Relation {
   fields: string[];
   targetFields: string[];
   cardinality?: 'one' | 'many';
+  nullable?: boolean;
 }
 
 export interface Model {

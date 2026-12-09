@@ -108,6 +108,19 @@ export const schemaBindings: Record<Orm, string> = {
   objection: 'Objection Model and knex',
 };
 
+export const userReferenceHelp: Record<Orm, string> = {
+  drizzle: `const Users = sqliteTable('users', { id: text('id').primaryKey() });
+// In an exported table: ownerId: text('owner_id').references(() => Users.id)`,
+  typeorm: `// In an exported EntitySchema, declare ownerId as a text column.
+// In an exported migration: FOREIGN KEY (owner_id) REFERENCES users(id)`,
+  mikro: `// In an exported EntitySchema, declare ownerId as a text property with fieldName: 'owner_id'.
+// In an exported migration: FOREIGN KEY (owner_id) REFERENCES users(id)`,
+  sequelize: `// In an exported model's attributes:
+ownerId: { type: DataTypes.TEXT, field: 'owner_id', references: { model: 'users', key: 'id' } }`,
+  objection: `// In an exported migration: FOREIGN KEY (owner_id) REFERENCES users(id)
+// Keep owner_id as a scalar column on the exported Objection model.`,
+};
+
 export function defaultSeedSource(orm: Orm) {
   const workspaceKey = orm === 'mikro' || orm === 'objection' ? 'workspace_id' : 'workspaceId';
   const ids = [1, 2, 3];

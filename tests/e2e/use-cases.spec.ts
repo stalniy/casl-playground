@@ -314,7 +314,7 @@ test('record UI assigns existing and inline relations, and captured requests rep
   const replacement = await apply(page, {
     ...defaultConfig(), source: composite, seed: { mode: 'manual', source: '{}' },
   }, activeId, { confirmed: true, revision: active.revision, defaultPolicy: true });
-  expect(replacement.models.map(model => model.name)).toEqual(['Entry', 'Titles']);
+  expect(replacement.models.map(model => model.name)).toEqual(['Entry', 'Titles', 'User']);
   const captured = page.getByRole('button', { name: /POST .*Project.*201/ }).first();
   await captured.click();
   await page.getByRole('button', { name: 'Replay' }).click();

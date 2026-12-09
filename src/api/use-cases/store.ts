@@ -14,6 +14,7 @@ import { policySource, validatePolicy } from './policy';
 import { problem } from './records';
 import { seedDatabase } from './seeds';
 import { quote, rows } from './sqlite';
+import { provisionUsers, reconcileUsers, userMapping, userReferences } from './users';
 import { ormNames, type UseCase, type UseCaseConfig } from '../../app/use-case/types';
 
 const format = 1;
@@ -73,6 +74,11 @@ function metadataFor(useCase: UseCase): Metadata {
 
 function restore(db: Database, id: string, metadata: Metadata): UseCase {
   const models = describeModels(db, metadata.mappings);
+  const user = models.find(model => model.name === 'User');
+  if (user) {
+    user.operations = ['read'];
+    user.reason = 'User records are managed by the session identity directory.';
+  }
   return { id, models, config: metadata.config, policy: policySource(metadata.policy, models), warnings: metadata.warnings,
     revision: metadata.revision, relationshipApproach: metadata.relationshipApproach };
 }
@@ -88,6 +94,34 @@ export class UseCases {
 
   #prefix(session: string) { return `use-cases/${session}/`; }
   #identityKey(session: string) { return `use-case-identities/${session}/directory`; }
+
+  async #publish(session: string, key: string, snapshot: Uint8Array, added: Identity[]) {
+    if (!added.length) return this.#persist(key, snapshot);
+    const identityKey = this.#identityKey(session);
+    const priorDirectory = await this.snapshots.read(identityKey);
+    const directory = await this.#readIdentityDirectory(session);
+    const identityBytes = new TextEncoder().encode(JSON.stringify([...directory.users, ...added]));
+    if (this.snapshots.writeMany) {
+      await this.snapshots.writeMany([[key, snapshot], [identityKey, identityBytes]]);
+      return;
+    }
+    try {
+      await this.snapshots.write(identityKey, identityBytes);
+      await this.#persist(key, snapshot);
+    } catch (error) {
+      // Restore the identity bytes if publishing the database fails.
+      if (priorDirectory) await this.snapshots.write(identityKey, priorDirectory);
+      else await this.snapshots.clear(identityKey);
+      throw error;
+    }
+  }
+
+  #newUsers(db: Database, directory: UserDirectory): Identity[] {
+    const added = reconcileUsers(db, directory.users);
+    const users = z.array(identitySchema).parse(added);
+    userReferences(db);
+    return users;
+  }
 
   async #readIdentityDirectory(session: string): Promise<UserDirectory> {
     const data = await this.snapshots.read(this.#identityKey(session));
@@ -180,13 +214,14 @@ export class UseCases {
   use<T>(session: string, id: string, trace: ExecutionTrace,
     work: (connection: OrmConnection, useCase: UseCase, save: () => void) => Promise<T>) {
     return this.#serial(session, id, async key => {
-      const [sqlite, data] = await Promise.all([this.sqlite(), this.#storage(key)]);
+      const [sqlite, data, directory] = await Promise.all([this.sqlite(), this.#storage(key), this.listUsers(session)]);
       const metadata = this.#inspect(sqlite, data, readMetadata);
       const connection = await connectOrm(sqlite, metadata.config.orm, trace, data);
       let changed = false;
       let saved: Uint8Array | undefined;
       let result: T;
       try {
+        if (metadata.mappings.some(mapping => mapping.name === 'User')) reconcileUsers(connection.db, directory.users);
         result = await work(connection, restore(connection.db, id, metadata), () => { changed = true; });
         if (changed) saved = connection.db.export();
       } finally {
@@ -264,7 +299,11 @@ export class UseCases {
       let snapshot: Uint8Array;
       try {
         connection.db.run('PRAGMA foreign_keys = ON');
-        const models = describeModels(connection.db, connection.mappings);
+        provisionUsers(connection.db, connection.mappings);
+        const models = describeModels(connection.db, [...connection.mappings, userMapping]);
+        const userModel = models.find(model => model.name === 'User')!;
+        userModel.operations = ['read'];
+        userModel.reason = 'User records are managed by the session identity directory.';
         const fallback = () => options.preset ? presetPolicy(options.preset, models) : defaultPolicy(models);
         const source = options.defaultPolicy ? fallback() : options.policy ?? prior?.policy ?? fallback();
         let policy: string;
@@ -273,7 +312,24 @@ export class UseCases {
         } catch (error) {
           return problem(409, `The policy does not validate against the staged schema. ${error instanceof Error ? error.message : String(error)}`);
         }
-        const warnings = await seedDatabase(connection, models, config.seed);
+        let seed = config.seed;
+        if (seed.mode === 'manual') {
+          const parsed = JSON.parse(seed.source) as Record<string, unknown>;
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && Object.hasOwn(parsed, 'User')) {
+            if (!Array.isArray(parsed.User)) throw new Error('seed.User must be an array of users with explicit IDs.');
+            for (const raw of parsed.User) {
+              const user = identitySchema.parse(raw);
+              const known = directory.users.find(candidate => candidate.id === user.id);
+              if (known && JSON.stringify(known) !== JSON.stringify(user)) throw new Error(`Seed User ${user.id} conflicts with the session identity directory.`);
+              if (!known) connection.db.run('INSERT INTO users (id, name, role, tenantId) VALUES (?, ?, ?, ?)',
+                [user.id, user.name, user.role, user.tenantId]);
+            }
+            seed = { ...seed, source: JSON.stringify(Object.fromEntries(Object.entries(parsed).filter(([name]) => name !== 'User'))) };
+          }
+        }
+        reconcileUsers(connection.db, directory.users);
+        const warnings = await seedDatabase(connection, models, seed);
+        userReferences(connection.db);
         useCase = { id, config, models, policy, warnings, revision: crypto.randomUUID(),
           relationshipApproach: policyAclType(policy) === 'rebac' && models.some(model => model.name === 'ProjectMembership')
             ? prior?.relationshipApproach ?? 'denormalized' : undefined };
@@ -281,13 +337,25 @@ export class UseCases {
       } finally {
         await connection.close();
       }
-      await this.#persist(key, snapshot);
+      const added = this.#inspect(sqlite, snapshot, db => this.#newUsers(db, directory));
+      await this.#publish(session, key, snapshot, added);
       return useCase;
     });
   }
 
   export(session: string, id: string) {
-    return this.#serial(session, id, key => this.#storage(key));
+    return this.#serial(session, id, async key => {
+      const [data, directory, sqlite] = await Promise.all([this.#storage(key), this.listUsers(session), this.sqlite()]);
+      const snapshot = this.#inspect(sqlite, data, db => {
+        const metadata = readMetadata(db);
+        if (metadata.mappings.some(mapping => mapping.name === 'User')) {
+          reconcileUsers(db, directory.users);
+          return db.export();
+        }
+        return data;
+      });
+      return snapshot;
+    });
   }
 
   import(session: string, data: Uint8Array) {
@@ -299,13 +367,16 @@ export class UseCases {
         const [result] = rows<{ quick_check: string }>(db, 'PRAGMA quick_check');
         if (result?.quick_check !== 'ok') throw new Error(`Invalid SQLite database. ${result?.quick_check ?? 'Integrity check failed.'}`);
         const useCase = restore(db, id, readMetadata(db));
-        validatePolicy(useCase.policy, useCase.models, directory.users);
+        const added = this.#newUsers(db, directory);
+        validatePolicy(useCase.policy, useCase.models, [...directory.users, ...added]);
         return useCase;
       });
       // Opening the selected driver verifies this file can reopen before publishing it.
       const connection = await connectOrm(sqlite, useCase.config.orm, { authorization: [], steps: [], sql: [] }, data);
+      const added = this.#newUsers(connection.db, directory);
+      const snapshot = connection.db.export();
       await connection.close();
-      await this.#persist(key, data);
+      await this.#publish(session, key, snapshot, added);
       return useCase;
     });
   }

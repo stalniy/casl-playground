@@ -92,19 +92,27 @@ export function describeModels(db: Database, mappings: Mapping[]): Model[] {
     const keys = rows<ForeignKey>(db, 'SELECT * FROM pragma_foreign_key_list(?) ORDER BY id, seq', [model.table]);
     for (const foreignKey of new Set(keys.map(key => key.id))) {
       const group = keys.filter(key => key.id === foreignKey);
-      const target = Array.from(byMapping.values()).find(candidate => candidate.model.table === group[0].table);
-      if (!target) continue;
+      const targets = Array.from(byMapping.values()).filter(candidate => candidate.model.table === group[0].table);
+      if (targets.length > 1) throw new Error(`Foreign key ${model.table}(${group.map(key => key.from).join(', ')}) has multiple models for ${group[0].table}.`);
+      const target = targets[0];
+      if (!target) throw new Error(`Foreign key ${model.table}(${group.map(key => key.from).join(', ')}) targets ${group[0].table}, which has no exposed model.`);
       const fields = group.map(key => model.fields.find(field => field.column === key.from)?.name);
       const targetPrimary = physicalKey(target.columns);
       const targetFields = group.map(key => target.model.fields.find(field =>
         field.column === (key.to ?? targetPrimary[key.seq]))?.name);
       if (!fields.every((field): field is string => field !== undefined) ||
-          !targetFields.every((field): field is string => field !== undefined)) continue;
+          !targetFields.every((field): field is string => field !== undefined)) {
+        throw new Error(`Foreign key ${model.table}(${group.map(key => key.from).join(', ')}) cannot be mapped to exposed fields on ${target.model.name}.`);
+      }
+      if (new Set(fields).size !== fields.length || new Set(targetFields).size !== targetFields.length) {
+        throw new Error(`Foreign key ${model.table}(${group.map(key => key.from).join(', ')}) has ambiguous join fields.`);
+      }
       const inferredName = fields.length === 1 ? fields[0].replace(/(?:Id|_id)$/, '') : fields.join(', ');
       let name = mapping.relationNames?.[group[0].from] ?? inferredName;
       if (model.fields.some(field => field.name === name)) name = `${name} relation`;
       if (model.relations.some(relation => relation.name === name)) name = `${name} (${foreignKey})`;
-      model.relations.push({ name, target: target.model.name, fields, targetFields, cardinality: 'one' });
+      model.relations.push({ name, target: target.model.name, fields, targetFields, cardinality: 'one',
+        nullable: fields.some(name => model.fields.find(field => field.name === name)!.nullable) });
     }
   }
   // SQLite foreign keys also describe the inverse side of a relation. Expose it
@@ -115,10 +123,16 @@ export function describeModels(db: Database, mappings: Mapping[]): Model[] {
       const base = model.name.startsWith(target.name) && model.name.length > target.name.length
         ? model.name.slice(target.name.length) : model.name;
       const name = base[0].toLowerCase() + base.slice(1) + 's';
-      if (!target.relations.some(item => item.name === name) && !target.fields.some(field => field.name === name)) {
-        target.relations.push({ name, target: model.name, fields: relation.targetFields,
-          targetFields: relation.fields, cardinality: 'many' });
+      let inverse = name;
+      if (target.relations.some(item => item.name === inverse) || target.fields.some(field => field.name === inverse)) {
+        inverse = `${name} by ${relation.name}`;
       }
+      let suffix = 2;
+      while (target.relations.some(item => item.name === inverse) || target.fields.some(field => field.name === inverse)) {
+        inverse = `${name} by ${relation.name} ${suffix++}`;
+      }
+      target.relations.push({ name: inverse, target: model.name, fields: relation.targetFields,
+        targetFields: relation.fields, cardinality: 'many', nullable: false });
     }
   }
   return Array.from(byMapping.values(), entry => entry.model);

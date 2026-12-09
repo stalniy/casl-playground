@@ -142,6 +142,32 @@ function allowed(context: RecordContext, action: CrudAction, model: Model, attri
   }
 }
 
+async function visibleRecord(context: RecordContext, model: Model, record: RecordData): Promise<RecordData> {
+  const result: RecordData = Object.fromEntries(model.fields.map(field => [field.name, record[field.name]]));
+  for (const relation of model.relations) {
+    if (!Object.hasOwn(record, relation.name)) continue;
+    const target = context.models.find(item => item.name === relation.target)!;
+    const visible = async (value: unknown) => {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+      const related = value as RecordData;
+      let readable: boolean;
+      if (target.key.length && target.key.every(key => related[key] != null)) {
+        const filter = combined(predicate(context.trace, context.ability, 'read', target, context.models),
+          fieldFilter(target, target.key, target.key.map(key => related[key])));
+        readable = !!(await context.connection.query(
+          `SELECT 1 FROM ${quote(target.table)} WHERE ${filter.sql} LIMIT 1`, filter.params)).length;
+      } else {
+        readable = check(context.trace, context.ability, 'read', target, related, 'Related record');
+      }
+      return readable ? visibleRecord(context, target, related) : null;
+    };
+    result[relation.name] = relation.cardinality === 'many'
+      ? (await Promise.all((Array.isArray(record[relation.name]) ? record[relation.name] as unknown[] : []).map(visible))).filter(Boolean)
+      : await visible(record[relation.name]);
+  }
+  return result;
+}
+
 async function readableRelation(context: RecordContext, target: Model, filter: Filter) {
   allowed(context, 'read', target);
   const readable = predicate(context.trace, context.ability, 'read', target, context.models);
@@ -217,10 +243,11 @@ export async function executeRecord(
   const identity = id === undefined ? undefined : recordId(model, id);
   const filter = action === 'create' ? unrestricted : combined(predicate(trace, ability, action, model, context.models), identity);
   if (action === 'read') {
-    if (!identity) return select(connection, model, filter, false, relatedModels);
+    if (!identity) return Promise.all((await select(connection, model, filter, false, relatedModels))
+      .map(row => visibleRecord(context, model, row)));
     const record = await first(connection, model, filter, relatedModels);
     if (!record) problem(404, `No readable ${model.name} record matched the identifier.`);
-    return record;
+    return visibleRecord(context, model, record);
   }
 
   return transaction(connection, async () => {

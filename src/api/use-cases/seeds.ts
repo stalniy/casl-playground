@@ -1,6 +1,7 @@
 import type { OrmConnection } from './orms';
-import { asObject } from './models';
+import { asObject, fromSql, selectFields } from './models';
 import { insertRecord, transaction } from './records';
+import { quote } from './sqlite';
 import type { Field, Model, RecordData, UseCaseConfig } from '../../app/use-case/types';
 
 function example(field: Field, index: number) {
@@ -53,6 +54,9 @@ export async function seedDatabase(connection: OrmConnection, models: Model[], s
   return transaction(connection, async () => {
     if (manual) await connection.query('PRAGMA defer_foreign_keys = ON');
     const stored = new Map<string, RecordData[]>();
+    const user = models.find(model => model.name === 'User');
+    if (user) stored.set('User', (await connection.query(
+      `SELECT ${selectFields(user)} FROM ${quote(user.table)}`)).map(row => fromSql(user, row)));
     for (const model of dependencyOrder(models)) {
       const records = manual ? (Object.hasOwn(manual, model.name) ? manual[model.name] as unknown[] : []) : [1, 2, 3];
       if (!model.operations.includes('create')) {

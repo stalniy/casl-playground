@@ -113,7 +113,7 @@ function formRelations(view: FormView, model: Model, prefix: string, row?: Recor
     const canClear = row ? fields.some(field => field.nullable) : fields.every(field => field.nullable || field.defaulted);
     const records = view.options[target.name];
     const available = records?.filter(record => assignment(record, relation.targetFields));
-    const known = available?.some(record => assignment(record, relation.targetFields) === current);
+    const known = available?.some(record => assignment(record, relation.targetFields) === selected);
     return html`<label class="record-field">${label}<select
           name=${input}
           ?required=${!canClear}
@@ -122,10 +122,10 @@ function formRelations(view: FormView, model: Model, prefix: string, row?: Recor
           <option value="" ?selected=${selected === ''} ?disabled=${!canClear}>
             ${!records ? 'Loading records…' : canClear ? 'Leave empty' : available?.length ? 'Select a record' : 'No readable records'}
           </option>
-          ${current && !known ? html`<option
-              value=${current}
-              ?selected=${selected === current}
-            >Keep current assignment</option>` : nothing}
+          ${selected && selected !== 'create' && !known ? html`<option
+              value=${selected}
+              selected
+            >${row ? 'Keep current assignment' : 'Selected parent'}</option>` : nothing}
           ${available?.map(record => {
           const key = assignment(record, relation.targetFields);
           return html`<option
