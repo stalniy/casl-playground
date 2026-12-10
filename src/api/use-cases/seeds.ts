@@ -5,6 +5,9 @@ import { quote } from './sqlite';
 import type { Field, Model, RecordData, UseCaseConfig } from '../../app/use-case/types';
 
 function example(field: Field, index: number) {
+  if (field.name === 'tenantId' || field.name === 'tenant_id') return index === 2 ? 'tenant-2' : 'tenant-1';
+  if (field.name === 'userId' || field.name === 'user_id') return ['alice', 'noah', 'maya'][(index - 1) % 3];
+  if (field.name === 'role') return 'manager';
   switch (field.type) {
     case 'integer':
     case 'number': return index;

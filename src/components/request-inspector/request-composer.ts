@@ -18,7 +18,7 @@ interface ComposerView {
 
 export function requestComposer(view: ComposerView) {
   const { draft, replay, identity, users } = view;
-  const sameRequest = replay?.scenario === 'use-cases';
+  const sameRequest = !!replay;
   const methods = ['GET', 'POST', 'PATCH', 'DELETE', 'PUT', 'HEAD', 'OPTIONS'];
   if (!methods.includes(draft.method)) methods.push(draft.method);
   return html`<form class="composer" @submit=${view.send}>
@@ -76,8 +76,7 @@ placeholder='{"accept":"application/json"}'
 .value=${draft.headers ? json(draft.headers) : ''}
 ></textarea></label>
       </div>
-      ${sameRequest ? html`<small>Runs against the source use case’s current schema, records, and policy.</small>`
-    : replay ? html`<small>Uses the captured scenario (${replay.scenario}) and relationship mode (${replay.relationships}).</small>` : nothing}
+      ${sameRequest ? html`<small>Runs against the source use case’s current schema, records, and policy.</small>` : nothing}
       <div class="dialog-actions">
         <button type="button" @click=${view.cancel}>Cancel</button>
         <button class="primary" ?disabled=${!view.ready || !users}>Send request</button>

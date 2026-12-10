@@ -1,4 +1,3 @@
-import type { RelationshipMode, ScenarioId } from '../app/domain';
 import { normalizeApiBase, type HttpTrace } from '../runtime/protocol';
 
 export interface RequestDraft {
@@ -11,9 +10,7 @@ export interface RequestDraft {
 
 export interface Selection {
   session: string;
-  scenario: ScenarioId | 'use-cases';
   identity: string;
-  relationships: RelationshipMode;
 }
 
 export function endpoint(basePath: string, path: string) {
@@ -29,15 +26,13 @@ export async function execute(base: string, selection: Selection, request: Reque
   const url = endpoint(base, request.path);
   const headers = new Headers(request.headers);
   headers.set('x-playground-session', selection.session);
-  headers.set('x-playground-scenario', selection.scenario);
   headers.set('x-playground-identity', selection.identity);
-  headers.set('x-playground-relationships', selection.relationships);
   const id = crypto.randomUUID();
   headers.set('x-request-id', id);
   onStart?.(id);
   const body = request.method === 'GET' || request.method === 'HEAD' ? undefined : request.binary ?? request.body;
   if (body !== undefined && !headers.has('content-type')) {
-    headers.set('content-type', request.binary ? 'application/vnd.sqlite3' : 'application/json');
+    headers.set('content-type', 'application/json');
   }
   const response = await fetch(url, { method: request.method, headers, body, signal, cache: 'no-store' });
   if (response.headers.get('x-casl-playground') !== '1') throw new Error('The request did not reach the playground Service Worker.');

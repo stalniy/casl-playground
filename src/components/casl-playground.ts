@@ -1,5 +1,4 @@
 import { LitElement, html, nothing, type PropertyValues } from 'lit';
-import { keyed } from 'lit/directives/keyed.js';
 import { header, type RuntimeState, type Theme } from './chrome';
 import { execute, readResponse, type RequestDraft, type Selection } from './client';
 import type { ScenarioId } from '../app/domain';
@@ -41,7 +40,6 @@ const identities = useCaseIdentities;
 export interface CaslObserveDetail {
   action: 'runtime';
   outcome: 'ready' | 'error';
-  scenario: 'use-cases';
   relationships: 'sql';
 }
 
@@ -100,18 +98,16 @@ export class CaslPlayground extends LitElement {
     apiBase: () => this.apiBase.replace(/\/+$/, ''),
     selection: () => this.#selection,
     ready: () => this.#ready && !!this.#current,
-    initialDraft: () => ({ method: 'GET', path: this.#current && this.#model ? recordsPath(this.#current.id, this.#model.name) : '/use-cases' }),
+    initialDraft: () => ({ method: 'GET', path: this.#current && this.#model ? recordsPath(this.#model.name) : '/use-cases' }),
     update: () => this.requestUpdate(),
     emit: detail => this.dispatchEvent(new CustomEvent('casl-inspector', { detail, bubbles: true, composed: true })),
     observe: () => undefined,
     transitionDetail: change => change(),
     composer: () => this.#dialog?.kind === 'composer' ? this.#dialog : undefined,
     openComposer: dialog => this.#openDialog(dialog),
-    updateComposer: dialog => { this.#dialog = dialog; this.requestUpdate(); },
     closeComposer: () => this.#dismiss(),
     setError: message => { this.#dialogError = message; this.requestUpdate(); },
     invalid: () => undefined,
-    listUsers: async () => this.#users,
     send: (draft, operation, selection) => this.#request(draft, operation, selection),
     refresh: () => this.#refresh(),
     download: response => this.#download(response),
@@ -121,8 +117,7 @@ export class CaslPlayground extends LitElement {
   get #ready() { return this.#runtime === 'ready'; }
 
   get #selection(): Selection {
-    return { session: this.#session, identity: this.identity, scenario: 'use-cases',
-      relationships: this.#current?.relationshipApproach ?? 'sql' };
+    return { session: this.#session, identity: this.identity };
   }
 
   get #model() { return this.#current?.models.find(model => model.name === this.#modelName); }
@@ -181,7 +176,9 @@ export class CaslPlayground extends LitElement {
       if (attempt !== this.#attempt) return;
       this.#runtime = 'ready';
       this.dispatchEvent(new CustomEvent('casl-ready', {
-        bubbles: true, composed: true, detail: { scenario: 'use-cases', session: this.#session },
+        bubbles: true,
+        composed: true,
+        detail: { session: this.#session },
       }));
     } catch (error) {
       if (attempt !== this.#attempt) return;
@@ -189,8 +186,9 @@ export class CaslPlayground extends LitElement {
       this.#runtimeError = error instanceof Error ? error.message : String(error);
     }
     this.dispatchEvent(new CustomEvent<CaslObserveDetail>('casl-observe', {
-      bubbles: true, composed: true,
-      detail: { action: 'runtime', outcome: this.#runtime, scenario: 'use-cases', relationships: 'sql' },
+      bubbles: true,
+      composed: true,
+      detail: { action: 'runtime', outcome: this.#runtime, relationships: 'sql' },
     }));
     this.requestUpdate();
     if (this.#ready) void this.#initialize();
@@ -206,7 +204,11 @@ export class CaslPlayground extends LitElement {
 
   #request(draft: RequestDraft, operation?: string, selection = this.#selection, signal?: AbortSignal) {
     return execute(this.apiBase, selection, {
-      ...draft, headers: { ...draft.headers, ...(operation ? { 'x-playground-operation': operation } : {}) },
+      ...draft,
+      headers: {
+        ...draft.headers,
+        ...(operation ? { 'x-playground-operation': operation } : {})
+      },
     }, signal, id => this.#inspector.track(id));
   }
 
@@ -256,20 +258,15 @@ export class CaslPlayground extends LitElement {
       if (!this.#users.some(user => user.id === this.identity) && this.#users[0]) {
         this.#setIdentity(this.#users[0]);
       }
-      this.#cases = await this.#json<CaseSummary[]>({ method: 'GET', path: '/use-cases' });
       this.#initialized = true;
       if (this.#current) return;
-      const previous = localStorage.getItem(this.#preferenceKey);
-      const next = this.#cases.find(item => item.id === previous) ?? this.#cases[0];
-      if (next) {
-        await this.#openCase(next.id);
-      } else {
-        const useCase = await this.#json<UseCase>({
-          method: 'POST', path: '/use-cases/starter', body: json({ type: aclType(this.scenario) ?? 'actions' }),
-        });
-        this.#activate(useCase);
-        await this.#refresh();
-      }
+      const useCase = await this.#json<UseCase>({
+        method: 'POST',
+        path: '/bootstrap',
+        body: json({ type: aclType(this.scenario) ?? 'abac' }),
+      });
+      this.#activate(useCase);
+      await this.#refresh();
     });
   }
 
@@ -331,7 +328,8 @@ export class CaslPlayground extends LitElement {
     this.requestUpdate();
     try {
       const records = await this.#json<RecordData[]>({
-        method: 'GET', path: recordsPath(active.id, model.name),
+        method: 'GET',
+        path: recordsPath(model.name),
       }, 'list-records', controller.signal);
       if (controller.signal.aborted) return;
       this.#rows = records;
@@ -339,7 +337,8 @@ export class CaslPlayground extends LitElement {
       const related = await Promise.all(targets.map(async target => {
         if (target === model.name) return [target, records] as const;
         const response = await this.#request({
-          method: 'GET', path: recordsPath(active.id, target),
+          method: 'GET',
+          path: recordsPath(target),
         }, 'list-related-records', this.#selection, controller.signal);
         if (response.status === 403 || response.status === 405) return [target, []] as const;
         return [target, await readResponse<RecordData[]>(response)] as const;
@@ -367,7 +366,9 @@ export class CaslPlayground extends LitElement {
   #setIdentity(identity: Identity) {
     this.identity = identity.id;
     this.dispatchEvent(new CustomEvent('casl-identity-change', {
-      detail: { session: this.#session, identity }, bubbles: true, composed: true,
+      bubbles: true,
+      composed: true,
+      detail: { session: this.#session, identity },
     }));
   }
 
@@ -405,7 +406,7 @@ export class CaslPlayground extends LitElement {
     }
   }
 
-  async #selectApproach(approach: 'denormalized' | 'sql') {
+  async #selectApproach(approach: 'sql') {
     const active = this.#current;
     if (!active?.relationshipApproach) return;
     await this.#work(async () => {
@@ -429,16 +430,6 @@ export class CaslPlayground extends LitElement {
       await this.#refresh();
       this.#showStatus(restore ? 'Default policy restored.' : 'Policy applied.');
     }, restore);
-  }
-
-  async #import(file?: File) {
-    if (!file) return;
-    await this.#work(async () => {
-      const useCase = await this.#json<UseCase>({ method: 'POST', path: '/use-cases/import', binary: file });
-      this.#activate(useCase);
-      await this.#refresh();
-      this.#showStatus('Use case imported.');
-    });
   }
 
   async #download(response: Response) {
@@ -1061,99 +1052,24 @@ export class CaslPlayground extends LitElement {
   }
 
   render() {
-    const current = this.#current;
-    const dialogView = { busy: this.#busy, ready: this.#ready, dismiss: (event?: Event) => this.#dismiss(event) };
-    return html`<div class="shell">
+    return html`
+      <div class="shell">
         ${header(this.#runtime, this.theme, theme => { this.theme = theme; })}
         <main class="main">
           <div class="intro"><div>
               <h1>Define once. Enforce everywhere</h1>
               <p>From UI changes to API traces, with custom entities' schema and Ability definitions.</p>
             </div></div>
-          ${this.#runtimeError ? html`<div
-              class="error group result"
-              role="alert"
-            >${this.#runtimeError}<button @click=${() => this.#start()}>Retry</button></div>` : nothing}
-          ${this.#renderWorkspace(current, dialogView)}
+          ${this.#runtimeError
+            ? html`
+              <div class="error group result" role="alert">
+                ${this.#runtimeError}
+                <button @click=${() => this.#start()}>Retry</button>
+              </div>`
+            : nothing}
         </main>
-      </div>`;
-  }
-
-  #renderWorkspace(current: UseCase | undefined, dialogView: DialogActions) {
-    return html`
-      <section class="panel case-toolbar" aria-label="Use cases">
-        <div class="body">
-          <div class="group">
-            <label>Saved use case <select
-                ?disabled=${this.#busy || !this.#ready}
-                @change=${(event: Event) => {
-                  const id = (event.target as HTMLSelectElement).value;
-                  if (id) void this.#work(() => this.#openCase(id));
-                }}
-              >
-                <option value="" ?selected=${!current} disabled>Choose a use case</option>
-                ${this.#cases.map(item => html`<option
-                    value=${item.id}
-                    ?selected=${item.id === current?.id}
-                  >${item.name}</option>`)}
-              </select></label>
-            <button
-              ?disabled=${this.#busy || !this.#ready}
-              @click=${() => this.#newCase()}
-            >New use case</button>
-          </div>
-          <div class="group">
-            <input
-              id="import-case"
-              type="file"
-              accept=".sqlite,.sqlite3,.db,application/vnd.sqlite3"
-              hidden
-              @change=${(event: Event) => {
-              const input = event.target as HTMLInputElement;
-              const file = input.files?.[0];
-              input.value = '';
-              void this.#import(file);
-            }}
-            >
-            <button
-              ?disabled=${this.#busy || !this.#ready}
-              @click=${() => this.renderRoot.querySelector<HTMLInputElement>('#import-case')?.click()}
-            >Import SQLite</button>
-            <button
-              ?disabled=${!current || this.#busy || !this.#ready}
-              @click=${() => this.#export()}
-            >Export SQLite</button>
-          </div>
-        </div>
-      </section>
-      ${!this.#ready || !this.#initialized ? html`<p
-          class="empty"
-          role="status"
-        >Opening the browser database…</p>` : nothing}
-      ${this.#error ? html`<p class="error case-error" role="alert">${this.#error}</p>` : nothing}
-      <div class="case-status" role="status" aria-atomic="true">${this.#status
-        ? html`<p>${this.#status}</p>` : nothing}</div>
-      <div class="layout case-layout">
-        <section class="panel case-main" aria-label="Application">
-          <header class="panel-head"><h2>${current?.config.name ?? 'Application'}</h2>
-            ${current ? html`<small>${ormNames[current.config.orm]}</small>` : nothing}</header>
-          <div class="body">${this.#renderApplication()}</div>
-        </section>
-        <aside class="case-tools" aria-label="Use case tools">
-          <nav class="tabs" aria-label="Use case tools">
-            ${workspaceTabs.map(tab => html`<button
-                aria-pressed=${this.#tab === tab}
-                @click=${() => { this.#tab = tab; this.#error = ''; this.requestUpdate(); }}
-              >${tab}</button>`)}
-          </nav>
-          ${keyed(this.#tab, html`
-            <section class="panel case-settings" aria-label=${this.#tab}>
-              <div class="body">${this.#tab === 'Schema & seeds' ? this.#renderSchema() : this.#renderPolicy()}</div>
-            </section>`)}
-        </aside>
-        ${this.#inspector.render(true)}
       </div>
-      ${modal(this.#dialog?.kind, this.#renderDialog(dialogView), this.#dialogError, dialogView)}`;
+    `;
   }
 }
 

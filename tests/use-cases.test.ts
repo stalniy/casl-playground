@@ -9,9 +9,43 @@ import { abilityFor } from '../src/app/use-case/policy';
 import { executeRecord } from '../src/api/use-cases/records';
 import { Hono } from 'hono';
 import type { Environment } from '../src/api/context';
-import { registerUseCases } from '../src/api/use-cases/routes';
+import { registerUseCases } from '../src/api/routes/routes';
+import { createApi } from '../src/api/routes';
 
 const trace = (): ExecutionTrace => ({ authorization: [], steps: [], sql: [] });
+
+test('only the use-case API is registered', async () => {
+  const sqlite = await initSqlJs();
+  const values = new Map<string, Uint8Array>();
+  const cases = new UseCases(async () => sqlite, {
+    read: async key => values.get(key), write: async (key, value) => { values.set(key, value); },
+    keys: async prefix => [...values.keys()].filter(key => key.startsWith(prefix)), clear: async () => values.clear(),
+  });
+  const api = createApi('/api', cases);
+  expect((await api.request('http://localhost/api/health')).status).toBe(200);
+  for (const path of ['/projects', '/projects/atlas', '/workspaces', '/workspaces/platform', '/ability']) {
+    expect((await api.request(`http://localhost/api${path}`)).status, path).toBe(404);
+  }
+});
+
+test.each(Object.keys(ormNames) as Orm[])('%s default schema exposes seeded ProjectMembership records', async orm => {
+  const sqlite = await initSqlJs();
+  const values = new Map<string, Uint8Array>();
+  const cases = new UseCases(async () => sqlite, {
+    read: async key => values.get(key), write: async (key, value) => { values.set(key, value); },
+    keys: async prefix => [...values.keys()].filter(key => key.startsWith(prefix)), clear: async () => values.clear(),
+  });
+  const active = await cases.apply(orm, 'case', defaultConfig(orm), trace(), {});
+  const membership = active.models.find(model => model.name === 'ProjectMembership');
+  expect(membership?.relations.some(relation => relation.target === 'Project')).toBe(true);
+  expect(membership?.fields.some(field => field.name === 'tenantId' || field.name === 'tenant_id')).toBe(true);
+  const rows = await cases.use(orm, 'case', trace(), connection => connection.query('SELECT project_id, user_id, role FROM project_memberships'));
+  expect(rows).toEqual([
+    { project_id: 1, user_id: 'alice', role: 'manager' },
+    { project_id: 2, user_id: 'noah', role: 'manager' },
+    { project_id: 3, user_id: 'maya', role: 'manager' },
+  ]);
+});
 
 test('User references survive export and import and reject conflicting identities', async () => {
   const sqlite = await initSqlJs();
@@ -26,9 +60,8 @@ test('User references survive export and import and reject conflicting identitie
     name: 'User links', orm: 'drizzle' as const,
     source: `export const Ticket = sqliteTable('tickets', {
       id: integer().primaryKey(),
-      ownerId: text('owner_id').notNull(),
-    });
-    export const migration = 'CREATE TABLE tickets (id INTEGER PRIMARY KEY, owner_id TEXT NOT NULL REFERENCES users(id))';`,
+      ownerId: text('owner_id').notNull().references(() => User.id),
+    });`,
     seed: { mode: 'manual' as const, source: JSON.stringify({
       User: [{ id: 'guest-1', name: 'Guest', role: 'viewer', tenantId: 'north' }],
       Ticket: [{ id: 1, ownerId: 'guest-1' }],
@@ -67,6 +100,49 @@ test('User references survive export and import and reject conflicting identitie
   const firstDirectory = values.get('use-case-identities/first/directory');
   await expect(cases.import('first', conflictBytes)).rejects.toThrow('conflicts');
   expect(values.get('use-case-identities/first/directory')).toEqual(firstDirectory);
+});
+
+const userReferenceSchemas: Record<Orm, string> = {
+  drizzle: `export const Ticket = sqliteTable('tickets', {
+    id: integer().primaryKey(), userId: text('user_id').references(() => User.id),
+  });`,
+  typeorm: `export const Ticket = new EntitySchema({
+    name: 'Ticket', tableName: 'tickets',
+    columns: { id: { type: 'integer', primary: true }, userId: { type: 'text', name: 'user_id' } },
+    relations: { user: { type: 'many-to-one', target: User, joinColumn: { name: 'user_id' } } },
+  });`,
+  mikro: `export const Ticket = new EntitySchema({
+    name: 'Ticket', tableName: 'tickets',
+    properties: { id: { type: 'integer', primary: true }, user: { kind: 'm:1', entity: () => User, fieldName: 'user_id' } },
+  });`,
+  sequelize: `export const Ticket = sequelize.define('Ticket', {
+    id: { type: DataTypes.INTEGER, primaryKey: true },
+  }, { tableName: 'tickets', timestamps: false });
+  Ticket.belongsTo(User, { as: 'user', foreignKey: { name: 'userId', field: 'user_id' } });`,
+  objection: `export class Ticket extends Model {
+    static tableName = 'tickets';
+    static idColumn = 'id';
+    static relationMappings = {
+      user: { relation: Model.BelongsToOneRelation, modelClass: User,
+        join: { from: 'tickets.user_id', to: 'users.id' } },
+    };
+  }
+  export const migration = 'CREATE TABLE tickets (id INTEGER PRIMARY KEY, user_id TEXT REFERENCES users(id))';`,
+};
+
+test.each(Object.keys(ormNames) as Orm[])('%s schema can reference the built-in User', async orm => {
+  const sqlite = await initSqlJs();
+  const values = new Map<string, Uint8Array>();
+  const cases = new UseCases(async () => sqlite, {
+    read: async key => values.get(key), write: async (key, value) => { values.set(key, value); },
+    keys: async prefix => [...values.keys()].filter(key => key.startsWith(prefix)), clear: async () => values.clear(),
+  });
+  const active = await cases.apply(orm, 'user-reference', {
+    name: 'User reference', orm, source: userReferenceSchemas[orm],
+    seed: { mode: 'manual', source: '{}' },
+  }, trace(), {});
+  expect(active.models.find(model => model.name === 'Ticket')?.relations.some(relation => relation.target === 'User')).toBe(true);
+  expect(active.models.find(model => model.name === 'User')?.operations).toEqual(['read']);
 });
 
 test('a failed IndexedDB write leaves the prior policy, schema, and edited records available', async () => {
@@ -140,6 +216,43 @@ test('generated seeds repeat for the same configuration', async () => {
   legacy.source = legacy.source.replaceAll('export const ', 'const ') + '\nreturn { models: { Workspace, Project } };';
   await cases.apply('session', 'legacy', legacy, trace(), {});
   expect(await projects('legacy')).toEqual(await projects('first'));
+});
+
+test('ABAC starter scopes records to the acting tenant', async () => {
+  const sqlite = await initSqlJs();
+  const values = new Map<string, Uint8Array>();
+  const cases = new UseCases(async () => sqlite, {
+    read: async key => values.get(key), write: async (key, value) => { values.set(key, value); },
+    keys: async prefix => [...values.keys()].filter(key => key.startsWith(prefix)), clear: async () => values.clear(),
+  });
+  const active = await cases.starter('abac', trace(), 'abac');
+  const project = active.models.find(model => model.name === 'Project')!;
+  const list = (identity: string) => cases.use('abac', 'starter', trace(), (connection, current) => executeRecord({
+    connection, models: current.models, ability: abilityFor(current.policy, identity), trace: trace(),
+  }, project, 'read', undefined)) as Promise<{ id: number }[]>;
+  expect((await list('alice')).map(row => row.id)).toEqual([1, 3]);
+  expect((await list('noah')).map(row => row.id)).toEqual([2]);
+});
+
+test('generic ReBAC preset combines tenant and workspace filters in SQL', async () => {
+  const sqlite = await initSqlJs();
+  const values = new Map<string, Uint8Array>();
+  const cases = new UseCases(async () => sqlite, {
+    read: async key => values.get(key), write: async (key, value) => { values.set(key, value); },
+    keys: async prefix => [...values.keys()].filter(key => key.startsWith(prefix)), clear: async () => values.clear(),
+  });
+  const active = await cases.apply('generic-rebac', 'case', defaultConfig(), trace(), { preset: 'rebac' });
+  expect(active.relationshipApproach).toBeUndefined();
+  const project = active.models.find(model => model.name === 'Project')!;
+  const rows = await cases.use('generic-rebac', 'case', trace(), (connection, current) => executeRecord({
+    connection, models: current.models, ability: abilityFor(current.policy, 'alice'), trace: trace(),
+  }, project, 'read', undefined)) as { id: number }[];
+  expect(rows.map(row => row.id)).toEqual([1]);
+  const membership = active.models.find(model => model.name === 'ProjectMembership')!;
+  const memberships = await cases.use('generic-rebac', 'case', trace(), (connection, current) => executeRecord({
+    connection, models: current.models, ability: abilityFor(current.policy, 'alice'), trace: trace(),
+  }, membership, 'read', undefined)) as { id: number }[];
+  expect(memberships.map(row => row.id)).toEqual([1, 3]);
 });
 
 test('ReBAC starter switches policy predicates over the same membership data', async () => {

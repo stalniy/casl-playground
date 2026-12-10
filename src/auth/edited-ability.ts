@@ -1,7 +1,7 @@
-import { Ability, AbilityBuilder, createMongoAbility, type AnyAbility, type MongoAbility } from '@casl/ability';
+import { AbilityBuilder, createMongoAbility, type MongoAbility } from '@casl/ability';
 import { tsPlugin } from '@sveltejs/acorn-typescript';
 import { Parser, type BinaryExpression, type Expression, type Statement } from 'acorn';
-import type { Identity, RelationshipMode, ScenarioId } from '../app/domain';
+import type { Identity, RelationshipMode } from '../app/domain';
 
 const abilityParser = Parser.extend(tsPlugin());
 
@@ -34,15 +34,10 @@ function parseAbility(source: string) {
   return eraseTypes(program) as typeof program;
 }
 
-export const maxAbilitySourceLength = 12_000;
 type Value = string | boolean | number | null | Value[] | { [key: string]: Value };
 type Values = Map<string, Value>;
-type Builder =
-  | { kind: 'claims'; ability: AbilityBuilder<Ability<string>> }
-  | { kind: 'subjects'; ability: AbilityBuilder<MongoAbility> };
+type Builder = AbilityBuilder<MongoAbility>;
 type Step = (values: Values, builder: Builder) => void;
-type PolicyTarget = ScenarioId | 'use-cases';
-export type EditedAbility = (identity: Identity, mode: RelationshipMode) => AnyAbility;
 
 function fail(message: string): never {
   throw new Error(message);
@@ -113,32 +108,6 @@ function expression(node: Expression): (values: Values) => Value {
   return fail(`Unsupported expression (${node.type}). Use literals, user fields, or simple comparisons.`);
 }
 
-function validateCondition(condition: Value, fields: string[]) {
-  if (!isRecord(condition) || !Object.keys(condition).length) fail('Use a nonempty condition object, or omit it.');
-  for (const [field, value] of Object.entries(condition)) {
-    if (!fields.includes(field)) fail(`“${field}” is unavailable on this subject.`);
-    if (field === 'memberships') {
-      if (!isRecord(value) || Object.keys(value).length !== 1 || !Object.hasOwn(value, '$elemMatch')) {
-        fail('Use $elemMatch with userId or role to check normalized memberships.');
-      }
-      validateCondition(value.$elemMatch, ['userId', 'role']);
-    } else {
-      const arrayField = field === 'projectAdminIds' || field === 'workspaceMemberIds';
-      if (typeof value === 'string' && !arrayField) continue;
-      if (!isRecord(value) || !Object.keys(value).length) fail(`Use a supported condition for “${field}”.`);
-      for (const [operator, operand] of Object.entries(value)) {
-        const allowed = arrayField ? ['$in'] : ['$eq', '$ne', '$in', '$nin'];
-        if (!allowed.includes(operator)) fail(`Operator “${operator}” is unavailable on “${field}”.`);
-        if (operator === '$in' || operator === '$nin') {
-          if (!Array.isArray(operand) || operand.length === 0 || !operand.every(item => typeof item === 'string')) {
-            fail(`“${operator}” expects a nonempty array of strings.`);
-          }
-        } else if (typeof operand !== 'string') fail(`“${operator}” expects a string.`);
-      }
-    }
-  }
-}
-
 function ruleArgument(value: Value | undefined, allowed: string[], label: string): string | string[] {
   const validate = (item: Value | undefined) => {
     if (typeof item !== 'string' || !allowed.includes(item)) {
@@ -149,51 +118,29 @@ function ruleArgument(value: Value | undefined, allowed: string[], label: string
   return Array.isArray(value) ? value.map(validate) : validate(value);
 }
 
-function rule(step: 'can' | 'cannot', args: Value[], builder: Builder, target: PolicyTarget, reason?: string) {
+function rule(step: 'can' | 'cannot', args: Value[], builder: Builder, reason?: string) {
   const [rawAction, rawSubject, condition] = args;
-  if (builder.kind === 'claims') {
-    const action = ruleArgument(rawAction,
-      ['read:project', 'create:project', 'update:project', 'delete:project', 'manage:workspace'], 'action');
-    if (condition !== undefined) fail('Claims are unconditional. Use another scenario for resource conditions.');
-    // Older policies could explicitly pass the all subject.
-    if (rawSubject !== undefined) {
-      const subject = ruleArgument(rawSubject, ['all'], 'subject');
-      if (subject.length === 0) return;
-    }
-    const grant = builder.ability[step](action);
-    if (reason !== undefined) grant.because(reason);
-    return;
-  }
-
-  if (target === 'use-cases' && rawSubject === undefined && typeof rawAction === 'string') {
+  if (rawSubject === undefined && typeof rawAction === 'string') {
     // Normalize action-only claims into the equivalent action and model for SQL filtering.
     const separator = rawAction.indexOf(':');
     if (separator <= 0 || separator === rawAction.length - 1) fail('Use a claim in the form action:Model.');
-    return rule(step, [rawAction.slice(0, separator), rawAction.slice(separator + 1)], builder, target, reason);
+    return rule(step, [rawAction.slice(0, separator), rawAction.slice(separator + 1)], builder, reason);
   }
   const action = ruleArgument(rawAction, ['read', 'create', 'update', 'delete', 'manage'], 'action');
   const modelNames = [rawSubject].flat();
-  if (target === 'use-cases' && (!modelNames.length || modelNames.some(name => typeof name !== 'string' || !name))) {
+  if (!modelNames.length || modelNames.some(name => typeof name !== 'string' || !name)) {
     fail('Use a model name or an array of model names as the subject.');
   }
-  const subject = target === 'use-cases' ? rawSubject as string | string[]
-    : ruleArgument(rawSubject, ['Project', 'Workspace', 'all'], 'subject');
-  if (condition !== undefined && target !== 'use-cases') {
-    const fields = ['id', 'name', 'tenantId'];
-    if (Array.isArray(subject) ? subject.includes('Project') : subject === 'Project') {
-      fields.push('status', 'workspaceId', 'memberships', 'projectAdminIds', 'workspaceMemberIds');
-    }
-    validateCondition(condition, fields);
-  }
+  const subject = rawSubject as string | string[];
   if (condition !== undefined && !isRecord(condition)) fail('Use a condition object or omit it.');
-  const grant = builder.ability[step](action, subject, condition);
+  const grant = builder[step](action, subject, condition);
   if (reason !== undefined) grant.because(reason);
 }
 
-function compileStatement(node: Statement, scenario: PolicyTarget, bindings: string[]): Step {
+function compileStatement(node: Statement, bindings: string[]): Step {
   if (node.type === 'EmptyStatement') return () => {};
   if (node.type === 'BlockStatement') {
-    const steps = node.body.map(statement => compileStatement(statement, scenario, bindings));
+    const steps = node.body.map(statement => compileStatement(statement, bindings));
     return (values, builder) => {
       const local = new Map(values);
       steps.forEach(step => step(local, builder));
@@ -201,8 +148,8 @@ function compileStatement(node: Statement, scenario: PolicyTarget, bindings: str
   }
   if (node.type === 'IfStatement') {
     const test = expression(node.test);
-    const then = compileStatement(node.consequent, scenario, bindings);
-    const otherwise = node.alternate && compileStatement(node.alternate, scenario, bindings);
+    const then = compileStatement(node.consequent, bindings);
+    const otherwise = node.alternate && compileStatement(node.alternate, bindings);
     return (values, builder) => test(values) ? then(values, builder) : otherwise?.(values, builder);
   }
   if (node.type === 'VariableDeclaration' && node.kind === 'const') {
@@ -228,13 +175,12 @@ function compileStatement(node: Statement, scenario: PolicyTarget, bindings: str
       call = call.callee.object;
     }
     const { callee, arguments: args } = call;
-    const minArguments = scenario === 'claims' || scenario === 'use-cases' ? 1 : 2;
     if (callee.type === 'Identifier' && (callee.name === 'can' || callee.name === 'cannot') &&
-        args.length >= minArguments && args.length <= 3) {
+        args.length >= 1 && args.length <= 3) {
       const name = callee.name;
       if (!bindings.includes(name)) fail(`Add ${name} to the builder bindings.`);
       const getters = args.map(arg => arg.type === 'SpreadElement' ? fail('Use explicit rule arguments.') : expression(arg));
-      return (values, builder) => rule(name, getters.map(get => get(values)), builder, scenario, reason);
+      return (values, builder) => rule(name, getters.map(get => get(values)), builder, reason);
     }
   }
   return fail(`Unsupported statement (${node.type}). Use can, cannot, const, or if/else.`);
@@ -269,30 +215,24 @@ export function renamePolicyIdentityComparisons(source: string, aliases: Readonl
     code.slice(0, start) + JSON.stringify(value) + code.slice(end), source);
 }
 
-export function compileEditedAbility(source: string, scenario: ScenarioId): EditedAbility {
-  return compileAbility(source, scenario);
-}
-
 export function compileUseCaseAbility(source: string): (identity: Identity, mode?: RelationshipMode) => MongoAbility {
-  const build = compileAbility(source, 'use-cases');
-  return (identity, mode = 'denormalized') => build(identity, mode) as MongoAbility;
+  const build = compileAbility(source);
+  return (identity, mode = 'sql') => build(identity, mode);
 }
 
-function compileAbility(source: string, scenario: PolicyTarget): EditedAbility {
-  if (scenario !== 'use-cases' && source.length > maxAbilitySourceLength) fail('The ability definition exceeds the editor limit.');
+function compileAbility(source: string): (identity: Identity, mode: RelationshipMode) => MongoAbility {
   const program = parseAbility(source);
   program.body = program.body.filter(statement => statement.type !== 'EmptyStatement');
   const [statement] = program.body;
   const exported = statement?.type === 'ExportNamedDeclaration';
   const method = exported ? statement.declaration : statement;
   if (program.body.length !== 1 || method?.type !== 'FunctionDeclaration' || method.async || method.generator ||
-      (method.id?.name !== scenario && !(exported && method.id?.name === 'rulesFor'))) {
+      !exported || method.id?.name !== 'rulesFor') {
     fail('Keep the single exported function named rulesFor.');
   }
 
   const names = method.params.map(param => param.type === 'Identifier' ? param.name : '');
-  if (names[0] !== 'user' || (scenario === 'rebac' ? names.length !== 2 || names[1] !== 'mode'
-    : scenario === 'use-cases' ? !(names.length === 1 || names.length === 2 && names[1] === 'mode') : names.length !== 1)) {
+  if (names[0] !== 'user' || !(names.length === 1 || names.length === 2 && names[1] === 'mode')) {
     fail('Keep the original user and relationship mode parameter names.');
   }
   const [setup, ...statements] = method.body.body;
@@ -303,8 +243,7 @@ function compileAbility(source: string, scenario: PolicyTarget): EditedAbility {
   if (declaration?.id.type !== 'ObjectPattern' || init?.type !== 'NewExpression' ||
       init.callee.type !== 'Identifier' || init.callee.name !== 'AbilityBuilder' || init.arguments.length !== 1 ||
       factory?.type !== 'Identifier' || (factory.name !== 'createMongoAbility' && factory.name !== 'Ability')) {
-    const builder = scenario === 'claims' ? 'AbilityBuilder<Ability<string>>(Ability)' : 'AbilityBuilder(createMongoAbility)';
-    fail(`Start with const { can, build } = new ${builder}.`);
+    fail('Start with const { can, build } = new AbilityBuilder(createMongoAbility).');
   }
   const bindings = declaration.id.properties.map(binding => {
     if (binding.type !== 'Property' || !binding.shorthand || binding.key.type !== 'Identifier') fail('Use shorthand builder bindings.');
@@ -318,14 +257,12 @@ function compileAbility(source: string, scenario: PolicyTarget): EditedAbility {
       end.argument.optional || end.argument.arguments.length || end.argument.callee.type !== 'Identifier' || end.argument.callee.name !== 'build') {
     fail('End the method with return build().');
   }
-  const steps = statements.map(statement => compileStatement(statement, scenario, bindings));
+  const steps = statements.map(statement => compileStatement(statement, bindings));
   return (identity, mode) => {
     const values: Values = new Map([['user', { ...identity }]]);
-    if (scenario === 'rebac' || scenario === 'use-cases' && names.length === 2) values.set('mode', mode);
-    const builder: Builder = scenario === 'claims'
-      ? { kind: 'claims', ability: new AbilityBuilder<Ability<string>>(Ability) }
-      : { kind: 'subjects', ability: new AbilityBuilder(createMongoAbility) };
+    if (names.length === 2) values.set('mode', mode);
+    const builder: Builder = new AbilityBuilder(createMongoAbility);
     steps.forEach(step => step(values, builder));
-    return builder.ability.build();
+    return builder.build();
   };
 }

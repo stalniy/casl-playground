@@ -15,7 +15,6 @@ export function normalizeApiBase(value: string) {
 export interface HttpTrace extends ExecutionTrace {
   id: string;
   session: string;
-  scenario: string;
   identity: string;
   method: string;
   url: string;

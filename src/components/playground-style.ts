@@ -17,7 +17,7 @@ export const playgroundStyle = css`
   .examples-link { padding: .38rem .25rem }
   .examples-link:hover, .docs-link:hover { color: var(--text) }
   .panel-head .docs-link, .trace-step-head .docs-link { display: inline-flex; align-items: center; min-height: 1.5rem }
-  .runtime { display: inline-flex; align-items: center; gap: .4rem; font-size: .81rem; color: var(--muted) }
+  .runtime { display: inline-flex; align-items: center; gap: .4rem; font-size: .81rem; color: var(--muted); cursor: help; }
   .runtime::before { content: ''; width: .43rem; height: .43rem; border-radius: 50%; background: currentColor }
   .runtime[data-state=ready] { color: var(--accent) }
   .runtime[data-state=error] { color: var(--danger) }

@@ -59,17 +59,7 @@ function bindingNames(pattern: Pattern): string[] {
 }
 
 function compileSchema(source: string, bindings: string[]) {
-  let module;
-  try {
-    module = parse(source, { ecmaVersion: 'latest', sourceType: 'module', allowAwaitOutsideFunction: false });
-  } catch (error) {
-    // Saved use cases can contain the earlier function-body schema format.
-    try {
-      return new Function(...bindings, `"use strict";\n${source}`);
-    } catch {
-      throw error;
-    }
-  }
+  const module = parse(source, { ecmaVersion: 'latest', sourceType: 'module', allowAwaitOutsideFunction: false });
 
   const exports = new Map<string, string>();
   const statements: string[] = [];
@@ -235,6 +225,12 @@ export async function connectOrm(
     switch (orm) {
       case 'drizzle': {
         const connection = drizzle(db);
+        const User = drizzleSchema.sqliteTable('users', {
+          id: drizzleSchema.text('id').primaryKey(),
+          name: drizzleSchema.text('name').notNull(),
+          role: drizzleSchema.text('role').notNull(),
+          tenantId: drizzleSchema.text('tenantId').notNull(),
+        });
         query = async (statement, params = []) => {
           const bound = [];
           // Generated statements quote identifiers. Split placeholders outside those identifiers.
@@ -244,7 +240,7 @@ export async function connectOrm(
           return connection.all<RecordData>(sql.join(bound));
         };
         if (source !== undefined) {
-          const schema = readSchema(source, { ...drizzleSchema, sql });
+          const schema = readSchema(source, { ...drizzleSchema, sql, User });
           if (schema.migration !== undefined) migrate(db, schema.migration);
           else createDrizzleSchema(db, Object.values(schema.models));
           for (const [name, model] of Object.entries(schema.models)) {
@@ -268,10 +264,19 @@ export async function connectOrm(
         break;
       }
       case 'typeorm': {
-        const schema = source === undefined ? undefined : readSchema(source, typeorm);
+        const User = new typeorm.EntitySchema({
+          name: 'User',
+          tableName: 'users',
+          synchronize: false,
+          columns: {
+            id: { type: 'text', primary: true },
+            name: { type: 'text' }, role: { type: 'text' }, tenantId: { type: 'text' },
+          },
+        });
+        const schema = source === undefined ? undefined : readSchema(source, { ...typeorm, User });
         const connection = new typeorm.DataSource({
           type: 'sqljs', driver: suppliedDatabase(sqlite, db),
-          entities: schema ? Object.values(schema.models) as NonNullable<typeorm.DataSourceOptions['entities']> : [],
+          entities: schema ? [...Object.values(schema.models), User] as NonNullable<typeorm.DataSourceOptions['entities']> : [],
         });
         await connection.initialize();
         dispose = () => connection.destroy();
@@ -293,9 +298,17 @@ export async function connectOrm(
         break;
       }
       case 'mikro': {
-        const schema = source === undefined ? undefined : readSchema(source, { EntitySchema, defineEntity });
+        const User = new EntitySchema({
+          name: 'User', tableName: 'users', properties: {
+            id: { type: 'text', primary: true },
+            name: { type: 'text' },
+            role: { type: 'text' },
+            tenantId: { type: 'text', fieldName: 'tenantId' },
+          },
+        });
+        const schema = source === undefined ? undefined : readSchema(source, { EntitySchema, defineEntity, User });
         const connection = await MikroORM.init({
-          entities: schema ? Object.values(schema.models) as EntitySchema[] : [],
+          entities: schema ? [...Object.values(schema.models), User] as EntitySchema[] : [],
           discovery: { warnWhenNoEntities: false },
           driverOptions: { sqlJs: suppliedDatabase(sqlite, db) },
         });
@@ -330,6 +343,12 @@ export async function connectOrm(
       }
       case 'sequelize': {
         const sequelize = new Sequelize({ dialect: 'sqlite', dialectModule: sqlite3Module(db), logging: false });
+        const User = sequelize.define('User', {
+          id: { type: DataTypes.TEXT, primaryKey: true, allowNull: false },
+          name: { type: DataTypes.TEXT, allowNull: false },
+          role: { type: DataTypes.TEXT, allowNull: false },
+          tenantId: { type: DataTypes.TEXT, allowNull: false },
+        }, { tableName: 'users', timestamps: false });
         dispose = () => sequelize.close();
         query = async (statement, params = []) => {
           // The dialect uses SQLite named bindings through Sequelize's public query interface.
@@ -339,7 +358,7 @@ export async function connectOrm(
           return Array.isArray(result) ? result as RecordData[] : [];
         };
         if (source !== undefined) {
-          const schema = readSchema(source, { sequelize, DataTypes, Model: SequelizeModel, Sequelize });
+          const schema = readSchema(source, { sequelize, DataTypes, Model: SequelizeModel, Sequelize, User });
           if (schema.migration !== undefined) migrate(db, schema.migration);
           else await sequelize.sync();
           for (const [name, model] of Object.entries(schema.models)) {
@@ -363,13 +382,17 @@ export async function connectOrm(
       }
       case 'objection': {
         const knex = knexFactory({ client: 'sqlite3', useNullAsDefault: true });
+        class User extends ObjectionModel {
+          static tableName = 'users';
+          static idColumn = 'id';
+        }
         const connection = new (sqlite3Module(db).Database)(':memory:', 0, () => undefined);
         dispose = () => knex.destroy();
         query = (statement, params = []) => knex.raw(statement, params as Knex.RawBinding[]).connection(connection);
         const native = new Map<string, typeof ObjectionModel>();
         records = objectionQueries(knex, native, db);
         if (source !== undefined) {
-          const schema = readSchema(source, { Model: ObjectionModel, knex });
+          const schema = readSchema(source, { Model: ObjectionModel, knex, User });
           if (schema.migration === undefined) throw new Error('Provide the SQLite migration for the Objection models.');
           migrate(db, schema.migration);
           for (const [name, model] of Object.entries(schema.models)) {

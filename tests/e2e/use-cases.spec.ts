@@ -264,7 +264,7 @@ test('record UI assigns existing and inline relations, and captured requests rep
   const updated = page.getByRole('row').filter({ hasText: 'Edited workspace assignment' });
   await updated.getByRole('button', { name: 'name 3', exact: true }).click();
   const relatedDetails = page.getByRole('dialog', { name: 'Workspace details' });
-  await expect(relatedDetails.locator('dd')).toHaveText(['3', 'name 3']);
+  await expect(relatedDetails.locator('dd')).toHaveText(['3', 'name 3', 'tenant-1']);
   await relatedDetails.getByRole('button', { name: 'Edit', exact: true }).click();
   await expect(dialog.getByRole('textbox', { name: /^name\b/ })).toHaveValue('name 3');
   await dialog.getByRole('textbox', { name: /^name\b/ }).fill('Renamed workspace');
@@ -656,6 +656,26 @@ test('schema completions follow the selected ORM, including inferred members', a
   }
 });
 
+test('built-in User is suggested in every schema editor', async ({ page }) => {
+  await start(page);
+  await page.getByRole('button', { name: 'Schema & seeds', exact: true }).click();
+  const schema = page.getByRole('textbox', { name: 'Schema source' });
+  const orm = page.getByRole('combobox', { name: 'ORM' });
+  for (const name of Object.keys(ormNames) as Orm[]) {
+    await orm.selectOption(name);
+    await replaceCode(schema, 'Us');
+    await schema.press('Control+Space');
+    await expect(suggestions(page).getByRole('listitem', { name: /^User,/ })).toBeVisible();
+    await schema.press('Escape');
+    if (name === 'drizzle') {
+      await replaceCode(schema, 'User.');
+      await schema.press('Control+Space');
+      await expect(suggestions(page).getByRole('listitem', { name: /^id,/ })).toBeVisible();
+      await schema.press('Escape');
+    }
+  }
+});
+
 test('macOS editors advertise Option+Esc and use it to open suggestions', async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(navigator, 'platform', { value: 'MacIntel' }));
   await start(page);
@@ -684,9 +704,10 @@ test('changing ACL type applies the preset immediately without rebuilding record
   await expect(projectRow('2').getByRole('cell').nth(1)).toHaveText('name 2');
   await acl.selectOption('abac');
   await expect(page.getByRole('link', { name: /attribute-based conditions/i })).toBeVisible();
-  await expect(policySource(page)).toContainText('archived: false');
+  await expect(policySource(page)).toContainText('"tenantId": user.tenantId');
   await expect(projectRow('2')).toHaveCount(0);
   await acl.selectOption('rebac');
+  await expect(policySource(page)).toContainText('"tenantId": user.tenantId');
   await expect(policySource(page)).toContainText('$in');
   await expect(projectRow('3')).toHaveCount(0);
   await expect(projectRow('1').getByRole('cell').nth(1)).toHaveText('name 1');

@@ -1,17 +1,13 @@
 import type { MongoAbility } from '@casl/ability';
-import { HTTPException } from 'hono/http-exception';
 import type { ExecutionTrace } from '../trace';
 import { asObject, fromSql, selectFields, toSql } from './models';
 import type { ColumnValues, Filter, OrmConnection } from './orms';
 import { check, predicate } from './policy';
 import { quote } from './sqlite';
 import type { CrudAction, Model, RecordData, Relation } from '../../app/use-case/types';
+import { problem } from '../validation.ts';
 
 const unrestricted: Filter = { sql: '1 = 1', params: [] };
-
-export function problem(status: 400 | 403 | 404 | 405 | 409 | 422, message: string): never {
-  throw new HTTPException(status, { message });
-}
 
 export function fieldFilter(model: Model, names: string[], values: unknown[]): Filter {
   const fields = names.map(name => model.fields.find(field => field.name === name)!);

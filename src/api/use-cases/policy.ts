@@ -25,12 +25,6 @@ const legacyIds = new Map([['editor', 'alice'], ['reader', 'maya']]);
 const toSql = createSqlInterpreter({
   ...allInterpreters,
   elemMatch: allInterpreters.some,
-  in(node: FieldCondition<unknown[]>, composer, context) {
-    if (node.field === 'projectAdminIds') {
-      return composer.sql`EXISTS (SELECT 1 FROM json_each(${composer.field(node.field)}) WHERE value IN (${composer.manyParams(node)}))`;
-    }
-    return allInterpreters.in(node, composer, context);
-  },
 });
 
 export function policySource(source: string, models?: Model[]) {

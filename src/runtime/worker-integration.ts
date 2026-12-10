@@ -4,7 +4,6 @@ import { handle } from '@hono/service-worker';
 import initSqlJs, { type SqlJsStatic } from 'sql.js';
 import wasmAsset from 'sql.js/dist/sql-wasm.wasm?url';
 import { createApi } from '../api/routes';
-import { DatabaseSessions } from '../api/db/session-store';
 import { indexedDbSnapshots } from '../api/db/snapshots';
 import type { ExecutionTrace } from '../api/trace';
 import { defaultApiBase, normalizeApiBase, traceMessage, type HttpTrace } from './protocol';
@@ -22,7 +21,6 @@ async function observedResponse(request: Request, response: Response, actual: Ex
     steps: [...actual.steps, { kind: 'response', status: response.status }],
     id: response.headers.get('x-request-id') ?? request.headers.get('x-request-id') ?? '',
     session: request.headers.get('x-playground-session') ?? '',
-    scenario: request.headers.get('x-playground-scenario') ?? '',
     identity: request.headers.get('x-playground-identity') ?? '',
     url: request.url,
     method: request.method,
@@ -59,8 +57,7 @@ export function createPlaygroundFetchHandler(worker: ServiceWorkerGlobalScope, o
   const lock = worker.navigator.locks
     ? <T>(key: string, work: () => Promise<T>) => worker.navigator.locks.request(key, work) as Promise<T>
     : undefined;
-  const sessions = new DatabaseSessions(sqlite, snapshots, lock);
-  const api = createApi(base, sessions, new UseCases(sqlite, snapshots, lock));
+  const api = createApi(base, new UseCases(sqlite, snapshots, lock));
   const transport = new Hono();
   transport.all('*', async c => {
     const started = performance.now();
@@ -78,9 +75,10 @@ export function createPlaygroundFetchHandler(worker: ServiceWorkerGlobalScope, o
     if (original && new URL(request.url).pathname !== `${base}/health`) {
       const observed = observedResponse(original, response.clone(), actual, started);
       // The response promise keeps the event alive until this registration.
-      event.waitUntil(Promise.all([worker.clients.get(event.clientId), observed]).then(([client, trace]) => {
-        client?.postMessage({ type: traceMessage, trace });
-      }).catch(error => console.error('CASL Playground trace', error)));
+      event.waitUntil(Promise.all([
+        worker.clients.get(event.clientId), observed])
+          .then(([client, trace]) => client?.postMessage({ type: traceMessage, trace }))
+          .catch(error => console.error('CASL Playground trace', error)));
     }
     return response;
   });

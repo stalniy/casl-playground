@@ -16,3 +16,28 @@ export async function body<T>(c: ApiContext, schema: z.ZodType<T>) {
   const value = await c.req.json().catch(() => { throw new HTTPException(400, { message: 'Expected a JSON body.' }); });
   return validate(schema, value);
 }
+
+export async function input(c: ApiContext) {
+  return c.req.json().catch(() => problem(400, 'Expected a JSON request body.'));
+}
+
+export function session(c: ApiContext) {
+  return validate(identifier, c.req.header('x-playground-session'));
+}
+
+export function caseId(c: ApiContext) {
+  return validate(identifier, c.req.param('id'));
+}
+
+export async function validated<T>(work: () => Promise<T>) {
+  try {
+    return await work();
+  } catch (error) {
+    if (error instanceof HTTPException) throw error;
+    return problem(422, error instanceof Error ? error.message : String(error));
+  }
+}
+
+export function problem(status: 400 | 403 | 404 | 405 | 409 | 422, message: string): never {
+  throw new HTTPException(status, { message });
+}

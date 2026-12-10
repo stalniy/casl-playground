@@ -1,11 +1,12 @@
 import type { SqlValue } from 'sql.js';
-import type { Identity, ScenarioId } from '../app/domain';
-import type { inspectAbility } from '../auth/enforcement';
-
-export type AbilityDecision = ReturnType<typeof inspectAbility>;
-export type AbilityCheck = Omit<AbilityDecision, 'action' | 'subject' | 'call'> & {
+import type { Identity } from '../app/domain';
+export type AbilityCheck = {
   action: string;
   subject: string;
+  allowed: boolean;
+  resourceId?: string | number;
+  matchingRule?: unknown;
+  relevantRules: unknown[];
   call: { action: string; type: string; attributes?: Record<string, unknown> };
   stage: 'type' | 'object';
   resourceState?: 'Current record' | 'Proposed record' | 'Related record';
@@ -13,7 +14,7 @@ export type AbilityCheck = Omit<AbilityDecision, 'action' | 'subject' | 'call'> 
 
 export interface PredicateTrace {
   stage: 'sql-filter';
-  scenario: ScenarioId | 'use-cases';
+  scenario: 'use-cases';
   action: string;
   subject: string;
   relevantRules: unknown[];

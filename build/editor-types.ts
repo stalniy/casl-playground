@@ -80,6 +80,28 @@ export function editorTypes(): Plugin {
         }
       }
 
+      if (environment !== 'policy') bindings.push('User');
+      if (environment === 'drizzle') {
+        declarations.push(`export declare const User: import('../types/node_modules/drizzle-orm/sqlite-core/table.d.ts').SQLiteTable & {
+          id: import('../types/node_modules/drizzle-orm/sqlite-core/columns/common.d.ts').SQLiteColumn;
+          name: import('../types/node_modules/drizzle-orm/sqlite-core/columns/common.d.ts').SQLiteColumn;
+          role: import('../types/node_modules/drizzle-orm/sqlite-core/columns/common.d.ts').SQLiteColumn;
+          tenantId: import('../types/node_modules/drizzle-orm/sqlite-core/columns/common.d.ts').SQLiteColumn;
+        };`);
+      }
+      if (environment === 'typeorm') {
+        declarations.push("export declare const User: import('../types/node_modules/typeorm/index.d.ts').EntitySchema;");
+      }
+      if (environment === 'mikro') {
+        declarations.push("export declare const User: import('../types/node_modules/@mikro-orm/sql-js/index.d.ts').EntitySchema;");
+      }
+      if (environment === 'sequelize') {
+        declarations.push("export declare const User: import('../types/node_modules/sequelize/types/index.d.ts').ModelStatic<import('../types/node_modules/sequelize/types/index.d.ts').Model>;");
+      }
+      if (environment === 'objection') {
+        declarations.push("export declare const User: typeof import('../types/node_modules/objection/typings/objection/index.d.ts').Model;");
+      }
+
       return `export default ${JSON.stringify({ files, bindings, declarations: declarations.join('\n') })};`;
     },
   };

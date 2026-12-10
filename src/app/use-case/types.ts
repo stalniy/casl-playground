@@ -60,11 +60,11 @@ export interface UseCase {
   relationshipApproach?: 'denormalized' | 'sql';
 }
 
-export function recordsPath(id: string, model: string) {
-  return `/use-cases/${id}/records/${encodeURIComponent(model)}`;
+export function recordsPath(model: string) {
+  return `/records/${encodeURIComponent(model)}`;
 }
 
-export function recordPath(id: string, model: Model, row: RecordData) {
+export function recordPath(model: Model, row: RecordData) {
   const identity = Object.fromEntries(model.key.map(key => [key, row[key]]));
-  return `${recordsPath(id, model.name)}/${encodeURIComponent(JSON.stringify(identity))}`;
+  return `${recordsPath(model.name)}/${encodeURIComponent(JSON.stringify(identity))}`;
 }

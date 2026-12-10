@@ -3,8 +3,8 @@ import { z } from 'zod';
 import { HTTPException } from 'hono/http-exception';
 import { roles, type Identity, type ScenarioId, type UserDirectory } from '../../app/domain';
 import type { SnapshotCatalog } from '../db/snapshots';
-import { defaultConfig, rebacConfig } from '../../app/use-case/defaults';
-import { policyAclType, presetPolicy } from '../../app/use-case/presets';
+import { defaultConfig } from '../../app/use-case/defaults';
+import { policyAclType, presetPolicy, rebacRelationshipMode } from '../../app/use-case/presets';
 import { useCaseIdentities } from '../../app/use-case/types';
 import type { ExecutionTrace } from '../trace';
 import { describeModels, snapshotTable } from './models';
@@ -246,7 +246,7 @@ export class UseCases {
           : validatePolicy(source, useCase.models, directory.users);
         const preset = policyAclType(useCase.policy);
         if (preset && preset !== 'rebac') useCase.relationshipApproach = undefined;
-        if (preset === 'rebac' && useCase.models.some(model => model.name === 'ProjectMembership')) {
+        if (preset === 'rebac' && rebacRelationshipMode(useCase.models)) {
           useCase.relationshipApproach ??= 'denormalized';
         }
         useCase.revision = crypto.randomUUID();
@@ -280,7 +280,7 @@ export class UseCases {
   }
 
   starter(session: string, trace: ExecutionTrace, preset: ScenarioId) {
-    return this.apply(session, 'starter', preset === 'rebac' ? rebacConfig() : defaultConfig(), trace, { preset, openExisting: true });
+    return this.apply(session, 'starter', defaultConfig(), trace, { preset, openExisting: true });
   }
 
   apply(session: string, id: string, config: UseCaseConfig, trace: ExecutionTrace,
@@ -331,7 +331,7 @@ export class UseCases {
         const warnings = await seedDatabase(connection, models, seed);
         userReferences(connection.db);
         useCase = { id, config, models, policy, warnings, revision: crypto.randomUUID(),
-          relationshipApproach: policyAclType(policy) === 'rebac' && models.some(model => model.name === 'ProjectMembership')
+          relationshipApproach: policyAclType(policy) === 'rebac' && rebacRelationshipMode(models)
             ? prior?.relationshipApproach ?? 'denormalized' : undefined };
         snapshot = this.#snapshot(connection, useCase, true);
       } finally {

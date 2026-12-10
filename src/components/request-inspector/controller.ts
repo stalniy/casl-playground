@@ -1,13 +1,12 @@
 import { replayDraft, type RequestDraft, type Selection } from '../client';
 import type { Identity } from '../../app/domain';
 import type { HttpTrace } from '../../runtime/protocol';
-import { findScenario } from '../../scenarios';
 import type { DialogActions, DialogContent } from '../dialog';
 import { requestComposer } from './request-composer';
 import type { RequestDetail } from './request-detail';
 import { inspector } from './request-inspector';
 
-export type ComposerDialog = { kind: 'composer'; replay?: { draft: RequestDraft; selection: Selection; users?: Identity[] } };
+export type ComposerDialog = { kind: 'composer'; replay?: { draft: RequestDraft; selection: Selection } };
 export type ComposerOperation = 'compose' | 'replay';
 export type InspectorObservation = 'clear' | 'select' | 'trace' | 'headers-body';
 
@@ -22,11 +21,9 @@ interface InspectorHost {
   transitionDetail: (change: () => void) => void;
   composer: () => ComposerDialog | undefined;
   openComposer: (dialog: ComposerDialog) => void;
-  updateComposer: (dialog: ComposerDialog) => void;
   closeComposer: () => void;
   setError: (message: string) => void;
   invalid: (operation: ComposerOperation, selection: Selection) => void;
-  listUsers: (selection: Selection) => Promise<Identity[]>;
   send: (draft: RequestDraft, operation: ComposerOperation, selection: Selection) => Promise<Response>;
   refresh: () => Promise<void>;
   download: (response: Response) => Promise<void>;
@@ -36,7 +33,7 @@ export class RequestInspector {
   #traces: HttpTrace[] = [];
   #selected?: string;
   #detail: RequestDetail = 'Trace';
-  #draft: RequestDraft = { method: 'PATCH', path: '/projects/atlas', body: '{\n  "name": "Atlas API updated"\n}' };
+  #draft: RequestDraft = { method: 'GET', path: '/use-cases' };
   #message = '';
   #sendToken?: symbol;
   #ignored = new Set<string>();
@@ -52,7 +49,7 @@ export class RequestInspector {
   capture(trace: HttpTrace) {
     const selection = this.host.selection();
     if (trace.session !== selection.session || this.#ignored.has(trace.id)) return;
-    if ((selection.scenario === 'use-cases') !== new URL(trace.url).pathname.startsWith(`${this.host.apiBase()}/use-cases/`)) return;
+    if (!new URL(trace.url).pathname.startsWith(`${this.host.apiBase()}/use-cases/`)) return;
     const url = new URL(trace.url);
     if (url.origin !== location.origin || !url.pathname.startsWith(`${this.host.apiBase()}/`)) return;
     this.#traces = [trace, ...this.#traces.filter(row => row.id !== trace.id)].slice(0, 100);
@@ -133,69 +130,46 @@ export class RequestInspector {
     }
   }
 
-  async #replay(trace: HttpTrace) {
-    let selection: Selection | undefined;
+  #replay(trace: HttpTrace) {
     try {
       const draft = replayDraft(this.host.apiBase(), trace);
-      const generated = draft.path.startsWith('/use-cases/');
-      const scenario = findScenario(trace.scenario);
-      if (!generated && !scenario) throw new Error('This request has no replayable scenario.');
-      selection = {
-        session: this.host.selection().session, scenario: generated ? 'use-cases' : scenario!.id, identity: trace.identity,
-        relationships: trace.request.headers['x-playground-relationships'] === 'sql' ? 'sql' : 'denormalized',
+      if (!draft.path.startsWith('/use-cases/')) throw new Error('This request has no replayable use case.');
+      const selection: Selection = {
+        session: this.host.selection().session, scenario: 'use-cases', identity: trace.identity,
       };
       this.host.openComposer({
         kind: 'composer',
         replay: { draft, selection },
       });
-      if (!scenario || scenario.id === this.host.selection().scenario) return;
-      const users = await this.host.listUsers({
-        ...selection, identity: scenario.seed.identities[0].id,
-      });
-      const dialog = this.host.composer();
-      if (dialog?.replay?.selection === selection) {
-        this.host.updateComposer({ ...dialog, replay: { ...dialog.replay, users } });
-      }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      const dialog = this.host.composer();
-      if (!selection) this.#setMessage(message);
-      else if (dialog?.replay?.selection === selection) {
-        this.host.setError(`Could not load users. Reopen Replay to try again. ${message}`);
-      }
+      this.#setMessage(message);
     }
   }
 
   composerDialog(dialog: ComposerDialog, currentUsers: Identity[], view: DialogActions, error: string): DialogContent {
     const { replay } = dialog;
-    const users = replay && replay.selection.scenario !== this.host.selection().scenario ? replay.users : currentUsers;
     return {
       title: 'Compose request',
       wide: true,
       body: requestComposer({
         apiBase: this.host.apiBase(), ready: view.ready,
         draft: replay?.draft ?? this.#draft, replay: replay?.selection,
-        identity: replay?.selection.identity ?? this.host.selection().identity, users,
-        usersFailed: !users && !!error,
+        identity: replay?.selection.identity ?? this.host.selection().identity, users: currentUsers,
+        usersFailed: !currentUsers.length && !!error,
         cancel: () => view.dismiss(),
         send: event => this.#compose(event),
         updateDraft: draft => {
-          if (dialog.replay?.selection.scenario === 'use-cases') return;
-          if (dialog.replay) this.host.updateComposer({ ...dialog, replay: { ...dialog.replay, draft } });
-          else {
-            this.#draft = draft;
-            this.host.update();
-          }
+          if (dialog.replay) return;
+          this.#draft = draft;
+          this.host.update();
         },
       }),
     };
   }
 
   render(active: boolean) {
-    const { scenario, identity } = this.host.selection();
     const selected = this.#traces.find(trace => trace.id === this.#selected)
-      ?? this.#traces.find(trace => trace.scenario === scenario && trace.identity === identity
-        && trace.request.headers['x-playground-operation'] === 'list-projects')
       ?? this.#traces[0];
     return inspector({
       active, ready: this.host.ready(), traces: this.#traces, selected,
@@ -209,7 +183,7 @@ export class RequestInspector {
         if (this.host.initialDraft) this.#draft = this.host.initialDraft();
         this.host.openComposer({ kind: 'composer' });
       },
-      replay: trace => void this.#replay(trace),
+      replay: trace => this.#replay(trace),
       select: trace => {
         this.select(trace.id);
         this.host.emit({ interaction: 'select', requestId: trace.id });
