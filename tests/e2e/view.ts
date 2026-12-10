@@ -140,15 +140,21 @@ export function selectedScenario(name: string) {
   });
 }
 
-export function abilitySource() { return Text.of(element('.authorize pre code', 'permission definition')).describedAs('permission definition'); }
+export function abilitySource() { return Question.about('applied ability source', async actor => {
+  const page = await nativePage(actor as Actor);
+  return page.locator('casl-playground casl-ability-editor').evaluate(element => (element as HTMLElement & { applied: string }).applied);
+}); }
 
-export function abilityHighlight() { return element('.authorize pre code span', 'syntax highlighted permission definition'); }
+export function abilityHighlight() { return element('casl-ability-editor .monaco-editor', 'ability editor'); }
 
-export function abilityError() { return Text.of(inDialog('Edit ability', '[role="alert"]', 'ability editor error')).describedAs('ability editor error'); }
+export function abilityError() { return Text.of(element('.authorize .policy-feedback[role="alert"]', 'ability editor error')).describedAs('ability editor error'); }
 
-export function abilityDraft() { return Text.of(inDialog('Edit ability', '.cm-content', 'ability definition editor')).describedAs('ability editor source'); }
+export function abilityDraft() { return Question.about('ability editor source', async actor => {
+  const page = await nativePage(actor as Actor);
+  return page.locator('casl-playground casl-ability-editor').evaluate(element => (element as HTMLElement & { value: string }).value);
+}); }
 
-export function abilitySaveButton() { return dialogButton('Edit ability', 'Save & apply'); }
+export function abilitySaveButton() { return button('Save & apply'); }
 
 export function application() { return element('.application', 'Application view'); }
 
@@ -206,19 +212,33 @@ export function restoreAbility() { return Task.where(the`#actor restores default
 
 export function saveAbility(transform: (source: string) => string) {
   return Task.where(the`#actor edits and applies the ability`,
-    Click.on(button('Edit ability')),
-    Enter.theValue(abilityDraft().as(transform)).into(inDialog('Edit ability', '.cm-content', 'ability definition editor')),
-    Click.on(dialogButton('Edit ability', 'Save & apply')),
-    Wait.until(dialog('Edit ability'), not(isPresent())),
+    Interaction.where(the`#actor changes the inline ability`, async actor => {
+      const page = await nativePage(actor as Actor);
+      const source = await actor.answer(abilityDraft());
+      await page.locator('casl-playground casl-ability-editor').evaluate((element, next) => {
+        const editor = element as HTMLElement & { value: string };
+        editor.value = next;
+        editor.dispatchEvent(new CustomEvent('ability-input', { detail: next, bubbles: true }));
+      }, transform(source));
+    }),
+    Click.on(abilitySaveButton()),
+    Wait.until(abilitySaveButton(), not(isPresent())),
   );
 }
 
 export function attemptAbility(transform: (source: string) => string) {
   return Task.where(the`#actor tries to apply an invalid ability`,
-    Click.on(button('Edit ability')),
-    Enter.theValue(abilityDraft().as(transform)).into(inDialog('Edit ability', '.cm-content', 'ability definition editor')),
-    Click.on(dialogButton('Edit ability', 'Save & apply')),
-    Wait.until(inDialog('Edit ability', '[role="alert"]', 'ability editor error'), isPresent()),
+    Interaction.where(the`#actor changes the inline ability`, async actor => {
+      const page = await nativePage(actor as Actor);
+      const source = await actor.answer(abilityDraft());
+      await page.locator('casl-playground casl-ability-editor').evaluate((element, next) => {
+        const editor = element as HTMLElement & { value: string };
+        editor.value = next;
+        editor.dispatchEvent(new CustomEvent('ability-input', { detail: next, bubbles: true }));
+      }, transform(source));
+    }),
+    Click.on(abilitySaveButton()),
+    Wait.until(element('.authorize .policy-feedback[role="alert"]', 'ability editor error'), isPresent()),
   );
 }
 
@@ -251,7 +271,14 @@ export function sendComposed() { return Task.where(the`#actor sends the composed
 
 export function cancelComposed() { return Task.where(the`#actor closes the composer`, Click.on(dialogButton('Compose request', 'Cancel')), Wait.until(dialog('Compose request'), not(isPresent()))); }
 
-export function editAbilitySource(source: string) { return Task.where(the`#actor changes the ability source`, Enter.theValue(source).into(inDialog('Edit ability', '.cm-content', 'ability definition editor'))); }
+export function editAbilitySource(source: string) { return Interaction.where(the`#actor changes the ability source`, async actor => {
+  const page = await nativePage(actor as Actor);
+  await page.locator('casl-playground casl-ability-editor').evaluate((element, next) => {
+    const editor = element as HTMLElement & { value: string };
+    editor.value = next;
+    editor.dispatchEvent(new CustomEvent('ability-input', { detail: next, bubbles: true }));
+  }, source);
+}); }
 
 export function selectedTraceRule() { return Task.where(the`#actor opens the matching rule`, Click.on(PageElements.located(By.css('.execution-trace summary')).of(root()).where(Text, equals('Matching rule and rule order')).first())); }
 

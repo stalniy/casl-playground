@@ -24,7 +24,7 @@ test.describe('Editing ability rules', () => {
       Ensure.that(view.lastApiBody().as(body => (body as { name: string }).name), equals('Beacon Dashboard')),
       view.attemptAbility(source => source.replace('return build();', 'unsupported();\n    return build();')),
       Ensure.that(view.abilityError(), includes('Unsupported statement')),
-      view.clickDialog('Edit ability', 'Cancel'),
+      view.click('Discard changes'),
       Ensure.that(view.projectCount('Design System'), equals(0)),
       view.reload(),
       view.scenario('RBAC'),
@@ -43,9 +43,8 @@ test.describe('Editing ability rules', () => {
       Ensure.that(view.lastApiStatus(), equals(200)),
       view.reload(),
       Ensure.that(view.abilitySource(), includes('export function rulesFor(user)')),
-      view.click('Edit ability'),
       Ensure.that(view.abilityDraft(), includes('export function rulesFor(user)')),
-      Ensure.that(view.abilitySaveButton(), not(isEnabled())),
+      Ensure.that(view.abilitySaveButton(), not(isPresent())),
     );
   });
 

@@ -1,85 +1,99 @@
-import { EditorState } from '@codemirror/state';
-import { EditorView, keymap, lineNumbers } from '@codemirror/view';
-import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
-import { javascript } from '@codemirror/lang-javascript';
-import { syntaxHighlighting } from '@codemirror/language';
-import { LitElement, html, css, type PropertyValues } from 'lit';
-import { codeHighlight } from '../shared/code';
+import { LitElement, css, html, nothing, type PropertyValues, unsafeCSS } from 'lit';
+import type { MonacoHandle } from './monaco-setup';
+import type { Theme } from './chrome';
+import monacoCSS from '../../../node_modules/monaco-editor/min/vs/editor/editor.main.css?inline';
 
 export class AbilityEditor extends LitElement {
-  static properties = { value: { type: String } };
-  static styles = css`
-    :host { display: block; min-width: 0 }
-    .mount { border: 1px solid var(--border); border-radius: 6px; background: var(--inset); overflow: hidden }
-  `;
+  static properties = { value: { type: String }, applied: { type: String }, theme: { type: String } };
+  static styles = [
+    unsafeCSS(monacoCSS),
+    css`
+      :host { display: block; min-width: 0 }
+      .mount { border: 1px solid var(--border); border-radius: 6px; height: 22rem; min-height: 12rem; resize: vertical }
+      .feedback { margin: .4rem 0 0; color: var(--muted); font-size: .8125rem }
+      .error { color: var(--danger) }
+      pre { max-height: 22rem; overflow: auto; white-space: pre-wrap }
+    `
+  ];
+
   value = '';
-  #editor?: EditorView;
+  applied = '';
+  theme: Theme = 'auto';
+  #editor?: MonacoHandle;
+  #loading = false;
+  #error = '';
+  #languageError = '';
+  readonly #scheme = matchMedia('(prefers-color-scheme: dark)');
+  readonly #schemeChanged = () => this.#editor?.setTheme(this.#effectiveTheme());
 
   connectedCallback() {
     super.connectedCallback();
-    if (this.hasUpdated) this.#mount();
+    this.#scheme.addEventListener('change', this.#schemeChanged);
+    if (this.hasUpdated) void this.#mount();
   }
 
   disconnectedCallback() {
-    this.#editor?.destroy();
+    this.#scheme.removeEventListener('change', this.#schemeChanged);
+    this.#editor?.dispose();
     this.#editor = undefined;
     super.disconnectedCallback();
   }
 
-  protected firstUpdated() { this.#mount(); }
+  protected firstUpdated() { void this.#mount(); }
 
   protected updated(changed: PropertyValues<this>) {
-    if (!changed.has('value') || !this.#editor) return;
-    const doc = this.#editor.state.doc;
-    if (doc.toString() !== this.value) {
-      this.#editor.dispatch({ changes: { from: 0, to: doc.length, insert: this.value } });
-    }
+    if (changed.has('value')) this.#editor?.setValue(this.value);
+    if (changed.has('theme')) this.#schemeChanged();
   }
 
-  #mount() {
-    this.#editor = new EditorView({
-      root: this.shadowRoot!,
-      parent: this.renderRoot.querySelector('.mount')!,
-      state: EditorState.create({
-        doc: this.value,
-        extensions: [
-          javascript({ typescript: true }),
-          lineNumbers(),
-          history(),
-          keymap.of([...defaultKeymap, ...historyKeymap]),
-          syntaxHighlighting(codeHighlight),
-          EditorView.lineWrapping,
-          EditorView.contentAttributes.of({ 'aria-label': 'Ability definition', 'spellcheck': 'false' }),
-          EditorView.theme({
-            '&': { color: 'var(--text)', minHeight: '12rem', maxHeight: '22rem', fontSize: '.8125rem' },
-            '.cm-scroller': { overflow: 'auto', fontFamily: 'var(--casl-mono, var(--p-mono))', lineHeight: '1.6' },
-            '.cm-content': { caretColor: 'var(--text)', padding: '.45rem 0' },
-            '.cm-gutters': { color: 'var(--muted)', backgroundColor: 'var(--raised)', borderColor: 'var(--border)' },
-            '.cm-activeLine': { backgroundColor: 'var(--raised)' },
-            '&.cm-focused': { outline: '2px solid var(--casl-focus, var(--p-focus))', outlineOffset: '-2px' },
-            '.token-keyword': { color: 'var(--code-keyword)' },
-            '.token-string': { color: 'var(--code-string)' },
-            '.token-literal': { color: 'var(--code-literal)' },
-            '.token-comment': { color: 'var(--muted)', fontStyle: 'italic' },
-            '.token-type': { color: 'var(--code-type)' },
-            '.token-property': { color: 'var(--code-property)' },
-            '.token-punctuation': { color: 'var(--muted)' },
-          }),
-          EditorView.updateListener.of(update => {
-            if (!update.docChanged) return;
-            const value = update.state.doc.toString();
-            if (value === this.value) return;
-            this.value = value;
-            this.dispatchEvent(new CustomEvent('ability-input', { detail: value, bubbles: true }));
-          }),
-        ],
-      }),
-    });
+  #effectiveTheme(): 'light' | 'dark' {
+    return this.theme === 'auto' ? this.#scheme.matches ? 'dark' : 'light' : this.theme;
+  }
+
+  async #mount() {
+    if (this.#editor || this.#loading || !this.isConnected) return;
+    this.#loading = true;
+    this.#error = '';
+    this.requestUpdate();
+    try {
+      const { mountMonaco } = await import('./monaco-setup');
+      if (!this.isConnected) return;
+      await this.updateComplete;
+      const mount = this.renderRoot.querySelector<HTMLElement>('.mount');
+      if (!mount) return;
+      this.#editor = mountMonaco(mount, this.value, this.#effectiveTheme(), value => {
+        if (value === this.value) return;
+        this.value = value;
+        this.dispatchEvent(new CustomEvent('ability-input', { detail: value, bubbles: true }));
+      }, message => {
+        this.#languageError = `TypeScript hints unavailable: ${message}`;
+        this.requestUpdate();
+      });
+    } catch (error) {
+      this.#error = error instanceof Error ? error.message : String(error);
+      this.requestUpdate();
+    } finally {
+      this.#loading = false;
+    }
   }
 
   focus() { this.#editor?.focus(); }
 
-  render() { return html`<div class="mount"></div>`; }
+  render() {
+    return html`
+      <div class="mount" aria-label="Ability definition editor"></div>
+      ${this.#error
+          ? html`
+              <p class="feedback error" role="alert">Editor failed to load: ${this.#error}</p>
+              <pre><code>${this.applied}</code></pre>
+              <button type="button" @click=${() => void this.#mount()}>Retry editor</button>
+            `
+          : nothing
+      }
+      ${this.#languageError
+        ? html`<p class="feedback" role="status">${this.#languageError}</p>` : nothing}
+    `;
+  }
 }
 
 if (!customElements.get('casl-ability-editor')) customElements.define('casl-ability-editor', AbilityEditor);

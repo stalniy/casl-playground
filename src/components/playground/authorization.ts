@@ -1,11 +1,12 @@
 import type { AnyAbility } from '@casl/ability';
 import { LitElement, html, css, nothing } from 'lit';
-import { guard } from 'lit/directives/guard.js';
 import type { Project, ScenarioId, Workspace } from '../../app/domain';
 import type { Scenario } from '../../scenarios';
 import { highlighted } from '../shared/code';
 import { docsLink } from '../shared/docs-link';
 import { json } from '../shared/json';
+import type { Theme } from './chrome';
+import './ability-editor';
 import './scenario-picker';
 
 export interface AuthorizationView {
@@ -15,12 +16,18 @@ export interface AuthorizationView {
   scenario: Scenario;
   record?: Project | Workspace;
   source: string;
+  draft: string;
+  theme: Theme;
   edited: boolean;
   status: string;
-  edit: (source: string) => void;
+  error: string;
+  saving: boolean;
+  updateDraft: (source: string) => void;
+  save: () => void;
+  discard: () => void;
   restore: () => void;
   inspect: (detail: 'rules' | 'attributes') => void;
-  selectScenario: (id: ScenarioId) => void;
+  selectScenario: (id: ScenarioId) => boolean;
 }
 
 export class Authorization extends LitElement {
@@ -79,6 +86,7 @@ export const authorizationStyle = css`
   .authorization-summary { padding: .63rem; background: var(--raised); border: 1px solid var(--border); border-radius: 7px; margin-bottom: .65rem }
   .authorization-summary .meta { margin-top: .35rem; overflow-wrap: anywhere }
   .code-heading { justify-content: space-between; margin-bottom: .5rem }
+  .code-heading .group { justify-content: flex-end }
   .policy-feedback { margin-top: .5rem }
   .policy-feedback { overflow-wrap: anywhere }
   .code-details { margin-top: .65rem }
@@ -92,26 +100,36 @@ export const authorizationStyle = css`
 if (!customElements.get('casl-authorization')) customElements.define('casl-authorization', Authorization);
 
 function permissionSource(view: AuthorizationView) {
-  const code = view.source;
+  const dirty = view.draft !== view.source;
   return html`
-    <div class="code-heading group"><h3>Permission definition</h3>
+    <div class="code-heading group">
       <div class="group">
+        ${dirty ? html`<button
+            ?disabled=${view.saving}
+            @click=${view.discard}
+          >Discard changes</button>
+          <button
+            class="primary"
+            ?disabled=${!view.ready || view.saving}
+            @click=${view.save}
+          >Save &amp; apply</button>` : nothing}
         ${view.edited
           ? html`
             <button
               aria-haspopup="dialog"
-              ?disabled=${!view.ready}
+              ?disabled=${!view.ready || view.saving}
               @click=${view.restore}
             >Restore default</button>`
           : nothing}
-        <button
-          aria-haspopup="dialog"
-          ?disabled=${!view.ready}
-          @click=${() => view.edit(code)}
-        >Edit ability</button>
       </div>
     </div>
-    <pre><code>${guard([code], () => highlighted(code, 'typescript'))}</code></pre>
+    <casl-ability-editor .value=${view.draft} .applied=${view.source} .theme=${view.theme}
+      @ability-input=${(event: CustomEvent<string>) => view.updateDraft(event.detail)}></casl-ability-editor>
+    ${view.error ? html`<p class="policy-feedback error" role="alert">${view.error}</p>` : nothing}
+    ${view.saving ? html`<p
+        class="policy-feedback meta"
+        role="status"
+      >Saving ability…</p>` : nothing}
     ${view.status ? html`<p
         class="policy-feedback meta"
         role="status"

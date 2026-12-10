@@ -1,9 +1,11 @@
-import { typescriptLanguage } from '@codemirror/lang-javascript';
+import { tsPlugin } from '@sveltejs/acorn-typescript';
+import { Parser } from 'acorn';
 import abilities from '../../auth/abilities.ts?raw';
 import ui from '../../auth/enforcement.ts?raw';
 import type { ScenarioId } from '../../app/domain';
 
 export const uiSource = ui;
+const parser = Parser.extend(tsPlugin());
 
 export function abilitySource(id: ScenarioId, savedSource?: string) {
   let source = savedSource;
@@ -15,13 +17,15 @@ export function abilitySource(id: ScenarioId, savedSource?: string) {
     source = `function ${method.slice(0, -1)}`;
   }
 
-  const script = typescriptLanguage.parser.parse(source).topNode;
-  const exported = script.getChild('ExportDeclaration');
-  const declaration = (exported ?? script).getChild('FunctionDeclaration');
-  const name = declaration?.getChild('VariableDefinition');
-  if (!declaration || !name || source.slice(name.from, name.to) !== id) return source;
-
-  const prefix = exported ? '' : 'export ';
-  return source.slice(0, declaration.from) + prefix + source.slice(declaration.from, name.from) +
-    'rulesFor' + source.slice(name.to);
+  try {
+    const program = parser.parse(source, { ecmaVersion: 'latest', sourceType: 'module' });
+    const statement = program.body[0];
+    const exported = statement?.type === 'ExportNamedDeclaration';
+    const declaration = exported ? statement.declaration : statement;
+    if (program.body.length !== 1 || declaration?.type !== 'FunctionDeclaration' || declaration.id?.name !== id) return source;
+    return source.slice(0, statement.start) + (exported ? '' : 'export ') +
+      source.slice(statement.start, declaration.id.start) + 'rulesFor' + source.slice(declaration.id.end);
+  } catch {
+    return source;
+  }
 }

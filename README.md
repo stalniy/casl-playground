@@ -28,7 +28,7 @@ Open the URL Vite prints.
 
 ## Edit an ability
 
-Under **Permission definition** in the **Authorization** panel, select **Edit ability**. Every scenario displays one named export, `export function rulesFor(user)`.
+Edit the code directly under **Permission definition** in the **Authorization** panel. Every scenario displays one named export, `export function rulesFor(user)`.
 
 In ABAC, add `cannot` to the `AbilityBuilder` destructuring and place the following rule just before `return build()`.
 
@@ -36,9 +36,9 @@ In ABAC, add `cannot` to the `AbilityBuilder` destructuring and place the follow
 cannot('update', 'Project', { id: 'atlas' });
 ```
 
-Select **Save & apply**. The Edit control for Atlas API becomes unavailable, and a manual PATCH returns 403. The worker validates the source for every simulated identity before saving. It stores the policy with the current scenario in the session's SQLite snapshot, so edits survive a reload. **Restore default** clears the override and keeps your project data. Resetting the scenario restores both its data and policy.
+Select **Save & apply**. The Edit control for Atlas API becomes unavailable, and a manual PATCH returns 403. Select **Discard changes** to undo an unsaved draft. The worker validates the source for every simulated identity before saving. It stores the policy with the current scenario in the session's SQLite snapshot, so edits survive a reload. **Restore default** clears the override and keeps your project data. Resetting the scenario restores both its data and policy.
 
-The editor parses and highlights TypeScript and validates edits against a restricted syntax. Keep the `rulesFor` export, its parameters, and its `AbilityBuilder` setup. Claims uses `new AbilityBuilder<Ability<string>>(Ability)` with action-only rules such as `can('read:project')`. You can add `can` and `cannot` calls and use direct user fields, `const` values, or simple `if/else` statements. Conditions support equality and membership on the playground's resource fields, including `$elemMatch` on normalized memberships. The app builds CASL rules from the parsed syntax tree. The inspector highlights CASL calls, executed SQL, and JSON payloads.
+Monaco highlights TypeScript and offers completions and diagnostics. The server validates edits against a restricted syntax before applying them. Keep the `rulesFor` export, its parameters, and its `AbilityBuilder` setup. Claims uses `new AbilityBuilder<Ability<string>>(Ability)` with action-only rules such as `can('read:project')`. You can add `can` and `cannot` calls and use direct user fields, `const` values, or simple `if/else` statements. Conditions support equality and membership on the playground's resource fields, including `$elemMatch` on normalized memberships. The app builds CASL rules from the parsed syntax tree. The inspector highlights CASL calls, executed SQL, and JSON payloads.
 
 ## Build and deploy
 

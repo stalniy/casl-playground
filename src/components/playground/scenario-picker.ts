@@ -10,7 +10,7 @@ export class ScenarioPicker extends LitElement {
   };
 
   scenario!: Scenario;
-  selectScenario!: (id: ScenarioId) => void;
+  selectScenario!: (id: ScenarioId) => boolean;
 
   protected createRenderRoot() { return this; }
 
@@ -21,16 +21,19 @@ export class ScenarioPicker extends LitElement {
     return html`
       <section class="scenario" aria-label="Authorization scenarios">
         <label class="scenario-select">
-          Scenario
           <select aria-label="Scenario"
-            @change=${(event: Event) => this.selectScenario((event.target as HTMLSelectElement).value as ScenarioId)}>
+            @change=${(event: Event) => {
+              const select = event.target as HTMLSelectElement;
+              if (!this.selectScenario(select.value as ScenarioId)) select.value = this.scenario.id;
+            }}>
             ${scenarios.map(item => html`
               <option value=${item.id} ?selected=${item.id === scenario.id}>${item.label}</option>
             `)}
           </select>
+          ${scenarioDocsLink(scenario.id)}
         </label>
         <div class="scenario-info">
-          <p>${scenario.description} ${scenarioDocsLink(scenario.id)}</p>
+          <p>${scenario.description}</p>
         </div>
       </section>
     `;

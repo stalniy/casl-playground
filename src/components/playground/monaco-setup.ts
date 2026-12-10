@@ -1,0 +1,132 @@
+import { editor } from 'monaco-editor/editor/editor.api.js';
+import 'monaco-editor/editor/contrib/suggest/browser/suggestController.js';
+import 'monaco-editor/editor/contrib/hover/browser/hoverContribution.js';
+import 'monaco-editor/editor/contrib/bracketMatching/browser/bracketMatching.js';
+import 'monaco-editor/editor/contrib/clipboard/browser/clipboard.js';
+import 'monaco-editor/editor/contrib/find/browser/findController.js';
+import 'monaco-editor/editor/contrib/gotoError/browser/gotoError.js';
+import 'monaco-editor/editor/contrib/comment/browser/comment.js';
+import EditorWorker from 'monaco-editor/editor/editor.worker.js?worker';
+
+let typescriptWorker: (() => Worker) | undefined;
+const environment = globalThis as typeof globalThis & { MonacoEnvironment?: { getWorker(moduleId: string, label: string): Worker } };
+environment.MonacoEnvironment = {
+  getWorker(_moduleId: string, label: string) {
+    if (label === 'typescript') {
+      if (!typescriptWorker) throw new Error('TypeScript language assistance is unavailable.');
+      return typescriptWorker();
+    }
+    return new EditorWorker();
+  },
+};
+
+editor.defineTheme('casl-light', {
+  base: 'vs', inherit: true, rules: [
+    { token: 'keyword', foreground: '7038a4' }, { token: 'string', foreground: '237440' },
+    { token: 'number', foreground: '96431f' }, { token: 'type', foreground: '006d72' },
+  ],
+  colors: {
+    'editor.background': '#f3f5fa', 'editor.foreground': '#20283a',
+    'editorLineNumber.foreground': '#576680', 'editorCursor.foreground': '#20283a',
+    'editorSuggestWidget.background': '#ffffff', 'editorSuggestWidget.foreground': '#20283a',
+    'editorSuggestWidget.selectedBackground': '#daf3eb', 'editorSuggestWidget.border': '#d7dfed',
+    'editorHoverWidget.background': '#ffffff', 'editorHoverWidget.foreground': '#20283a',
+  },
+});
+editor.defineTheme('casl-dark', {
+  base: 'vs-dark', inherit: true, rules: [
+    { token: 'keyword', foreground: 'c6a9f6' }, { token: 'string', foreground: 'a7dbad' },
+    { token: 'number', foreground: 'f2bf8b' }, { token: 'type', foreground: '82dbd5' },
+  ],
+  colors: {
+    'editor.background': '#101523', 'editor.foreground': '#e8ecf7',
+    'editorLineNumber.foreground': '#a7b3cd', 'editorCursor.foreground': '#e8ecf7',
+    'editorSuggestWidget.background': '#1d2538', 'editorSuggestWidget.foreground': '#e8ecf7',
+    'editorSuggestWidget.selectedBackground': '#1b383b', 'editorSuggestWidget.border': '#2b354d',
+    'editorHoverWidget.background': '#1d2538', 'editorHoverWidget.foreground': '#e8ecf7',
+  },
+});
+
+export interface MonacoHandle {
+  setValue(value: string): void;
+  setTheme(theme: 'light' | 'dark'): void;
+  layout(): void;
+  focus(): void;
+  dispose(): void;
+}
+
+export function mountMonaco(container: HTMLElement, value: string, theme: 'light' | 'dark', onInput: (value: string) => void, onLanguageError: (message: string) => void): MonacoHandle {
+  editor.setTheme(`casl-${theme}`);
+  const overflow = document.createElement('div');
+  overflow.className = `monaco-editor casl-monaco-overflow ${theme === 'dark' ? 'vs-dark' : 'vs'}`;
+  overflow.style.cssText = 'position:fixed;inset:0 auto auto 0;width:0;height:0;z-index:100';
+  document.body.append(overflow);
+  const model = editor.createModel(value, 'plaintext', undefined);
+  const instance = editor.create(container, {
+    model,
+    automaticLayout: true,
+    minimap: { enabled: false },
+    scrollBeyondLastLine: false,
+    lineNumbers: 'on',
+    wordWrap: 'on',
+    fontSize: 13,
+    fixedOverflowWidgets: true,
+    overflowWidgetsDomNode: overflow,
+    suggest: { showWords: false },
+    quickSuggestions: {
+      other: true,
+      comments: true,
+      strings: true,
+    },
+    hover: {
+      enabled: 'on',
+    },
+    inlayHints: {
+      enabled: 'on',
+    },
+    parameterHints: {
+      enabled: true,
+    },
+  });
+  const syncOverflowTheme = (next: 'light' | 'dark') => {
+    overflow.classList.toggle('vs-dark', next === 'dark');
+    overflow.classList.toggle('vs', next === 'light');
+    const root = instance.getDomNode();
+    if (!root) return;
+    const style = getComputedStyle(root);
+    for (let index = 0; index < style.length; index++) {
+      const property = style.item(index);
+      if (property.startsWith('--vscode-')) overflow.style.setProperty(property, style.getPropertyValue(property));
+    }
+  };
+  syncOverflowTheme(theme);
+  let currentTheme = theme;
+  const activateTheme = () => {
+    editor.setTheme(`casl-${currentTheme}`);
+    syncOverflowTheme(currentTheme);
+  };
+  const focusListener = instance.onDidFocusEditorText(activateTheme);
+  const listener = instance.onDidChangeModelContent(() => onInput(model.getValue()));
+  let disposed = false;
+  // The editor is already usable. Language registration and its worker begin after the first paint.
+  requestAnimationFrame(() => {
+    if (disposed) return;
+    void import('./monaco-typescript').then(async module => {
+      if (disposed) return;
+      typescriptWorker = module.createWorker;
+      await module.enableTypeScript(model);
+    }).catch(error => {
+      if (!disposed) onLanguageError(error instanceof Error ? error.message : String(error));
+    });
+  });
+  return {
+    setValue(next) { if (model.getValue() !== next) model.setValue(next); },
+    setTheme(next) {
+      currentTheme = next;
+      activateTheme();
+    },
+    layout() { instance.layout(); },
+    focus() { instance.focus(); },
+    dispose() { disposed = true; focusListener.dispose(); listener.dispose(); instance.dispose(); model.dispose(); overflow.remove(); },
+  };
+}

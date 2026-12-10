@@ -10,7 +10,7 @@ const htmlAttributeLayout = ['error', {
 }];
 
 export default ts.config(
-  { ignores: ['dist', 'test-results', 'playwright-report'] },
+  { ignores: ['dist', 'test-results', 'playwright-report', '.agents'] },
   {
     files: ['**/*.ts'],
     extends: [js.configs.recommended, ...ts.configs.recommended],
