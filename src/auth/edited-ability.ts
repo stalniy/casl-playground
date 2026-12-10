@@ -1,6 +1,7 @@
 import { Ability, AbilityBuilder, createMongoAbility, type AnyAbility, type MongoAbility } from '@casl/ability';
 import { tsPlugin } from '@sveltejs/acorn-typescript';
 import { Parser, type Expression, type Statement } from 'acorn';
+import * as ts from 'typescript';
 import type { Identity, ScenarioId } from '../app/domain';
 
 const abilityParser = Parser.extend(tsPlugin());
@@ -182,14 +183,23 @@ function compileStatement(node: Statement, scenario: ScenarioId, bindings: strin
 
 export function compileEditedAbility(source: string, scenario: ScenarioId): EditedAbility {
   if (source.length > maxAbilitySourceLength) fail('The ability definition exceeds the editor limit.');
-  const program = abilityParser.parse(source, { ecmaVersion: 'latest', sourceType: 'module', locations: true });
+  const transpiled = ts.transpileModule(source, {
+    compilerOptions: {
+      target: ts.ScriptTarget.ESNext,
+      module: ts.ModuleKind.ESNext,
+      verbatimModuleSyntax: true,
+    },
+    reportDiagnostics: true,
+  });
+  const error = transpiled.diagnostics?.find(diagnostic => diagnostic.category === ts.DiagnosticCategory.Error);
+  if (error) fail(ts.flattenDiagnosticMessageText(error.messageText, '\n'));
+  const program = abilityParser.parse(transpiled.outputText, { ecmaVersion: 'latest', sourceType: 'module', locations: true });
   const [first, second] = program.body;
   const imported = first?.type === 'ImportDeclaration';
   if (imported && (first.source.value !== '@casl/ability' || first.specifiers.some(specifier =>
     specifier.type !== 'ImportSpecifier' || specifier.imported.type !== 'Identifier' ||
-    specifier.local.name !== specifier.imported.name ||
-    !['Ability', 'AbilityBuilder', 'createMongoAbility'].includes(specifier.imported.name)))) {
-    fail('Only named Ability, AbilityBuilder, and createMongoAbility imports from @casl/ability are supported.');
+    specifier.local.name !== specifier.imported.name))) {
+    fail('Only named imports from @casl/ability are supported.');
   }
   const statement = imported ? second : first;
   const exported = statement?.type === 'ExportNamedDeclaration';

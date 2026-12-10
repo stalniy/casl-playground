@@ -43,6 +43,23 @@ it('accepts the CASL package import in editable policy source', () => {
     .toThrow(/Only named/);
 });
 
+it('erases AppAbility definitions and annotations before evaluating rules', () => {
+  const abac = scenarios.find(scenario => scenario.id === 'abac')!;
+  const draft = abilitySource('abac')
+    .replace("import { Ability, AbilityBuilder, createMongoAbility } from '@casl/ability';",
+      "import { Ability, AbilityBuilder, createMongoAbility, type MongoAbility } from '@casl/ability';\n" +
+      "interface ProjectScope { tenantId: string }\n" +
+      "type AppAbility = MongoAbility<['read' | 'update' | 'manage', 'Project' | 'Workspace']>;")
+    .replace('function rulesFor(user: User)', 'function rulesFor(user: User): AppAbility')
+    .replace('new AbilityBuilder(createMongoAbility)', 'new AbilityBuilder<AppAbility>(createMongoAbility)')
+    .replace("{ tenantId: user.tenantId }", "{ tenantId: user.tenantId } as const");
+
+  const edited = compileEditedAbility(draft, 'abac');
+  for (const user of abac.seed.identities) {
+    expect(edited(user).rules).toEqual(abac.ability(user).rules);
+  }
+});
+
 it('adds the User annotation to legacy saved ability source', () => {
   const legacy = abilitySource('abac').replace('user: User', 'user');
   expect(abilitySource('abac', legacy)).toContain('export function rulesFor(user: User)');
