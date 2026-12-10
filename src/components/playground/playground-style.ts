@@ -26,8 +26,8 @@ export const playgroundStyle = css`
   h1 { font-size: clamp(1.42rem, 3cqi, 2.15rem); letter-spacing: -.045em; line-height: 1.13 }
   .intro p { color: var(--muted); margin-top: .48rem; font-size: .95rem }
   .scenario { margin-bottom: .9rem; padding-bottom: .8rem; border-bottom: 1px solid var(--border) }
-  .scenario-select { display: grid; gap: .3rem; max-width: 20rem; font-size: .85rem; font-weight: 600 }
-  .scenario-select select { width: 100% }
+  .scenario-select { display: flex; gap: 1rem; font-size: .85rem; align-items: center }
+  .scenario-select > * { flex: 0 0 auto; }
   .scenario-info { padding-top: .55rem; display: flex; gap: .55rem 1rem; justify-content: space-between; align-items: center; flex-wrap: wrap }
   .scenario-info p { flex: 1 1 18rem; color: var(--muted); font-size: .875rem }
   .scenario-info .docs-link { display: inline-block; max-width: 100% }

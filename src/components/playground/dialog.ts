@@ -1,7 +1,6 @@
 import { html, nothing, type TemplateResult } from 'lit';
 import { ifDefined } from 'lit/directives/if-defined.js';
 import { keyed } from 'lit/directives/keyed.js';
-import type { AbilityEditor } from './ability-editor';
 
 export interface DialogActions {
   ready: boolean;
@@ -63,8 +62,4 @@ export function syncDialog(root: ParentNode, open: boolean) {
   }
   if (element.open) return;
   element.showModal();
-  const editor = element.querySelector<AbilityEditor>('casl-ability-editor');
-  if (editor) void editor.updateComplete.then(() => {
-    if (element.open && editor.isConnected) editor.focus();
-  });
 }

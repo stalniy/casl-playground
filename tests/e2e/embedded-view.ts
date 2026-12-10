@@ -30,7 +30,11 @@ export function embeddedView(session: string) {
     error() { return Text.of(PageElement.located(By.role('alert')).of(root())).describedAs(`${session} runtime error`); },
     authorization() { return Task.where(the`#actor opens Authorization in ${session}`, Click.on(control('Authorization')), Wait.until(PageElement.located(By.css('.authorize')).of(root()), isVisible())); },
     application() { return Task.where(the`#actor opens Application in ${session}`, Click.on(control('Application')), Wait.until(PageElement.located(By.css('.application')).of(root()), isVisible())); },
-    authorizationSource() { return Text.of(PageElement.located(By.css('.authorize pre code')).of(root())).describedAs(`${session} permission definition`); },
+    authorizationSource() { return Question.about(`${session} permission definition`, async actor => {
+      const page = await nativePage(actor as Actor);
+      return page.locator(`casl-playground[session="${session}"] casl-ability-editor`)
+        .evaluate(element => (element as HTMLElement & { applied: string }).applied);
+    }); },
     downloadReady() { return Wait.until(this.ready(), isPresent()); },
   };
 }
