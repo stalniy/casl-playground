@@ -183,10 +183,18 @@ function compileStatement(node: Statement, scenario: ScenarioId, bindings: strin
 export function compileEditedAbility(source: string, scenario: ScenarioId): EditedAbility {
   if (source.length > maxAbilitySourceLength) fail('The ability definition exceeds the editor limit.');
   const program = abilityParser.parse(source, { ecmaVersion: 'latest', sourceType: 'module', locations: true });
-  const [statement] = program.body;
+  const [first, second] = program.body;
+  const imported = first?.type === 'ImportDeclaration';
+  if (imported && (first.source.value !== '@casl/ability' || first.specifiers.some(specifier =>
+    specifier.type !== 'ImportSpecifier' || specifier.imported.type !== 'Identifier' ||
+    specifier.local.name !== specifier.imported.name ||
+    !['Ability', 'AbilityBuilder', 'createMongoAbility'].includes(specifier.imported.name)))) {
+    fail('Only named Ability, AbilityBuilder, and createMongoAbility imports from @casl/ability are supported.');
+  }
+  const statement = imported ? second : first;
   const exported = statement?.type === 'ExportNamedDeclaration';
   const method = exported ? statement.declaration : statement;
-  if (program.body.length !== 1 || method?.type !== 'FunctionDeclaration' || method.async || method.generator ||
+  if (program.body.length !== (imported ? 2 : 1) || method?.type !== 'FunctionDeclaration' || method.async || method.generator ||
       (method.id?.name !== scenario && !(exported && method.id?.name === 'rulesFor'))) {
     fail('Keep the single exported function named rulesFor.');
   }

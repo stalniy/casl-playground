@@ -64,7 +64,7 @@ test('draft survives identity changes and needs confirmation before a scenario c
   page.once('dialog', dialog => dialog.accept());
   await page.locator('select[aria-label="Scenario"]').selectOption('rbac');
   await expect(playground).toHaveAttribute('scenario', 'rbac');
-  await expect.poll(() => editor.evaluate(element => (element as HTMLElement & { value: string }).value)).toContain('export function rulesFor(user)');
+  await expect.poll(() => editor.evaluate(element => (element as HTMLElement & { value: string }).value)).toContain('export function rulesFor(user: User)');
   await expect.poll(() => editor.evaluate(element => (element as HTMLElement & { value: string }).value)).not.toBe(draft);
 });
 
@@ -75,7 +75,7 @@ test('editor load failure leaves the applied source readable and can recover', a
   const editor = page.locator('casl-playground casl-ability-editor');
   const retry = editor.getByRole('button', { name: 'Retry editor' });
   await expect(retry).toBeVisible();
-  await expect(editor.locator('pre')).toContainText('export function rulesFor(user)');
+  await expect(editor.locator('pre')).toContainText('export function rulesFor(user: User)');
   blocked = false;
   await retry.click();
   await expect(editor.locator('.monaco-editor')).toBeVisible();
@@ -93,4 +93,55 @@ test('TypeScript worker reports semantic diagnostics', async ({ page }) => {
     const monaco = (globalThis as typeof globalThis & { monaco: { editor: { getModelMarkers(filter: object): { message: string }[] } } }).monaco;
     return monaco.editor.getModelMarkers({}).some(marker => marker.message.includes("Type 'number' is not assignable to type 'string'"));
   })).toBe(true);
+});
+
+test('editor resolves the installed @casl/ability types', async ({ page }) => {
+  await page.addInitScript(() => {
+    (globalThis as typeof globalThis & { MonacoEnvironment: { globalAPI: boolean } }).MonacoEnvironment = { globalAPI: true };
+  });
+  await page.goto('/');
+  const editor = page.locator('casl-playground casl-ability-editor');
+  await editor.locator('.monaco-editor').waitFor();
+  await editor.evaluate(element => {
+    (element as HTMLElement & { value: string }).value =
+      "import { AbilityBuilder } from '@casl/ability';\nnew AbilityBuilder(123);";
+  });
+  await expect.poll(() => page.evaluate(() => {
+    const monaco = (globalThis as typeof globalThis & { monaco: { editor: { getModelMarkers(filter: object): { message: string }[] } } }).monaco;
+    return monaco.editor.getModelMarkers({}).map(marker => marker.message);
+  })).toEqual(expect.arrayContaining([expect.stringContaining("Argument of type 'number'")]));
+});
+
+test('symbol hover shows the User type in ability definitions', async ({ page }) => {
+  await page.addInitScript(() => {
+    (globalThis as typeof globalThis & { MonacoEnvironment: { globalAPI: boolean } }).MonacoEnvironment = { globalAPI: true };
+  });
+  await page.goto('/');
+  const editor = page.locator('casl-playground casl-ability-editor');
+  const surface = editor.locator('.monaco-editor');
+  await surface.waitFor();
+  await expect.poll(() => editor.evaluate(element => (element as HTMLElement & { value: string }).value))
+    .toContain('rulesFor(user: User)');
+  await expect.poll(() => page.evaluate(() => (globalThis as typeof globalThis & { monaco: { editor: { getModels(): { getLanguageId(): string }[] } } }).monaco.editor.getModels()[0].getLanguageId()))
+    .toBe('typescript');
+  const point = await surface.locator('.view-line').filter({ hasText: 'user: User' }).first().evaluate(line => {
+    const index = line.textContent?.indexOf('user:') ?? -1;
+    if (index < 0) throw new Error('Could not find user symbol in the rendered editor line');
+    const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+    let offset = 0;
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const length = node.textContent?.length ?? 0;
+      if (offset + length <= index + 2) { offset += length; continue; }
+      const range = document.createRange();
+      range.setStart(node, index + 2 - offset);
+      range.setEnd(node, index + 3 - offset);
+      const bounds = range.getBoundingClientRect();
+      return { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+    }
+    throw new Error('Could not locate user symbol coordinates');
+  });
+  await page.mouse.move(point.x, point.y);
+  await expect(page.locator('body .casl-monaco-overflow .hover-row')).toContainText('user: User');
+  await page.mouse.move(0, 0);
+  await expect(page.locator('body .casl-monaco-overflow .hover-row')).toBeHidden();
 });

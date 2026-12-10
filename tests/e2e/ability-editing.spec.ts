@@ -42,8 +42,8 @@ test.describe('Editing ability rules', () => {
       view.sendApi({ method: 'PUT', path: '/ability' }, view.abilitySource().as(source => ({ source: source.replace('export function rulesFor', 'function abac') }))),
       Ensure.that(view.lastApiStatus(), equals(200)),
       view.reload(),
-      Ensure.that(view.abilitySource(), includes('export function rulesFor(user)')),
-      Ensure.that(view.abilityDraft(), includes('export function rulesFor(user)')),
+      Ensure.that(view.abilitySource(), includes('export function rulesFor(user: User)')),
+      Ensure.that(view.abilityDraft(), includes('export function rulesFor(user: User)')),
       Ensure.that(view.abilitySaveButton(), not(isPresent())),
     );
   });
@@ -52,7 +52,7 @@ test.describe('Editing ability rules', () => {
     await actor.attemptsTo(
       view.open(),
       view.scenario('Claims'),
-      Ensure.that(view.abilitySource(), includes('export function rulesFor(user)')),
+      Ensure.that(view.abilitySource(), includes('export function rulesFor(user: User)')),
       Ensure.that(view.abilitySource(), includes('AbilityBuilder<Ability<string>>')),
       view.saveAbility(source => source
         .replace('const { can, build }', 'const { can, cannot, build }')

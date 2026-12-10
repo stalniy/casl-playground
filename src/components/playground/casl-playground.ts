@@ -45,7 +45,7 @@ type Observation =
 export type CaslObserveDetail = Observation & Pick<Selection, 'scenario'>;
 
 export class CaslPlayground extends LitElement {
-  static styles = [theme, playgroundStyle, pmAppStyles, requestInspectorStyles, authorizationStyle];
+  static styles = [theme, playgroundStyle, pmAppStyles, requestInspectorStyles, ...authorizationStyle];
   static properties = {
     scenario: { reflect: true, useDefault: true }, mode: { reflect: true, useDefault: true }, theme: { reflect: true, useDefault: true },
     session: { type: String }, apiBase: { attribute: 'api-base', useDefault: true },
