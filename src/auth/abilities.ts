@@ -1,7 +1,7 @@
 import { AbilityBuilder, createMongoAbility, Ability, type AnyAbility } from '@casl/ability';
-import type { Identity, RelationshipMode, ScenarioId } from '../app/domain';
+import type { Identity, ScenarioId } from '../app/domain';
 
-export const definitions: Record<ScenarioId, (user: Identity, mode: RelationshipMode) => AnyAbility> = {
+export const definitions: Record<ScenarioId, (user: Identity) => AnyAbility> = {
   claims(user) {
     const { can, build } = new AbilityBuilder<Ability<string>>(Ability);
 
@@ -46,7 +46,7 @@ export const definitions: Record<ScenarioId, (user: Identity, mode: Relationship
 
     return build();
   },
-  rebac(user, mode) {
+  rebac(user) {
     const { can, build } = new AbilityBuilder(createMongoAbility);
 
     can('read', 'Project', { tenantId: user.tenantId });
@@ -54,20 +54,13 @@ export const definitions: Record<ScenarioId, (user: Identity, mode: Relationship
       can('manage', ['Workspace', 'Project'], { tenantId: user.tenantId });
     }
 
-    if (mode === 'denormalized') {
-      can('update', 'Project', {
-        tenantId: user.tenantId,
-        projectAdminIds: { $in: [user.id] },
-      });
-    } else {
-      can('update', 'Project', {
-        tenantId: user.tenantId,
-        memberships: {
-          // mapped to @ucast/sql `some` interpreter
-          $elemMatch: { userId: user.id, role: 'projectAdmin' }
-        },
-      });
-    }
+    can('update', 'Project', {
+      tenantId: user.tenantId,
+      memberships: {
+        // mapped to @ucast/sql `some` interpreter
+        $elemMatch: { userId: user.id, role: 'projectAdmin' }
+      },
+    });
     return build();
   },
 };

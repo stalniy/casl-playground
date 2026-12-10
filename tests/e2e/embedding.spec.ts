@@ -80,6 +80,7 @@ test.describe('Embedding and deployment', () => {
       Ensure.that(view.areaIsActive('Inspector'), equals('true')),
       Ensure.that(view.areaIsActive('Application'), equals('false')),
       Ensure.that(view.requestCount('GET', '/projects').as(count => count > 0), equals(true)),
+      view.selectArea('Authorization'),
       view.scenario('RBAC'),
       Navigate.back(),
       Ensure.that(Page.current().url().href, includes('scenario=abac')),

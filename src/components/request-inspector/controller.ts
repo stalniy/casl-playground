@@ -138,7 +138,6 @@ export class RequestInspector {
       const draft = replayDraft(this.host.apiBase(), trace);
       selection = {
         session: this.host.selection().session, scenario: scenario.id, identity: trace.identity,
-        relationships: trace.request.headers['x-playground-relationships'] === 'sql' ? 'sql' : 'denormalized',
       };
       this.host.openComposer({
         kind: 'composer',

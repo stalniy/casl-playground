@@ -44,7 +44,7 @@ export function bindSession(sessions: DatabaseSessions) {
 
       const policy = policyService(db, q, scenario.id, commit, users.listUsers);
       const defineAbility = policy.source ? compileEditedAbility(policy.source, scenario.id) : scenario.ability;
-      const ability = defineAbility(user, c.get('mode'));
+      const ability = defineAbility(user);
       const authorization = traceAuthorization(scenario.id, trace);
 
       // Map failures before the database session can persist a snapshot.

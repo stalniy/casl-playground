@@ -25,10 +25,11 @@ export const playgroundStyle = css`
   .intro { margin-bottom: 1rem; display: flex; align-items: end; justify-content: space-between; gap: 1rem; flex-wrap: wrap }
   h1 { font-size: clamp(1.42rem, 3cqi, 2.15rem); letter-spacing: -.045em; line-height: 1.13 }
   .intro p { color: var(--muted); margin-top: .48rem; font-size: .95rem }
-  .scenario { background: var(--surface); border: 1px solid var(--border); border-radius: 9px; margin-bottom: .85rem }
-  .scenario .tabs { padding-left: .55rem }
-  .scenario-info { padding: .65rem .85rem; display: flex; gap: .55rem 1rem; justify-content: space-between; align-items: center; flex-wrap: wrap }
-  .scenario-info p { flex: 1 1 34rem; color: var(--muted); font-size: .875rem }
+  .scenario { margin-bottom: .9rem; padding-bottom: .8rem; border-bottom: 1px solid var(--border) }
+  .scenario-select { display: grid; gap: .3rem; max-width: 20rem; font-size: .85rem; font-weight: 600 }
+  .scenario-select select { width: 100% }
+  .scenario-info { padding-top: .55rem; display: flex; gap: .55rem 1rem; justify-content: space-between; align-items: center; flex-wrap: wrap }
+  .scenario-info p { flex: 1 1 18rem; color: var(--muted); font-size: .875rem }
   .scenario-info .docs-link { display: inline-block; max-width: 100% }
   .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .93fr); gap: .85rem; align-items: start; min-height: 490px; }
   .panel { min-width: 0; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); overflow: hidden }
@@ -83,8 +84,6 @@ export const playgroundStyle = css`
   }
   @container playground (max-width: 400px) {
     .runtime { display: none }
-    .scenario .tabs { flex-wrap: wrap; padding-inline: .4rem }
-    .scenario .tabs button { flex-shrink: 0; padding-inline: .3rem; font-size: .82rem }
     .main, .top-inner { padding-inline: .5rem }
   }
 `;

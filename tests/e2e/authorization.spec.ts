@@ -6,6 +6,7 @@ test.describe('ABAC authorization and request inspection', () => {
   test('project visibility and mutations respect identity, tenant, and action', async ({ actor }) => {
     await actor.attemptsTo(
       view.open(),
+      Ensure.that(view.selectedScenario('ABAC'), equals('true')),
       view.scenario('ABAC'),
       view.actAs('Alice'),
       Ensure.that(view.projectCount('Atlas API'), equals(1)),

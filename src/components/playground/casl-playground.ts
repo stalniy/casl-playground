@@ -1,6 +1,6 @@
 import { LitElement, html, nothing, type PropertyValues } from 'lit';
 import { execute, readResponse, type RequestDraft, type Selection } from '../../app/client';
-import type { Action, Project, RelationshipMode, ResourceType, Role, ScenarioId, UserDirectory, Workspace } from '../../app/domain';
+import type { Action, Project, ResourceType, Role, ScenarioId, UserDirectory, Workspace } from '../../app/domain';
 import { inspectAbility } from '../../auth/enforcement';
 import { defaultApiBase, traceMessage, type HttpTrace } from '../../runtime/protocol';
 import { connectRuntime } from '../../runtime/register';
@@ -15,9 +15,9 @@ import { requestInspectorStyles } from '../request-inspector/styles';
 import { json } from '../shared/json';
 import { abilityDialog } from './ability-dialog';
 import { AbilityPolicy } from './ability-policy';
-import { authorization } from './authorization';
-import { authorizationStyle } from './authorization-style';
-import { header, scenarioPicker, tools, type ResetOperation, type RuntimeState, type Theme } from './chrome';
+import './authorization';
+import { authorizationStyle, type AuthorizationView } from './authorization';
+import { header, tools, type ResetOperation, type RuntimeState, type Theme } from './chrome';
 import { confirmation, modal, syncDialog, type DialogActions, type DialogContent } from './dialog';
 import { playgroundStyle } from './playground-style';
 import { abilitySource } from './source';
@@ -30,7 +30,7 @@ type Dialog = AppDialog | ComposerDialog | { kind: 'reset'; operation: ResetOper
 
 type Observation =
   | { action: 'runtime'; outcome: 'ready' | 'error' }
-  | { action: 'scenario-change' | 'relationship-mode-change' }
+  | { action: 'scenario-change' }
   | { action: 'identity-change'; role: Role }
   | { action: 'area-change'; area: Area }
   | { action: 'workspace-filter'; scope: 'all' | 'workspace' }
@@ -43,7 +43,7 @@ type Observation =
     { outcome: 'success' | 'http-error'; status: number } | { outcome: 'error' | 'invalid' }
   ));
 
-export type CaslObserveDetail = Observation & Pick<Selection, 'scenario' | 'relationships'>;
+export type CaslObserveDetail = Observation & Pick<Selection, 'scenario'>;
 
 export class CaslPlayground extends LitElement {
   static styles = [theme, playgroundStyle, pmAppStyles, requestInspectorStyles, authorizationStyle];
@@ -51,7 +51,7 @@ export class CaslPlayground extends LitElement {
     scenario: { reflect: true, useDefault: true }, mode: { reflect: true, useDefault: true }, theme: { reflect: true, useDefault: true },
     session: { type: String }, apiBase: { attribute: 'api-base', useDefault: true },
     workerUrl: { attribute: 'worker-url' }, workerScope: { attribute: 'worker-scope' },
-    identity: { reflect: true, useDefault: true }, relationships: { reflect: true, useDefault: true },
+    identity: { reflect: true, useDefault: true },
     _runtime: { state: true }, _error: { state: true }, _loading: { state: true },
     _projects: { state: true }, _workspaces: { state: true }, _directory: { state: true }, _area: { state: true },
     _abilitySource: { state: true }, _abilityDraft: { state: true }, _abilityStatus: { state: true },
@@ -67,7 +67,6 @@ export class CaslPlayground extends LitElement {
   workerUrl?: string;
   workerScope?: string;
   identity = 'alice';
-  relationships: RelationshipMode = 'denormalized';
 
   private _runtime: RuntimeState = 'starting';
   private _error = '';
@@ -124,8 +123,7 @@ export class CaslPlayground extends LitElement {
   get #users() { return this.#directory?.users ?? this.#scenario.seed.identities; }
   get #user() { return this.#users.find(user => user.id === this.identity) ?? this.#users[0]; }
   get #selection() {
-    return { scenario: this.#scenario.id, identity: this.#user.id, session: this.session ?? this.#instance,
-      relationships: this.relationships === 'sql' ? 'sql' : 'denormalized' } as const;
+    return { scenario: this.#scenario.id, identity: this.#user.id, session: this.session ?? this.#instance } as const;
   }
   get #scopeKey() { return json([this.#connectionKey, this.session ?? this.#instance, this.#scenario.id]); }
   get #appliedSource() { return this.#scopeKey === this.#policyContext ? this._abilitySource : null; }
@@ -158,11 +156,8 @@ export class CaslPlayground extends LitElement {
     if (!this.isConnected) return;
     if (changed.has('scenario') && changed.get('scenario') !== undefined) this.#emit('scenario-change', { scenario: this.#scenario.id });
     if (changed.has('identity') && changed.get('identity') !== undefined) this.#emit('identity-change', { identity: this.#user });
-    if (changed.has('relationships') && changed.get('relationships') !== undefined) {
-      this.#emit('relationship-mode-change', { relationships: this.#selection.relationships });
-    }
     const runtimeChanged = (['apiBase', 'workerUrl', 'workerScope'] as const).some(key => changed.has(key));
-    const selectionChanged = (['scenario', 'identity', 'relationships', 'session'] as const).some(key => changed.has(key));
+    const selectionChanged = (['scenario', 'identity', 'session'] as const).some(key => changed.has(key));
     if (runtimeChanged || changed.has('session') || changed.has('scenario')) {
       this._abilitySource = null;
       this._abilityStatus = '';
@@ -221,9 +216,9 @@ export class CaslPlayground extends LitElement {
     }));
   }
 
-  #observe(observation: Observation, { scenario, relationships } = this.#selection) {
+  #observe(observation: Observation, { scenario } = this.#selection) {
     this.dispatchEvent(new CustomEvent<CaslObserveDetail>('casl-observe', {
-      bubbles: true, composed: true, detail: { scenario, relationships, ...observation },
+      bubbles: true, composed: true, detail: { scenario, ...observation },
     }));
   }
 
@@ -480,7 +475,7 @@ export class CaslPlayground extends LitElement {
   render() {
     const scenario = this.#scenario;
     const user = this.#user;
-    const ability = this.#ability.resolve(scenario, user, this.#selection.relationships, this.#appliedSource);
+    const ability = this.#ability.resolve(scenario, user, this.#appliedSource);
     const source = this.#appliedSource ?? abilitySource(scenario.id);
     const resource = this._resource;
     const record = (resource?.type === 'Workspace' ? this._workspaces : this._projects)
@@ -488,26 +483,27 @@ export class CaslPlayground extends LitElement {
     const dialog = this._dialog;
     const dialogView = { ready: this.#ready, busy: this._dialogBusy, dismiss: (event?: Event) => this.#dismissDialog(event) };
     const decide = (action: Action, type: ResourceType, record?: Workspace | Project) => inspectAbility(ability, scenario.id, action, type, record);
-    return html`<div class="shell">
+    return html`
+      <div class="shell">
         ${header(this._runtime, this.theme, theme => { this.theme = theme; })}
         <main class="main" @focusin=${this.#keepFocusVisible}>
-          <div class="intro"><div>
+          <div class="intro">
+            <div>
               <h1>Define permissions once. Enforce them everywhere.</h1>
               <p>Inspect the same CASL rules in the UI, API, and SQLite.</p>
-            </div></div>
-          ${scenarioPicker(scenario, this.relationships, id => {
-            this.#tab('.scenario-info', () => {
-              if (this.#scenario.id === id) return;
-              this.scenario = id;
-              this.#observe({ action: 'scenario-change' });
-            });
-          }, mode => {
-            this.relationships = mode;
-            this.#observe({ action: 'relationship-mode-change' });
-          })}
-        ${this._error ? html`<div class="error group result" role="alert">${this._error}
-          ${this._runtime === 'error' ? html`<button @click=${() => this.#start()}>Retry</button>` : nothing}
-          </div>` : nothing}
+            </div>
+          </div>
+          ${this._error
+          ? html`
+            <div class="error group result" role="alert">
+              ${this._error}
+              ${this._runtime === 'error'
+                  ? html`<button @click=${() => this.#start()}>Retry</button>`
+                  : nothing
+              }
+            </div>
+            `
+          : nothing}
           <div class="tabs mobile-tabs" aria-label="Playground area">
             ${(['Application', 'Authorization', 'Inspector'] as const).map(area => html`<button
                 aria-pressed=${area === this._area} @click=${() => {
@@ -521,37 +517,46 @@ export class CaslPlayground extends LitElement {
           </div>
           <div class="layout">
             ${pmApp({
-            active: this._area === 'Application', disabled: !this.#ready || this._loading,
-            loading: this._loading, directoryAvailable: !!this.#directory, showMembers: !!scenario.relationships,
-            user, users: this.#users, projects: this._projects, workspaces: this._workspaces,
-            workspaceId: this.#workspace.id, workspaceProjects: this.#workspace.projects, workspaceError: this.#workspace.error,
-            resource, decide,
-            openDialog: dialog => this.#openDialog(dialog),
-            selectIdentity: id => {
-              this.identity = id;
-              this.#observe({ action: 'identity-change', role: this.#user.role });
-            },
-            selectWorkspace: id => this.#selectWorkspace(id),
-            retryWorkspace: () => void this.#workspace.load(),
-            inspectResource: (type, record) => this.#inspectResource(type, record),
-          })}
-            ${authorization({
-            active: this._area === 'Authorization', ready: this.#ready, ability, record, source,
-            edited: !!this.#appliedSource, status: this._abilityStatus,
-            edit: source => {
-              this._abilityDraft = source;
-              this._abilityStatus = '';
-              this.#openDialog({ kind: 'ability' });
-            },
-            restore: () => this.#openDialog({ kind: 'restore-ability' }),
-            inspect: detail => this.#observe({ action: 'authorization-detail', detail }),
-          })}
+              active: this._area === 'Application', disabled: !this.#ready || this._loading,
+              loading: this._loading, directoryAvailable: !!this.#directory, showMembers: !!scenario.relationships,
+              user, users: this.#users, projects: this._projects, workspaces: this._workspaces,
+              workspaceId: this.#workspace.id, workspaceProjects: this.#workspace.projects, workspaceError: this.#workspace.error,
+              resource, decide,
+              openDialog: dialog => this.#openDialog(dialog),
+              selectIdentity: id => {
+                this.identity = id;
+                this.#observe({ action: 'identity-change', role: this.#user.role });
+              },
+              selectWorkspace: id => this.#selectWorkspace(id),
+              retryWorkspace: () => void this.#workspace.load(),
+              inspectResource: (type, record) => this.#inspectResource(type, record),
+            })}
+            <casl-authorization .view=${{
+              active: this._area === 'Authorization', ready: this.#ready, ability, record, source,
+              scenario,
+              edited: !!this.#appliedSource, status: this._abilityStatus,
+              edit: source => {
+                this._abilityDraft = source;
+                this._abilityStatus = '';
+                this.#openDialog({ kind: 'ability' });
+              },
+              restore: () => this.#openDialog({ kind: 'restore-ability' }),
+              inspect: (detail: 'rules' | 'attributes') => this.#observe({ action: 'authorization-detail', detail }),
+              selectScenario: (id: ScenarioId) => {
+                this.#tab('.scenario-info', () => {
+                  if (this.#scenario.id === id) return;
+                  this.scenario = id;
+                  this.#observe({ action: 'scenario-change' });
+                });
+              },
+            } satisfies AuthorizationView}></casl-authorization>
             ${this.#inspector.render(this._area === 'Inspector')}
           </div>
           ${tools(this.#ready, operation => this.#openDialog({ kind: 'reset', operation }), () => void this.#download())}
         </main>
         ${modal(dialog?.kind, dialog && this.#dialogContent(dialog, dialogView, source), this._dialogError, dialogView)}
-      </div>`;
+      </div>
+    `;
   }
 }
 

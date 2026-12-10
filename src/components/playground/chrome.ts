@@ -1,8 +1,4 @@
-import { html, nothing } from 'lit';
-import { keyed } from 'lit/directives/keyed.js';
-import type { RelationshipMode, ScenarioId } from '../../app/domain';
-import { scenarios } from '../../scenarios';
-import { scenarioDocsLink } from '../shared/docs-link';
+import { html } from 'lit';
 import { icon } from '../shared/icon';
 import caslLogo from './casl-logo.png';
 
@@ -31,7 +27,12 @@ export function header(runtime: RuntimeState, theme: Theme, selectTheme: (theme:
               height="35"
             ><strong>CASL Playground</strong>
           </div>
-          <span class="runtime" role="status" data-state="${runtime}" title="${SERVICE_WORKER_STATUS[runtime]}"></span>
+          <span
+            class="runtime"
+            role="status"
+            data-state="${runtime}"
+            title="${SERVICE_WORKER_STATUS[runtime]}"
+          ></span>
         </div>
         <div class="group top-actions">
           <a
@@ -68,40 +69,6 @@ export function header(runtime: RuntimeState, theme: Theme, selectTheme: (theme:
       </div>
     </header>
   `;
-}
-
-export function scenarioPicker(
-  scenario: typeof scenarios[number],
-  relationships: RelationshipMode,
-  selectScenario: (id: ScenarioId) => void,
-  selectRelationships: (mode: RelationshipMode) => void,
-) {
-  return html`<section class="scenario" aria-label="Authorization scenarios">
-      <div class="tabs" aria-label="Scenarios">
-        ${scenarios.map(item => html`<button
-            aria-pressed=${scenario.id === item.id}
-            @click=${() => selectScenario(item.id)}
-          >${item.label}</button>`)}
-      </div>
-      <div class="scenario-info">
-  ${keyed(scenario.id, html`<p class="tab-enter">${scenario.description}
-      ${scenarioDocsLink(scenario.id, relationships)}</p>`)}
-  ${scenario.relationships ? html`<label>Relationship approach
-      <select aria-label="Relationship approach" @change=${(event: Event) => {
-      selectRelationships((event.target as HTMLSelectElement).value as RelationshipMode);
-    }}>
-        <option
-          value="denormalized"
-          ?selected=${relationships !== 'sql'}
-        >Denormalized</option>
-        <option
-          value="sql"
-          ?selected=${relationships === 'sql'}
-        >SQL relations</option>
-      </select>
-    </label>` : nothing}
-      </div>
-    </section>`;
 }
 
 export function tools(ready: boolean, reset: (operation: ResetOperation) => void, download: () => void) {
