@@ -48,6 +48,27 @@ test.describe('Editing ability rules', () => {
     );
   });
 
+  test('API saves a typed AppAbility definition and keeps its source after reload', async ({ actor }) => {
+    await actor.attemptsTo(
+      view.open(),
+      view.scenario('ABAC'),
+      view.sendApi({ method: 'PUT', path: '/ability' }, view.abilitySource().as(source => ({
+        source: source
+          .replace("import { Ability, AbilityBuilder, createMongoAbility } from '@casl/ability';",
+            "import { Ability, AbilityBuilder, createMongoAbility, type MongoAbility } from '@casl/ability';\n" +
+            "type AppAbility = MongoAbility<['read' | 'update' | 'manage', 'Project' | 'Workspace']>;")
+          .replace('function rulesFor(user: User)', 'function rulesFor(user: User): AppAbility')
+          .replace('new AbilityBuilder(createMongoAbility)', 'new AbilityBuilder<AppAbility>(createMongoAbility)'),
+      }))),
+      Ensure.that(view.lastApiStatus(), equals(200)),
+      view.reload(),
+      Ensure.that(view.abilitySource(), includes('type AppAbility = MongoAbility<')),
+      Ensure.that(view.abilityDraft(), includes('new AbilityBuilder<AppAbility>')),
+      view.sendApi({ path: '/projects' }),
+      Ensure.that(view.lastApiStatus(), equals(200)),
+    );
+  });
+
   test('Claims typed builder can deny updates', async ({ actor }) => {
     await actor.attemptsTo(
       view.open(),
