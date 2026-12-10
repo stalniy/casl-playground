@@ -19,7 +19,7 @@ test('completion hints escape panel overflow and follow the theme', async ({ pag
   const editor = page.locator('casl-playground casl-ability-editor');
   const surface = editor.locator('.monaco-editor');
   await surface.waitFor();
-  await editor.evaluate(element => { (element as HTMLElement & { value: string }).value = 'console.'; });
+  await editor.evaluate(element => { (element as HTMLElement & { value: string }).value = 'console.a'; });
   await surface.click();
   await page.keyboard.press('Control+End');
   await page.keyboard.press('Control+Space');
@@ -30,10 +30,23 @@ test('completion hints escape panel overflow and follow the theme', async ({ pag
   expect(bounds!.x).toBeGreaterThanOrEqual(0);
   expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
   const color = () => hints.evaluate(element => getComputedStyle(element.querySelector('.monaco-list')!).color);
+  const selectedColors = () => hints.evaluate(element => {
+    const row = element.querySelector<HTMLElement>('.monaco-list-row.focused')!;
+    return {
+      text: getComputedStyle(row.querySelector('.monaco-highlighted-label')!).color,
+      detail: getComputedStyle(row.querySelector('.details-label')!).color,
+      icon: getComputedStyle(row.querySelector('.suggest-icon')!).color,
+    };
+  });
+  const highlightColor = () => hints.evaluate(element => getComputedStyle(element.querySelector('.monaco-list-row.focused .monaco-highlighted-label .highlight')!).color);
   expect(await color()).toBe('rgb(32, 40, 58)');
+  expect(await selectedColors()).toEqual({ text: 'rgb(32, 40, 58)', detail: 'rgb(32, 40, 58)', icon: 'rgb(0, 109, 114)' });
+  expect(await highlightColor()).toBe('rgb(0, 109, 114)');
   await page.locator('select[aria-label="Theme"]').selectOption('dark');
   await expect.poll(color).toBe('rgb(232, 236, 247)');
-  await expect.poll(() => editor.evaluate(element => (element as HTMLElement & { value: string }).value)).toBe('console.');
+  await expect.poll(selectedColors).toEqual({ text: 'rgb(232, 236, 247)', detail: 'rgb(232, 236, 247)', icon: 'rgb(130, 219, 213)' });
+  await expect.poll(highlightColor).toBe('rgb(130, 219, 213)');
+  await expect.poll(() => editor.evaluate(element => (element as HTMLElement & { value: string }).value)).toBe('console.a');
 });
 
 test('draft survives identity changes and needs confirmation before a scenario change', async ({ page }) => {

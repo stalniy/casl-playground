@@ -82,7 +82,6 @@ export class Authorization extends LitElement {
 }
 
 export const authorizationStyle = [
-  // AbilityEditor.styles,
   css`
   casl-authorization, casl-scenario-picker { display: block; min-width: 0 }
   .authorize .body { padding-bottom: .9rem; resize: vertical; overflow: auto; min-height: 13rem; height: 25rem; max-height: 52rem }
