@@ -16,7 +16,7 @@ export function embeddedView(session: string) {
     projectStatus(name: string) { return Attribute.called('data-status').of(PageElement.located(By.css('.project-status')).of(project(name))).describedAs(`${name} status in ${session}`); },
     currentUser() { return Selected.valueOf(PageElement.located(By.css('select[aria-label="Current user"]')).of(root())).describedAs(`${session} current user`); },
     actAs(userId: string) { return Task.where(the`#actor selects ${userId} in ${session}`, Select.value(userId).from(PageElement.located(By.css('select[aria-label="Current user"]')).of(root())), Wait.until(this.currentUser(), equals(userId))); },
-    scenario(name: string) { return Task.where(the`#actor selects ${name} in ${session}`, Click.on(PageElement.located(By.role('button', { name, exact: true })).of(PageElement.located(By.css('.scenario .tabs')).of(root()))), Wait.until(Attribute.called('scenario').of(root()), equals(name.toLowerCase()))); },
+    scenario(name: string) { return Task.where(the`#actor selects ${name} in ${session}`, Select.option(name).from(PageElement.located(By.css('casl-authorization select[aria-label="Scenario"]')).of(root())), Wait.until(Attribute.called('scenario').of(root()), equals(name.toLowerCase()))); },
     selectTheme(name: string) { return Task.where(the`#actor selects ${name} theme in ${session}`, Select.value(name).from(PageElement.located(By.css('select[aria-label="Theme"]')).of(root()))); },
     editProject(name: string, status: string) {
       const dialog = PageElement.located(By.role('dialog', { name: 'Edit project' })).of(root());

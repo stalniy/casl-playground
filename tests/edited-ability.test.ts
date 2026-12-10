@@ -4,12 +4,10 @@ import { compileEditedAbility } from '../src/auth/edited-ability';
 import { scenarios } from '../src/scenarios';
 
 describe.each(scenarios.map(scenario => [scenario.id, scenario] as const))('%s editor starter', (_id, scenario) => {
-  it('produces the same CASL rules as the original source for every identity and relationship mode', () => {
+  it('produces the same CASL rules as the original source for every identity', () => {
     const edited = compileEditedAbility(abilitySource(scenario.id), scenario.id);
     for (const user of scenario.seed.identities) {
-      for (const mode of ['denormalized', 'sql'] as const) {
-        expect(edited(user, mode).rules).toEqual(scenario.ability(user, mode).rules);
-      }
+      expect(edited(user).rules).toEqual(scenario.ability(user).rules);
     }
   });
 });
@@ -21,7 +19,7 @@ it('applies edits to the exported Claims starter with a typed builder', () => {
     .replace('{ can, build }', '{ can, cannot, build }')
     .replace('  return build();', "  cannot('update:project');\n  return build();");
 
-  const ability = compileEditedAbility(draft, 'claims')(alice, 'denormalized');
+  const ability = compileEditedAbility(draft, 'claims')(alice);
   expect(ability.can('read:project', 'all')).toBe(true);
   expect(ability.can('update:project', 'all')).toBe(false);
 });
@@ -31,8 +29,8 @@ it('loads a saved policy with the previous scenario-specific function name', () 
   const abac = scenarios.find(scenario => scenario.id === 'abac')!;
   const [user] = abac.seed.identities;
 
-  expect(compileEditedAbility(draft, 'abac')(user, 'denormalized').rules)
-    .toEqual(abac.ability(user, 'denormalized').rules);
+  expect(compileEditedAbility(draft, 'abac')(user).rules)
+    .toEqual(abac.ability(user).rules);
 });
 
 it.each([

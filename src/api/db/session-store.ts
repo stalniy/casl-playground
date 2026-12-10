@@ -1,6 +1,6 @@
 import type { Database, SqlJsStatic } from 'sql.js';
 import type { Scenario } from '../../scenarios';
-import { enableForeignKeys, ensureAbilitySchema, exportDatabase, initializeDatabase, schemaVersion } from './schema';
+import { enableForeignKeys, ensureAbilitySchema, exportDatabase, initializeDatabase, migrateLegacyDatabase, schemaVersion } from './schema';
 import type { Snapshots } from './snapshots';
 
 type Lock = <T>(key: string, work: () => Promise<T>) => Promise<T>;
@@ -57,14 +57,17 @@ export class DatabaseSessions {
     return this.#serialize(session, async () => {
       const sqlite = await this.sqlite();
       const key = this.#key(session, scenario);
-      const snapshot = await this.snapshots.read(key);
+      let snapshot = await this.snapshots.read(key);
+      const legacy = !snapshot && schemaVersion === 2 ? await this.snapshots.read(`${session}/v1/${scenario.id}`) : undefined;
+      snapshot ??= legacy;
       const db = snapshot ? new sqlite.Database(snapshot) : this.#seed(sqlite, scenario);
       let changed = false;
       try {
         enableForeignKeys(db);
-        if (snapshot) ensureAbilitySchema(db);
+        if (legacy) migrateLegacyDatabase(db, scenario.id);
+        else if (snapshot) ensureAbilitySchema(db);
         const result = work(db, () => { changed = true; });
-        if (changed || !snapshot) await this.#persist(key, db);
+        if (changed || !snapshot || legacy) await this.#persist(key, db);
         return result;
       } finally {
         db.close();

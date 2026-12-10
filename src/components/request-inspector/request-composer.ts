@@ -72,7 +72,7 @@ placeholder='{"accept":"application/json"}'
 .value=${draft.headers ? json(draft.headers) : ''}
 ></textarea></label>
       </div>
-      ${replay ? html`<small>Uses the captured scenario (${replay.scenario}) and relationship mode (${replay.relationships}).</small>` : nothing}
+      ${replay ? html`<small>Uses the captured scenario (${replay.scenario}).</small>` : nothing}
       <div class="dialog-actions">
         <button type="button" @click=${view.cancel}>Cancel</button>
         <button class="primary" ?disabled=${!view.ready || !users}>Send request</button>

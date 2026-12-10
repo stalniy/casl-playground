@@ -1,7 +1,7 @@
 import { Ability, AbilityBuilder, createMongoAbility, type AnyAbility, type MongoAbility } from '@casl/ability';
 import { tsPlugin } from '@sveltejs/acorn-typescript';
 import { Parser, type Expression, type Statement } from 'acorn';
-import type { Identity, RelationshipMode, ScenarioId } from '../app/domain';
+import type { Identity, ScenarioId } from '../app/domain';
 
 const abilityParser = Parser.extend(tsPlugin());
 
@@ -12,7 +12,7 @@ type Builder =
   | { kind: 'claims'; ability: AbilityBuilder<Ability<string>> }
   | { kind: 'subjects'; ability: AbilityBuilder<MongoAbility> };
 type Step = (values: Values, builder: Builder) => void;
-export type EditedAbility = (identity: Identity, mode: RelationshipMode) => AnyAbility;
+export type EditedAbility = (identity: Identity) => AnyAbility;
 
 function fail(message: string): never {
   throw new Error(message);
@@ -88,11 +88,10 @@ function validateCondition(condition: Value, fields: string[]) {
       }
       validateCondition(value.$elemMatch, ['userId', 'role']);
     } else {
-      const arrayField = field === 'projectAdminIds' || field === 'workspaceMemberIds';
-      if (typeof value === 'string' && !arrayField) continue;
+      if (typeof value === 'string') continue;
       if (!isRecord(value) || !Object.keys(value).length) fail(`Use a supported condition for “${field}”.`);
       for (const [operator, operand] of Object.entries(value)) {
-        const allowed = arrayField ? ['$in'] : ['$eq', '$ne', '$in', '$nin'];
+        const allowed = ['$eq', '$ne', '$in', '$nin'];
         if (!allowed.includes(operator)) fail(`Operator “${operator}” is unavailable on “${field}”.`);
         if (operator === '$in' || operator === '$nin') {
           if (!Array.isArray(operand) || operand.length === 0 || !operand.every(item => typeof item === 'string')) {
@@ -136,7 +135,7 @@ function rule(step: 'can' | 'cannot', args: Value[], builder: Builder) {
   } else {
     const fields = ['id', 'name', 'tenantId'];
     if (Array.isArray(subject) ? subject.includes('Project') : subject === 'Project') {
-      fields.push('status', 'workspaceId', 'memberships', 'projectAdminIds', 'workspaceMemberIds');
+      fields.push('status', 'workspaceId', 'memberships');
     }
     validateCondition(condition, fields);
     builder.ability[step](action, subject, condition as Record<string, unknown>);
@@ -160,7 +159,7 @@ function compileStatement(node: Statement, scenario: ScenarioId, bindings: strin
   }
   if (node.type === 'VariableDeclaration' && node.kind === 'const') {
     const declarations = node.declarations.map(({ id, init }) => {
-      if (id.type !== 'Identifier' || !init || ['user', 'mode', 'can', 'cannot', 'build'].includes(id.name)) {
+      if (id.type !== 'Identifier' || !init || ['user', 'can', 'cannot', 'build'].includes(id.name)) {
         fail('Use named const values for reusable conditions.');
       }
       return { name: id.name, get: expression(init) };
@@ -193,8 +192,8 @@ export function compileEditedAbility(source: string, scenario: ScenarioId): Edit
   }
 
   const names = method.params.map(param => param.type === 'Identifier' ? param.name : '');
-  if (names[0] !== 'user' || (scenario === 'rebac' ? names.length !== 2 || names[1] !== 'mode' : names.length !== 1)) {
-    fail('Keep the original user and relationship mode parameter names.');
+  if (names.length !== 1 || names[0] !== 'user') {
+    fail('Keep the original user parameter name.');
   }
   const [setup, ...statements] = method.body.body;
   const declaration = setup?.type === 'VariableDeclaration' && setup.kind === 'const' && setup.declarations.length === 1
@@ -220,9 +219,8 @@ export function compileEditedAbility(source: string, scenario: ScenarioId): Edit
     fail('End the method with return build().');
   }
   const steps = statements.map(statement => compileStatement(statement, scenario, bindings));
-  return (identity, mode) => {
+  return identity => {
     const values: Values = new Map([['user', { ...identity }]]);
-    if (scenario === 'rebac') values.set('mode', mode);
     const builder: Builder = scenario === 'claims'
       ? { kind: 'claims', ability: new AbilityBuilder<Ability<string>>(Ability) }
       : { kind: 'subjects', ability: new AbilityBuilder(createMongoAbility) };

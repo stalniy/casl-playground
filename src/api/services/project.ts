@@ -9,14 +9,11 @@ const projectColumns = `projects.*,
   (SELECT json_group_array(json_object('userId', userId, 'role', role))
    FROM project_memberships WHERE projectId = projects.id) AS memberships`;
 
-type ProjectRow = Omit<Project, 'memberships' | 'projectAdminIds' | 'workspaceMemberIds'> &
-  Record<'memberships' | 'projectAdminIds' | 'workspaceMemberIds', string>;
+type ProjectRow = Omit<Project, 'memberships'> & Record<'memberships', string>;
 
 function projectFromRow(row: ProjectRow): Project {
   return {
     ...row,
-    projectAdminIds: JSON.parse(row.projectAdminIds),
-    workspaceMemberIds: JSON.parse(row.workspaceMemberIds),
     memberships: JSON.parse(row.memberships),
   };
 }
@@ -46,12 +43,7 @@ export function projectService(q: ReturnType<typeof createDbAdapter>, authorizat
     create(ability: AnyAbility, tenantId: string, data: Pick<Project, 'name' | 'workspaceId'>): Result<{ id: string }> {
       if (!authorization.check(ability, 'create', 'Project')) return forbidden();
 
-      const parent = q.findAll<{ members: string }>(`
-        SELECT
-        (SELECT json_group_array(userId ORDER BY userId)
-        FROM workspace_members WHERE workspaceId = workspaces.id) AS members
-        FROM workspaces
-        WHERE id = ? AND tenantId = ?`, [data.workspaceId, tenantId])[0];
+      const parent = q.findAll('SELECT 1 FROM workspaces WHERE id = ? AND tenantId = ?', [data.workspaceId, tenantId])[0];
       if (!parent) return forbidden();
 
       const row: Project = {
@@ -59,14 +51,12 @@ export function projectService(q: ReturnType<typeof createDbAdapter>, authorizat
         id: crypto.randomUUID(),
         tenantId,
         status: 'planning',
-        projectAdminIds: [],
-        workspaceMemberIds: JSON.parse(parent.members),
         memberships: [],
       };
       if (!authorization.check(ability, 'create', 'Project', row, 'Proposed record')) return forbidden();
 
-      q.run("INSERT INTO projects VALUES (?, ?, ?, ?, ?, '[]', ?)",
-        [row.id, row.name, row.tenantId, row.workspaceId, row.status, parent.members]);
+      q.run('INSERT INTO projects VALUES (?, ?, ?, ?, ?)',
+        [row.id, row.name, row.tenantId, row.workspaceId, row.status]);
       commit();
       return success({ id: row.id });
     },

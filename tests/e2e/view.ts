@@ -4,7 +4,7 @@ import { BrowseTheWebWithPlaywright, PlaywrightPage } from '@serenity-js/playwri
 import { Attribute, By, Click, Enter, ExecuteScript, LastScriptExecution, Navigate, PageElement, PageElements, Select, Selected, Text, Value } from '@serenity-js/web';
 import type { Page } from '@playwright/test';
 
-export type ApiRequest = { method?: string; path: string; identity?: string; scenario?: string; relationships?: string; body?: unknown };
+export type ApiRequest = { method?: string; path: string; identity?: string; scenario?: string; body?: unknown };
 export type ApiResult = { status: number; body: unknown };
 
 const root = () => PageElement.located(By.css('casl-playground')).describedAs('the playground');
@@ -18,8 +18,7 @@ const inDialog = (name: string, selector: string, description: string) =>
   PageElement.located(By.css(selector)).of(dialog(name)).describedAs(description);
 const dialogButton = (dialogName: string, name: string) =>
   PageElement.located(By.role('button', { name, exact: true })).of(dialog(dialogName)).describedAs(`${name} in ${dialogName}`);
-const scenarioButton = (name: string) =>
-  PageElements.located(By.role('button', { name, exact: true })).of(element('.scenario .tabs', 'scenario tabs')).first().describedAs(`${name} scenario`);
+const scenarioSelect = () => element('casl-authorization select[aria-label="Scenario"]', 'authorization scenario');
 const projectRows = () => PageElements.located(By.css('.project-row')).of(root()).describedAs('project rows');
 const projectRow = (name: string) => projectRows()
   .where(Text.of(PageElement.located(By.css('.project-name'))), includes(name))
@@ -49,9 +48,10 @@ export function open(path = '/') {
 }
 
 export function scenario(name: string) {
+  const option = PageElements.located(By.css('option')).of(scenarioSelect()).where(Text, equals(name)).first();
   return Task.where(the`#actor chooses the ${name} scenario`,
-    Click.on(scenarioButton(name)),
-    Wait.until(Attribute.called('aria-pressed').of(scenarioButton(name)), equals('true')),
+    Select.value(Attribute.called('value').of(option)).from(scenarioSelect()),
+    Wait.until(Attribute.called('scenario').of(root()), equals(Attribute.called('value').of(option))),
     Wait.until(element('.project-list-state[role="status"]', 'loading projects'), not(isPresent())),
   );
 }
@@ -61,12 +61,6 @@ export function actAs(name: string) {
   return Task.where(the`#actor acts as ${name}`,
     Select.value(Attribute.called('value').of(option)).from(userSelect()),
     Wait.until(element('.project-list-state[role="status"]', 'loading projects'), not(isPresent())),
-  );
-}
-
-export function relationship(mode: 'Denormalized' | 'SQL relations') {
-  return Task.where(the`#actor uses ${mode} relationships`,
-    Select.option(mode).from(element('select[aria-label="Relationship approach"]', 'relationship approach')),
   );
 }
 
@@ -138,7 +132,13 @@ export function workspaceNames() {
 
 export function workspaceIsSelected(name: string) { return Attribute.called('aria-current').of(workspaceButton(name)).describedAs(`${name} workspace selection`); }
 
-export function selectedScenario(name: string) { return Attribute.called('aria-pressed').of(scenarioButton(name)).describedAs(`${name} scenario selection`); }
+export function selectedScenario(name: string) {
+  return Question.about(`${name} scenario selection`, async actor => {
+    const page = await nativePage(actor as Actor);
+    const selected = await page.locator('casl-playground').locator('select[aria-label="Scenario"] option:checked').innerText();
+    return String(selected === name);
+  });
+}
 
 export function abilitySource() { return Text.of(element('.authorize pre code', 'permission definition')).describedAs('permission definition'); }
 
@@ -264,12 +264,11 @@ export function serviceWorkerReady() { return element('.runtime[data-state="read
 export function sendApi(request: ApiRequest, body: Answerable<unknown> = request.body) {
   return Task.where(the`#actor sends ${request.method ?? 'GET'} ${request.path} through the API`,
     ExecuteScript.async(function(input: ApiRequest, payload: unknown, done: (result: ApiResult) => void) {
-      const host = document.querySelector('casl-playground') as HTMLElement & { session?: string; scenario: string; identity: string; relationships: string; apiBase: string };
+      const host = document.querySelector('casl-playground') as HTMLElement & { session?: string; scenario: string; identity: string; apiBase: string };
       const headers = new Headers({
         'x-playground-session': host.session ?? '',
         'x-playground-scenario': input.scenario ?? host.scenario,
         'x-playground-identity': input.identity ?? host.identity,
-        'x-playground-relationships': input.relationships ?? host.relationships,
       });
       if (payload !== undefined) headers.set('content-type', 'application/json');
       fetch(`${host.apiBase}${input.path}`, { method: input.method ?? 'GET', headers, body: payload === undefined ? undefined : JSON.stringify(payload) })
@@ -287,7 +286,7 @@ export const lastApiBody = () => LastScriptExecution.result<ApiResult>().as(resu
 export function createWorkspacesConcurrently(names: string[]) {
   return Task.where(the`#actor creates workspaces ${names.join(', ')} concurrently`,
     ExecuteScript.async(function(requestedNames: string[], done: (statuses: number[]) => void) {
-      const host = document.querySelector('casl-playground') as HTMLElement & { session?: string; scenario: string; identity: string; relationships: string; apiBase: string };
+      const host = document.querySelector('casl-playground') as HTMLElement & { session?: string; scenario: string; identity: string; apiBase: string };
       Promise.all(requestedNames.map(async name => {
         const response = await fetch(`${host.apiBase}/workspaces`, {
           method: 'POST',
@@ -296,7 +295,6 @@ export function createWorkspacesConcurrently(names: string[]) {
             'x-playground-session': host.session ?? '',
             'x-playground-scenario': host.scenario,
             'x-playground-identity': host.identity,
-            'x-playground-relationships': host.relationships,
           },
           body: JSON.stringify({ name }),
         });

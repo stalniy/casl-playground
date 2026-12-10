@@ -84,9 +84,6 @@ export function workspaceService(
           } else {
             q.run('DELETE FROM workspace_members WHERE workspaceId = ? AND userId = ?', [id, change.userId]);
           }
-          q.run(`UPDATE projects SET workspaceMemberIds =
-            (SELECT json_group_array(userId ORDER BY userId) FROM workspace_members WHERE workspaceId = ?)
-            WHERE workspaceId = ? AND tenantId = ?`, [id, id, tenant]);
         } else {
           const projectId = change.projectId;
           if (!q.findAll('SELECT 1 FROM projects WHERE id = ? AND workspaceId = ? AND tenantId = ?', [projectId, id, tenant]).length) {
@@ -98,9 +95,6 @@ export function workspaceService(
           } else {
             q.run('DELETE FROM project_memberships WHERE projectId = ? AND userId = ?', [projectId, change.userId]);
           }
-          q.run(`UPDATE projects SET projectAdminIds =
-            (SELECT json_group_array(userId ORDER BY userId) FROM project_memberships WHERE projectId = ?)
-            WHERE id = ? AND workspaceId = ? AND tenantId = ?`, [projectId, projectId, id, tenant]);
         }
         q.run('COMMIT', [], false);
       } catch (error) {

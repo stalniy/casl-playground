@@ -9,12 +9,10 @@ export function validatePolicyForUsers(source: string, scenario: ScenarioId, use
   try {
     const define = compileEditedAbility(source, scenario);
     for (const user of users) {
-      for (const mode of ['denormalized', 'sql'] as const) {
-        const ability = define(user, mode);
-        for (const type of ['Project', 'Workspace'] as const) {
-          for (const action of ['read', 'create', 'update', 'delete', 'manage'] as const) {
-            accessibleBy(ability, scenario, action, type);
-          }
+      const ability = define(user);
+      for (const type of ['Project', 'Workspace'] as const) {
+        for (const action of ['read', 'create', 'update', 'delete', 'manage'] as const) {
+          accessibleBy(ability, scenario, action, type);
         }
       }
     }

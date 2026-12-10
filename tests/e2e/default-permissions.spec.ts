@@ -56,12 +56,10 @@ test.describe('Default project permissions in the Application', () => {
     );
   });
 
-  for (const approach of ['Denormalized', 'SQL relations'] as const) {
-    test(`ReBAC ${approach}: project admin edits only assigned projects`, async ({ actor }) => {
+    test('ReBAC: project admin edits only assigned projects', async ({ actor }) => {
       await actor.attemptsTo(
         view.open(),
         view.scenario('ReBAC'),
-        view.relationship(approach),
         view.actAs('Alice'),
         Ensure.that(view.editIsEnabled('Design System'), isEnabled()),
         Ensure.that(view.editIsEnabled('Beacon Dashboard'), not(isEnabled())),
@@ -77,5 +75,4 @@ test.describe('Default project permissions in the Application', () => {
         Ensure.that(view.projectStatus('Atlas API'), equals('active')),
       );
     });
-  }
 });

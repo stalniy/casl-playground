@@ -1,5 +1,4 @@
 import type { Context, Hono } from 'hono';
-import type { RelationshipMode } from '../app/domain';
 import type { ExecutionTrace } from './trace';
 import type { Scenario } from '../scenarios';
 
@@ -9,7 +8,6 @@ export type Environment = {
     session: string;
     scenario: Scenario;
     identity: string;
-    mode: RelationshipMode;
   }
 };
 

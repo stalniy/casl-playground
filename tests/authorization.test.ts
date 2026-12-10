@@ -1,7 +1,7 @@
 import { AbilityBuilder, createMongoAbility } from '@casl/ability';
 import initSqlJs, { type Database } from 'sql.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { Action, RelationshipMode, ResourceType, ScenarioId } from '../src/app/domain';
+import type { Action, ResourceType, ScenarioId } from '../src/app/domain';
 import { inspectAbility } from '../src/auth/enforcement';
 import { accessibleBy, tableFor } from '../src/api/db/predicate';
 import { enableForeignKeys, initializeDatabase } from '../src/api/db/schema';
@@ -25,14 +25,13 @@ const expectedUpdates: Record<ScenarioId, string[][]> = {
   abac: [['atlas', 'studio', 'beacon'], ['orbit-launch'], [], ['atlas', 'studio', 'beacon']],
   rebac: [['atlas', 'studio'], ['orbit-launch'], ['beacon'], ['atlas', 'studio', 'beacon']],
 };
-const modes: RelationshipMode[] = ['denormalized', 'sql'];
 const actions: Action[] = ['read', 'create', 'update', 'delete', 'manage'];
 const subjects: ResourceType[] = ['Project', 'Workspace'];
 
 describe.each(scenarios.map(scenario => [scenario.id, scenario] as const))('%s', (_id, scenario) => {
   it.each(scenario.seed.identities)('applies the expected grants to $name', user => {
     const index = scenario.seed.identities.indexOf(user);
-    const ability = scenario.ability(user, 'denormalized');
+    const ability = scenario.ability(user);
     const accessible = (action: Action, type: ResourceType) => (type === 'Project' ? seed.projects : seed.workspaces)
       .filter(record => inspectAbility(ability, scenario.id, action, type, record).allowed).map(record => record.id);
     expect(accessible('update', 'Project')).toEqual(expectedUpdates[scenario.id][index]);
@@ -50,9 +49,9 @@ describe.each(scenarios.map(scenario => [scenario.id, scenario] as const))('%s',
     }
   });
 
-  it.each(modes)('matches actual SQLite queries using %s relationships', mode => {
+  it('matches actual SQLite queries', () => {
     for (const user of scenario.seed.identities) {
-      const ability = scenario.ability(user, mode);
+      const ability = scenario.ability(user);
       for (const action of actions) {
         for (const type of subjects) {
           const records = type === 'Project' ? seed.projects : seed.workspaces;
@@ -90,16 +89,13 @@ it('preserves ordered allow and deny rules, including a higher-priority exceptio
 describe('ReBAC policy examples', () => {
   let scenario: NonNullable<ReturnType<typeof findScenario>>;
   beforeAll(() => { scenario = findScenario('rebac')!; });
-  it.each([
-    ['denormalized', ['tenant-1', 'alice']],
-    ['sql', ['tenant-1', 'alice', 'projectAdmin']],
-  ] as const)('uses tenant and project administrator membership in %s mode', (mode, expectedParams) => {
+  it('uses tenant and project administrator membership', () => {
     const alice = seed.identities[0];
-    const ability = scenario.ability(alice, mode);
+    const ability = scenario.ability(alice);
     const allowed = seed.projects.filter(project => inspectAbility(ability, 'rebac', 'update', 'Project', project).allowed);
     expect(allowed.map(project => project.id)).toEqual(['atlas', 'studio']);
     const { sql, params } = accessibleBy(ability, 'rebac', 'update', 'Project');
     expect(sql).toContain('EXISTS');
-    expect(params).toEqual(expectedParams);
+    expect(params).toEqual(['tenant-1', 'alice', 'projectAdmin']);
   });
 });

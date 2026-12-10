@@ -1,6 +1,5 @@
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
-import { z } from 'zod';
 import type { DatabaseSessions } from './db/session-store';
 import { findScenario } from '../scenarios';
 import { bindSession } from './session';
@@ -41,11 +40,9 @@ export function createApi(basePath: string, sessions: DatabaseSessions) {
     const session = validate(identifier, c.req.header('x-playground-session'));
     const scenario = findScenario(c.req.header('x-playground-scenario') ?? '');
     if (!scenario) throw new HTTPException(400, { message: 'Unknown scenario.' });
-    const mode = validate(z.enum(['sql', 'denormalized']), c.req.header('x-playground-relationships') ?? 'denormalized');
     c.set('session', session);
     c.set('scenario', scenario);
     c.set('identity', validate(identifier, c.req.header('x-playground-identity')));
-    c.set('mode', mode);
     await next();
   });
 

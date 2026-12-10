@@ -15,13 +15,21 @@ const workspaces = [
 
 const projects: Project[] = [
   { id: 'atlas', name: 'Atlas API', status: 'active', workspaceId: 'platform', tenantId: 'tenant-1',
-    projectAdminIds: ['alice'], workspaceMemberIds: ['alice', 'maya'], memberships: [{ userId: 'alice', role: 'projectAdmin' }] },
+    memberships: [{ userId: 'alice', role: 'projectAdmin' }] },
   { id: 'studio', name: 'Design System', status: 'planning', workspaceId: 'design', tenantId: 'tenant-1',
-    projectAdminIds: ['alice'], workspaceMemberIds: ['maya'], memberships: [{ userId: 'alice', role: 'projectAdmin' }] },
+    memberships: [{ userId: 'alice', role: 'projectAdmin' }] },
   { id: 'beacon', name: 'Beacon Dashboard', status: 'active', workspaceId: 'platform', tenantId: 'tenant-1',
-    projectAdminIds: ['maya'], workspaceMemberIds: ['alice', 'maya'], memberships: [{ userId: 'maya', role: 'projectAdmin' }] },
+    memberships: [{ userId: 'maya', role: 'projectAdmin' }] },
   { id: 'orbit-launch', name: 'Orbit Launch', status: 'active', workspaceId: 'orbit', tenantId: 'tenant-2',
-    projectAdminIds: ['noah'], workspaceMemberIds: ['noah'], memberships: [{ userId: 'noah', role: 'projectAdmin' }] },
+    memberships: [{ userId: 'noah', role: 'projectAdmin' }] },
 ];
 
-export const seed: Seed = { identities, workspaces, projects };
+export const seed: Seed = {
+  identities, workspaces, projects,
+  workspaceMembers: [
+    { workspaceId: 'platform', userId: 'alice' },
+    { workspaceId: 'platform', userId: 'maya' },
+    { workspaceId: 'design', userId: 'maya' },
+    { workspaceId: 'orbit', userId: 'noah' },
+  ],
+};

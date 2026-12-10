@@ -1,4 +1,4 @@
-import type { RelationshipMode, ScenarioId } from './domain';
+import type { ScenarioId } from './domain';
 import { normalizeApiBase, type HttpTrace } from '../runtime/protocol';
 
 export interface RequestDraft {
@@ -12,7 +12,6 @@ export interface Selection {
   session: string;
   scenario: ScenarioId;
   identity: string;
-  relationships: RelationshipMode;
 }
 
 export function endpoint(basePath: string, path: string) {
@@ -30,7 +29,6 @@ export async function execute(base: string, selection: Selection, request: Reque
   headers.set('x-playground-session', selection.session);
   headers.set('x-playground-scenario', selection.scenario);
   headers.set('x-playground-identity', selection.identity);
-  headers.set('x-playground-relationships', selection.relationships);
   const id = crypto.randomUUID();
   headers.set('x-request-id', id);
   onStart?.(id);

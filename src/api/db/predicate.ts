@@ -1,6 +1,5 @@
 import type { AnyAbility } from '@casl/ability';
 import { rulesToAST } from '@casl/ability/extra';
-import { FieldCondition } from '@ucast/core';
 import type { RelationMetadata } from '@ucast/sql';
 import { allInterpreters, createSqlInterpreter, sqlite } from '@ucast/sql';
 import type { SqlValue } from 'sql.js';
@@ -14,32 +13,12 @@ const relations: Record<string, RelationMetadata> = {
     relatedField: 'projectId',
     metadata: {}
   },
-  projectAdminIds: {
-    relatedTable: 'project_admin_values',
-    ownField: 'id',
-    relatedField: 'projectId',
-    metadata: {}
-  },
-  workspaceMemberIds: {
-    relatedTable: 'workspace_member_values',
-    ownField: 'id',
-    relatedField: 'projectId',
-    metadata: {}
-  },
 };
 
 const toSQLWhere = createSqlInterpreter({
   ...allInterpreters,
   // Mongo's object-array quantifier and SQL EXISTS share the same nested AST.
   elemMatch: allInterpreters.some,
-  in(node: FieldCondition<unknown[]>, composer, context) {
-    if (node.field === 'projectAdminIds' || node.field === 'workspaceMemberIds') {
-      // SQLite views expose each stored JSON array element as a scalar row.
-      const element = new FieldCondition('in', 'value', node.value);
-      return allInterpreters.some(new FieldCondition('some', node.field, element), composer, context);
-    }
-    return allInterpreters.in(node, composer, context);
-  },
 });
 
 export function tableFor(type: ResourceType) {
