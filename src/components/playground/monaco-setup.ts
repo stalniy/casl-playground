@@ -1,4 +1,4 @@
-import { editor } from 'monaco-editor/editor/editor.api.js';
+import { editor, Uri } from 'monaco-editor/editor/editor.api.js';
 import 'monaco-editor/editor/contrib/suggest/browser/suggestController.js';
 import 'monaco-editor/editor/contrib/hover/browser/hoverContribution.js';
 import 'monaco-editor/editor/contrib/bracketMatching/browser/bracketMatching.js';
@@ -61,7 +61,7 @@ export function mountMonaco(container: HTMLElement, value: string, theme: 'light
   overflow.className = `monaco-editor casl-monaco-overflow ${theme === 'dark' ? 'vs-dark' : 'vs'}`;
   overflow.style.cssText = 'position:fixed;inset:0 auto auto 0;width:0;height:0;z-index:100';
   document.body.append(overflow);
-  const model = editor.createModel(value, 'plaintext', undefined);
+  const model = editor.createModel(value, 'plaintext', Uri.parse(`file:///casl-playground/ability-${crypto.randomUUID()}.ts`));
   const instance = editor.create(container, {
     model,
     automaticLayout: true,
@@ -107,6 +107,26 @@ export function mountMonaco(container: HTMLElement, value: string, theme: 'light
   };
   const focusListener = instance.onDidFocusEditorText(activateTheme);
   const listener = instance.onDidChangeModelContent(() => onInput(model.getValue()));
+  // Monaco receives false mouse-leave events across nested shadow roots. Retry
+  // the native hover at the last symbol once the pointer has settled.
+  let hoverTimer: ReturnType<typeof setTimeout> | undefined;
+  const hoverListener = instance.onMouseMove(event => {
+    clearTimeout(hoverTimer);
+    if (event.target.type !== 6 || !event.target.range) return;
+    const range = event.target.range;
+    const { clientX, clientY } = event.event.browserEvent;
+    hoverTimer = setTimeout(() => {
+      const root = container.getRootNode();
+      const hit = root instanceof ShadowRoot ? root.elementFromPoint(clientX, clientY) : document.elementFromPoint(clientX, clientY);
+      if (!hit || !container.contains(hit)) return;
+      const hover = instance.getContribution('editor.contrib.contentHover') as unknown as {
+        isHoverVisible: boolean;
+        showContentHover(range: { startLineNumber: number; startColumn: number; endLineNumber: number; endColumn: number }, mode: number, source: number, focus: boolean): void;
+      } | null;
+      // Monaco's HoverStartMode.Immediate = 1 and HoverStartSource.Mouse = 0.
+      if (!hover?.isHoverVisible) hover?.showContentHover(range, 1, 0, false);
+    }, 350);
+  });
   let disposed = false;
   // The editor is already usable. Language registration and its worker begin after the first paint.
   requestAnimationFrame(() => {
@@ -127,6 +147,6 @@ export function mountMonaco(container: HTMLElement, value: string, theme: 'light
     },
     layout() { instance.layout(); },
     focus() { instance.focus(); },
-    dispose() { disposed = true; focusListener.dispose(); listener.dispose(); instance.dispose(); model.dispose(); overflow.remove(); },
+    dispose() { disposed = true; clearTimeout(hoverTimer); hoverListener.dispose(); focusListener.dispose(); listener.dispose(); instance.dispose(); model.dispose(); overflow.remove(); },
   };
 }

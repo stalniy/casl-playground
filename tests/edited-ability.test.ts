@@ -33,6 +33,22 @@ it('loads a saved policy with the previous scenario-specific function name', () 
     .toEqual(abac.ability(user).rules);
 });
 
+it('accepts the CASL package import in editable policy source', () => {
+  const source = abilitySource('abac');
+  const abac = scenarios.find(scenario => scenario.id === 'abac')!;
+  expect(source).toContain("from '@casl/ability'");
+  expect(compileEditedAbility(source, 'abac')(abac.seed.identities[0]).rules)
+    .toEqual(abac.ability(abac.seed.identities[0]).rules);
+  expect(() => compileEditedAbility(source.replace('@casl/ability', 'other-package'), 'abac'))
+    .toThrow(/Only named/);
+});
+
+it('adds the User annotation to legacy saved ability source', () => {
+  const legacy = abilitySource('abac').replace('user: User', 'user');
+  expect(abilitySource('abac', legacy)).toContain('export function rulesFor(user: User)');
+  expect(abilitySource('abac', abilitySource('abac'))).toContain('export function rulesFor(user: User)');
+});
+
 it.each([
   "globalThis.alert('unexpected');",
   "while (true) { can('read', 'Project'); }",

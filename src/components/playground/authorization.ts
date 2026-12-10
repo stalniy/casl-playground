@@ -8,6 +8,7 @@ import { json } from '../shared/json';
 import type { Theme } from './chrome';
 import './ability-editor';
 import './scenario-picker';
+import { AbilityEditor } from './ability-editor';
 
 export interface AuthorizationView {
   active: boolean;
@@ -80,7 +81,9 @@ export class Authorization extends LitElement {
   }
 }
 
-export const authorizationStyle = css`
+export const authorizationStyle = [
+  // AbilityEditor.styles,
+  css`
   casl-authorization, casl-scenario-picker { display: block; min-width: 0 }
   .authorize .body { padding-bottom: .9rem; resize: vertical; overflow: auto; min-height: 13rem; height: 25rem; max-height: 52rem }
   .authorization-summary { padding: .63rem; background: var(--raised); border: 1px solid var(--border); border-radius: 7px; margin-bottom: .65rem }
@@ -95,7 +98,8 @@ export const authorizationStyle = css`
   @container playground (max-width: 760px) {
     .authorize .body { resize: none; height: auto; max-height: none }
   }
-`;
+`
+];
 
 if (!customElements.get('casl-authorization')) customElements.define('casl-authorization', Authorization);
 

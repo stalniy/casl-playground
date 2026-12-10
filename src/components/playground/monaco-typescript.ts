@@ -13,16 +13,29 @@ typescriptDefaults.setCompilerOptions({
   strict: true,
   noEmit: true,
 });
-typescriptDefaults.setModeConfiguration({ completionItems: true, diagnostics: true });
+typescriptDefaults.setModeConfiguration({ completionItems: true, diagnostics: true, hovers: true });
+// Serve the installed package's declarations to Monaco's in-browser TypeScript worker.
+// Keep their directory layout so relative and transitive imports resolve normally.
+const declarations = import.meta.glob('../../../node_modules/@{casl/ability,ucast/core,ucast/js,ucast/mongo,ucast/mongo2js}/dist/types/**/*.d.ts', {
+  query: '?raw',
+  eager: true,
+  import: 'default',
+}) as Record<string, string>;
+for (const [path, content] of Object.entries(declarations)) {
+  const packagePath = path.slice(path.indexOf('node_modules/'));
+  typescriptDefaults.addExtraLib(content, `file:///${packagePath}`);
+}
+for (const name of ['casl/ability', 'ucast/core', 'ucast/js', 'ucast/mongo', 'ucast/mongo2js']) {
+  typescriptDefaults.addExtraLib("export * from './dist/types/index';", `file:///node_modules/@${name}/index.d.ts`);
+}
 typescriptDefaults.addExtraLib(`
-  declare class Ability<T = unknown> {}
-  declare class AbilityBuilder<T = unknown> {
-    constructor(factory: unknown);
-    can(...args: unknown[]): void;
-    cannot(...args: unknown[]): void;
-    build(): T;
+  type UserRole = 'viewer' | 'projectAdmin' | 'workspaceAdmin';
+  interface User {
+    id: string;
+    name: string;
+    role: UserRole;
+    tenantId: string;
   }
-  declare const createMongoAbility: unknown;
 `, 'file:///casl-playground-globals.d.ts');
 
 export async function enableTypeScript(model: editor.ITextModel) {
