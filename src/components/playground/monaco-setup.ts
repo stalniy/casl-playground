@@ -7,6 +7,7 @@ import 'monaco-editor/editor/contrib/find/browser/findController.js';
 import 'monaco-editor/editor/contrib/gotoError/browser/gotoError.js';
 import 'monaco-editor/editor/contrib/comment/browser/comment.js';
 import EditorWorker from 'monaco-editor/editor/editor.worker.js?worker';
+import monacoCSS from '../../../node_modules/monaco-editor/min/vs/editor/editor.main.css?inline';
 
 let typescriptWorker: (() => Worker) | undefined;
 const environment = globalThis as typeof globalThis & { MonacoEnvironment?: { getWorker(moduleId: string, label: string): Worker } };
@@ -30,6 +31,10 @@ editor.defineTheme('casl-light', {
     'editorLineNumber.foreground': '#576680', 'editorCursor.foreground': '#20283a',
     'editorSuggestWidget.background': '#ffffff', 'editorSuggestWidget.foreground': '#20283a',
     'editorSuggestWidget.selectedBackground': '#daf3eb', 'editorSuggestWidget.border': '#d7dfed',
+    'editorSuggestWidget.selectedForeground': '#20283a',
+    'editorSuggestWidget.selectedIconForeground': '#006d72',
+    'editorSuggestWidget.highlightForeground': '#006d72',
+    'editorSuggestWidget.focusHighlightForeground': '#006d72',
     'editorHoverWidget.background': '#ffffff', 'editorHoverWidget.foreground': '#20283a',
   },
 });
@@ -43,6 +48,10 @@ editor.defineTheme('casl-dark', {
     'editorLineNumber.foreground': '#a7b3cd', 'editorCursor.foreground': '#e8ecf7',
     'editorSuggestWidget.background': '#1d2538', 'editorSuggestWidget.foreground': '#e8ecf7',
     'editorSuggestWidget.selectedBackground': '#1b383b', 'editorSuggestWidget.border': '#2b354d',
+    'editorSuggestWidget.selectedForeground': '#e8ecf7',
+    'editorSuggestWidget.selectedIconForeground': '#82dbd5',
+    'editorSuggestWidget.highlightForeground': '#82dbd5',
+    'editorSuggestWidget.focusHighlightForeground': '#82dbd5',
     'editorHoverWidget.background': '#1d2538', 'editorHoverWidget.foreground': '#e8ecf7',
   },
 });
@@ -60,6 +69,11 @@ export function mountMonaco(container: HTMLElement, value: string, theme: 'light
   const overflow = document.createElement('div');
   overflow.className = `monaco-editor casl-monaco-overflow ${theme === 'dark' ? 'vs-dark' : 'vs'}`;
   overflow.style.cssText = 'position:fixed;inset:0 auto auto 0;width:0;height:0;z-index:100';
+  // The editor stylesheet lives in Lit's shadow root; portaled hints need it in the document.
+  const popupStyles = document.createElement('style');
+  popupStyles.textContent = monacoCSS;
+  const popupColors = document.createElement('style');
+  overflow.append(popupStyles, popupColors);
   document.body.append(overflow);
   const model = editor.createModel(value, 'plaintext', Uri.parse(`file:///casl-playground/ability-${crypto.randomUUID()}.ts`));
   const instance = editor.create(container, {
@@ -98,6 +112,10 @@ export function mountMonaco(container: HTMLElement, value: string, theme: 'light
       const property = style.item(index);
       if (property.startsWith('--vscode-')) overflow.style.setProperty(property, style.getPropertyValue(property));
     }
+    // Monaco puts token and icon color rules in the editor's shadow root.
+    // Completion details are portaled to body, so they need those rules there too.
+    const rootNode = container.getRootNode() as Document | ShadowRoot;
+    popupColors.textContent = rootNode.querySelector('style.monaco-colors')?.textContent ?? '';
   };
   syncOverflowTheme(theme);
   let currentTheme = theme;
