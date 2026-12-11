@@ -9,6 +9,7 @@ export const definitions: Record<ScenarioId, (user: Identity) => AnyAbility> = {
     can("read:user");
     can("read:projectmembership");
     can("read:workspacemembership");
+
     if (user.id === "alice" || user.id === "noah") {
       can("update:project");
       can("manage:workspace");
@@ -30,6 +31,7 @@ export const definitions: Record<ScenarioId, (user: Identity) => AnyAbility> = {
 
     can("read", "Project");
     can("read", ["User", "ProjectMembership", "WorkspaceMembership"]);
+
     if (user.id === "alice" || user.id === "noah") {
       can("update", "Project");
       can("manage", "Workspace");
@@ -43,6 +45,7 @@ export const definitions: Record<ScenarioId, (user: Identity) => AnyAbility> = {
 
     can("read", "Project");
     can("read", ["User", "ProjectMembership", "WorkspaceMembership"]);
+
     if (user.role === "projectAdmin") can("update", "Project");
     if (user.role === "workspaceAdmin") can("manage", ["Workspace", "Project", "User", "ProjectMembership", "WorkspaceMembership"]);
 
@@ -54,6 +57,7 @@ export const definitions: Record<ScenarioId, (user: Identity) => AnyAbility> = {
     can("read", "Project", { tenantId: user.tenantId });
     can("read", "User", { tenantId: user.tenantId });
     can("read", ["ProjectMembership", "WorkspaceMembership"]);
+
     if (user.role === "projectAdmin") {
       can("update", "Project", { tenantId: user.tenantId });
     }

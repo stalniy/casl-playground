@@ -62,11 +62,11 @@ export default defineConfig(
     },
   },
   {
-    files: ['tests/screenplay/**/*.spec.ts'],
+    files: ['tests/e2e/**/*.ts'],
     plugins: { '@stylistic': stylistic },
     rules: {
       '@stylistic/list-style': ['error', {
-        overrides: { CallExpression: { singleLine: { maxItems: 3 } } },
+        overrides: { CallExpression: { singleLine: { maxItems: 3 }, multiLine: { minItems: 0 } } },
       }],
       '@stylistic/indent': ['error', 2],
       '@stylistic/no-trailing-spaces': 'error',
