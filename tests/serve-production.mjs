@@ -3,6 +3,8 @@ import { readFile } from 'node:fs/promises';
 import { resolve, extname, sep } from 'node:path';
 
 const dist = resolve('dist');
+const headers = await readFile(resolve(dist, '_headers'), 'utf8');
+const contentSecurityPolicy = headers.match(/Content-Security-Policy: (.+)/)[1];
 const types = { '.js': 'text/javascript', '.html': 'text/html', '.wasm': 'application/wasm' };
 const fixture = `<!doctype html><title>Documentation host</title>
   <main>Documentation host</main>`;
@@ -20,6 +22,7 @@ const worker = `
 `;
 
 createServer(async (req, res) => {
+  res.setHeader('Content-Security-Policy', contentSecurityPolicy);
   const path = new URL(req.url, 'http://localhost').pathname;
   if (path === '/host/' || path === '/host/outside') return res.writeHead(200, { 'content-type': 'text/html' }).end(fixture);
   if (path === '/host/host-sw.js') return res.writeHead(200, { 'content-type': 'text/javascript' }).end(worker);

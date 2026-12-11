@@ -11,6 +11,8 @@ npm run dev
 
 Open the local Vite URL. Use `npm run build`, `npm test`, `npm run typecheck`, and `npm run lint` to check a change. Browser tests use `npm run test:e2e`. Set `CASL_E2E_PORT` if port 4173 is occupied.
 
+Ability code is transpiled from TypeScript and executed with `new Function`, with named imports from the bundled CASL and UCAST packages. Browser APIs that can send requests or access the page are replaced with throwing stubs, including global aliases such as `window` and `globalThis`. These stubs are not a security sandbox: JavaScript constructor escapes remain possible, and unrestricted loops can block execution. The CSP restricts connections to the same origin and permits evaluation. Vite development and preview servers send the policy as a response header; built HTML also includes it as a meta tag. For production, use the generated `dist/_headers` on a compatible host, or configure the equivalent `Content-Security-Policy` header for every response, including service worker scripts. Hosts embedding the component must apply this policy to their pages and worker scripts as well.
+
 ## Use the playground
 
 - **Application** shows every table derived from the active PostgreSQL schema. Choose an acting User, inspect records with the eye button, and create, edit, or delete records where the ability permits it. Membership tables use the same CRUD interface as other entities.
