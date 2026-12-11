@@ -33,7 +33,7 @@ export class AbilityEditor {
     element => (element as HTMLElement & { value: string }).value,
   );
 
-  language = () => browserState("editor language", scripts.editorLanguage);
+  language = () => elementState("editor language", this.surface(), scripts.editorLanguage);
   diagnostics = () => browserState("TypeScript diagnostics", scripts.diagnosticMessages);
   fallbackSource = () => Text.of(this.root().element(By.css("pre")));
   retryAction = () => this.root().element(By.role("button", { name: "Retry editor" }));

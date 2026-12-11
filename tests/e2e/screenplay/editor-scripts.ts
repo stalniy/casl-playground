@@ -34,13 +34,14 @@ export const sqlCursor = () => {
     .getPosition();
 };
 
-export const editorLanguage = () => {
+export const editorLanguage = (element: HTMLElement) => {
   const monaco = (
     globalThis as typeof globalThis & {
       monaco: typeof import("monaco-editor/editor/editor.api.js");
     }
   ).monaco;
-  return monaco.editor.getModels()[0].getLanguageId();
+  return monaco.editor.getEditors().find(editor => editor.getDomNode() === element)
+    ?.getModel()?.getLanguageId();
 };
 
 export const registerColorCompletion = () => {
