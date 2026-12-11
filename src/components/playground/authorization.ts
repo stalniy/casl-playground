@@ -36,22 +36,26 @@ export class Authorization extends LitElement {
 
   view!: AuthorizationView;
 
-  static styles = [sharedStyles, panelStyles, css`
-  :host { display: block; min-width: 0 }
-  .authorize[data-active=false] { display: none }
-  .authorization-docs { justify-content: flex-end; margin-bottom: .65rem }
-  .docs-link { color: var(--accent); font-size: .875rem; text-underline-offset: .18em }
-  .docs-link:hover { color: var(--text) }
-  .authorize .body { padding-bottom: .9rem; min-height: 13rem; }
-  .authorization-summary { padding: .63rem; background: var(--raised); border: 1px solid var(--border); border-radius: 7px; margin-bottom: .65rem }
-  .authorization-summary .meta { margin-top: .35rem; overflow-wrap: anywhere }
-  .code-heading { justify-content: space-between; margin-bottom: .5rem }
-  .code-heading .group { justify-content: flex-end }
-  .policy-feedback { margin-top: .5rem }
-  .policy-feedback { overflow-wrap: anywhere }
-  .code-details { margin-top: .65rem }
-  summary { cursor: pointer; font-size: .88rem; font-weight: 600 }
-`];
+  static styles = [
+    sharedStyles,
+    panelStyles,
+    css`
+      :host { display: block; min-width: 0 }
+      .authorize[data-active=false] { display: none }
+      .authorization-docs { justify-content: flex-end; margin-bottom: .65rem }
+      .docs-link { color: var(--accent); font-size: .875rem; text-underline-offset: .18em }
+      .docs-link:hover { color: var(--text) }
+      .authorize .body { padding-bottom: .9rem; min-height: 13rem; }
+      .authorization-summary { padding: .63rem; background: var(--raised); border: 1px solid var(--border); border-radius: 7px; margin-bottom: .65rem }
+      .authorization-summary .meta { margin-top: .35rem; overflow-wrap: anywhere }
+      .code-heading { justify-content: space-between; margin-bottom: .5rem }
+      .code-heading .group { justify-content: flex-end }
+      .policy-feedback { margin-top: .5rem }
+      .policy-feedback { overflow-wrap: anywhere }
+      .code-details { margin-top: .65rem }
+      summary { cursor: pointer; font-size: .88rem; font-weight: 600 }
+    `
+  ];
 
   render() {
     const view = this.view;
@@ -64,7 +68,6 @@ export class Authorization extends LitElement {
         aria-label="Authorization"
       >
         <div class="body">
-          <div class="group authorization-docs">${docsLink("guide/define-rules/#ability-builder-class", "Define ability rules")}</div>
           <casl-scenario-picker
             .scenario=${view.scenario}
             .selectScenario=${view.selectScenario}
@@ -74,9 +77,15 @@ export class Authorization extends LitElement {
             <details class="code-details" @toggle=${(event: Event) => {
               if ((event.currentTarget as HTMLDetailsElement).open) view.inspect("rules");
             }}>
-              <summary>Resolved CASL rules</summary>
-            <pre>${highlighted(json(view.ability.rules), "json")}</pre>
+              <summary>
+                <span>Resolved CASL rules</span>
+                <span style="float: right">
+                  ${docsLink("guide/define-rules/#ability-builder-class", "Define ability rules")}
+                </span>
+              </summary>
+              <pre>${highlighted(json(view.ability.rules), "json")}</pre>
             </details>
+            <div class="group authorization-docs"></div>
           </div>
         </div>
       </section>`;
