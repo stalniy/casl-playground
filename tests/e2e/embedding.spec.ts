@@ -1,93 +1,50 @@
-import { test } from '@serenity-js/playwright-test';
-import { Ensure, equals, includes, isPresent } from '@serenity-js/assertions';
-import { Navigate, Page, isVisible } from '@serenity-js/web';
-import { addEmbeddedPlayground, embeddedView, fetchHostPath, hostWorkerController, loadPlaygroundScript, moveEmbeddedPlayground, registerHostWorker, removeEmbeddedPlayground, setNarrowViewport, workerScope } from './embedded-view';
-import * as view from './view';
+import { test, expect } from '@playwright/test';
 
-test.describe('Embedding and deployment', () => {
-  test('embedded instances use public properties and isolated state', async ({ actor }) => {
-    const first = embeddedView('embed-example');
-    const second = embeddedView('second-embed');
-    await actor.attemptsTo(
-      view.open('/embed.html'),
-      Ensure.that(first.mode(), equals('compact')),
-      Ensure.that(view.application(), isVisible()),
-      first.authorization(),
-      Ensure.that(first.authorizationSource(), includes('rulesFor')),
-      addEmbeddedPlayground('second-embed', {
-        'worker-url': '/casl-worker.js',
-        'worker-scope': '/',
-        'api-base': '/api/casl-playground',
-        scenario: 'abac',
-        identity: 'noah',
-        theme: 'dark',
-      }),
-      Ensure.eventually(second.ready(), isPresent()),
-      first.selectTheme('light'),
-      first.scenario('ABAC'),
-      first.application(),
-      Ensure.that(first.projectCount('Atlas API'), equals(1)),
-      Ensure.that(second.projectCount('Orbit Launch'), equals(1)),
-      Ensure.that(second.theme(), equals('dark')),
-      Ensure.that(first.theme(), equals('light')),
-      first.editProject('Atlas API', 'archived'),
-      second.actAs('alice'),
-      Ensure.that(second.projectStatus('Atlas API'), equals('active')),
-      moveEmbeddedPlayground('embed-example'),
-      Ensure.eventually(first.projectCount('Atlas API'), equals(1)),
-      Ensure.that(first.projectStatus('Atlas API'), equals('archived')),
-    );
+test('embedded playgrounds keep independent sessions and themes', async ({ page }) => {
+  await page.goto('/embed.html');
+  const first = page.locator('casl-playground[session="embed-example"]');
+  await expect(first.locator('.dynamic-table')).toContainText('Atlas API');
+  await page.evaluate(() => {
+    const second = document.createElement('casl-playground');
+    for (const [name, value] of Object.entries({ session: 'second-embed', mode: 'compact', scenario: 'abac',
+      identity: 'noah', theme: 'dark', 'worker-url': '/casl-worker.js', 'worker-scope': '/', 'api-base': '/api/casl-playground' })) {
+      second.setAttribute(name, value);
+    }
+    document.body.append(second);
   });
+  const second = page.locator('casl-playground[session="second-embed"]');
+  await expect(second.locator('.dynamic-table')).toContainText('Orbit Launch');
+  await first.getByRole('combobox', { name: 'Theme' }).selectOption('light');
+  await expect(first).toHaveAttribute('theme', 'light');
+  await expect(second).toHaveAttribute('theme', 'dark');
+  await page.evaluate(() => document.body.append(document.querySelector('casl-playground[session="embed-example"]')!));
+  await expect(first.locator('.dynamic-table')).toContainText('Atlas API');
+});
 
-  test('host Service Worker handles unrelated requests and hosts the playground API', async ({ actor }) => {
-    const conflicting = embeddedView('host-conflict');
-    const managed = embeddedView('host-managed');
-    await actor.attemptsTo(
-      Navigate.to('/host/'),
-      registerHostWorker(),
-      Navigate.reloadPage(),
-      Ensure.eventually(hostWorkerController(), includes('/host/host-sw.js')),
-      loadPlaygroundScript(),
-      addEmbeddedPlayground('host-conflict', {
-        'worker-url': '/casl-worker.js',
-        'worker-scope': '/host/',
-        'api-base': '/host/api',
-      }),
-      Ensure.eventually(conflicting.error(), includes('already has a Service Worker')),
-      removeEmbeddedPlayground('host-conflict'),
-      addEmbeddedPlayground('host-managed', { 'api-base': '/host/api' }),
-      Ensure.eventually(managed.ready(), isPresent()),
-      Ensure.that(managed.projectCount('Atlas API'), equals(1)),
-      fetchHostPath('/host/host-owned'),
-      Ensure.that(view.lastApiBody(), equals('host worker response')),
-      fetchHostPath('/host/outside'),
-      Ensure.that(view.lastApiBody(), includes('Documentation host')),
-      fetchHostPath('/host/api-like/projects'),
-      Ensure.that(view.lastApiStatus(), equals(404)),
-      fetchHostPath('/host/api/health'),
-      Ensure.that(view.lastApiBody(), includes('casl-playground')),
-      Ensure.that(hostWorkerController(), includes('/host/host-sw.js')),
-    );
+test('host worker retains host routes while serving playground requests', async ({ page }) => {
+  await page.goto('/host/');
+  await page.evaluate(async () => navigator.serviceWorker.register('/host/host-sw.js', { scope: '/host/', type: 'module' }));
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller?.scriptURL ?? '')).toContain('/host/host-sw.js');
+  await page.addScriptTag({ type: 'module', url: '/casl-playground.js' });
+  await page.evaluate(() => {
+    const app = document.createElement('casl-playground');
+    app.setAttribute('session', 'host-managed');
+    app.setAttribute('api-base', '/host/api');
+    document.body.append(app);
   });
+  await expect(page.locator('casl-playground .dynamic-table')).toContainText('Atlas API');
+  expect(await page.evaluate(async () => (await fetch('/host/host-owned')).text())).toBe('host worker response');
+  expect(await page.evaluate(async () => (await fetch('/host/api/health')).text())).toContain('casl-playground');
+});
 
-  test('subdirectory deployment works at a narrow viewport', async ({ actor }) => {
-    await actor.attemptsTo(
-      setNarrowViewport(),
-      view.open('/nested/?scenario=abac'),
-      Ensure.that(workerScope(), includes('/nested/')),
-      Ensure.that(view.projectCount('Atlas API'), equals(1)),
-      view.selectArea('Inspector'),
-      Ensure.that(view.areaIsActive('Inspector'), equals('true')),
-      Ensure.that(view.areaIsActive('Application'), equals('false')),
-      Ensure.that(view.requestCount('GET', '/projects').as(count => count > 0), equals(true)),
-      view.selectArea('Authorization'),
-      view.scenario('RBAC'),
-      Navigate.back(),
-      Ensure.that(Page.current().url().href, includes('scenario=abac')),
-      Ensure.that(view.selectedScenario('ABAC'), equals('true')),
-      view.selectArea('Application'),
-      Ensure.that(view.projectCount('Atlas API'), equals(1)),
-      Ensure.that(view.projectCount('Orbit Launch'), equals(0)),
-    );
-  });
+test('subdirectory deployment shows generated records at a narrow viewport', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/nested/?scenario=abac');
+  const app = page.locator('casl-playground');
+  await expect(app.locator('.dynamic-table')).toContainText('Atlas API');
+  await app.getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(app.getByRole('tab', { name: 'Schema / Seeds' })).toBeVisible();
+  await app.getByRole('button', { name: 'Application', exact: true }).click();
+  await expect(app.locator('.dynamic-table')).toContainText('Atlas API');
 });

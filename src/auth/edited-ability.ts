@@ -7,7 +7,7 @@ import type { Identity, ScenarioId } from '../app/domain';
 const abilityParser = Parser.extend(tsPlugin());
 
 export const maxAbilitySourceLength = 12_000;
-type Value = string | boolean | Value[] | { [key: string]: Value };
+type Value = string | number | boolean | null | Value[] | { [key: string]: Value };
 type Values = Map<string, Value>;
 type Builder =
   | { kind: 'claims'; ability: AbilityBuilder<Ability<string>> }
@@ -20,11 +20,11 @@ function fail(message: string): never {
 }
 
 function isRecord(value: Value): value is Record<string, Value> {
-  return typeof value === 'object' && !Array.isArray(value);
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 function expression(node: Expression): (values: Values) => Value {
-  if (node.type === 'Literal' && (typeof node.value === 'string' || typeof node.value === 'boolean')) {
+  if (node.type === 'Literal' && (typeof node.value === 'string' || typeof node.value === 'number' || typeof node.value === 'boolean' || node.value === null)) {
     const value = node.value;
     return () => value;
   }
@@ -79,34 +79,34 @@ function expression(node: Expression): (values: Values) => Value {
   return fail(`Unsupported expression (${node.type}). Use literals, user fields, or simple comparisons.`);
 }
 
-function validateCondition(condition: Value, fields: string[]) {
+function validateCondition(condition: Value) {
   if (!isRecord(condition) || !Object.keys(condition).length) fail('Use a nonempty condition object, or omit it.');
   for (const [field, value] of Object.entries(condition)) {
-    if (!fields.includes(field)) fail(`“${field}” is unavailable on this subject.`);
-    if (field === 'memberships') {
+    if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(field)) fail(`Invalid condition field “${field}”.`);
+    if (isRecord(value) && Object.hasOwn(value, '$elemMatch')) {
       if (!isRecord(value) || Object.keys(value).length !== 1 || !Object.hasOwn(value, '$elemMatch')) {
-        fail('Use $elemMatch with userId or role to check normalized memberships.');
+        fail('Use one $elemMatch predicate for a relationship.');
       }
-      validateCondition(value.$elemMatch, ['userId', 'role']);
+      validateCondition(value.$elemMatch);
     } else {
-      if (typeof value === 'string') continue;
+      if (typeof value === 'string' || typeof value === 'number' || value === null || typeof value === 'boolean') continue;
       if (!isRecord(value) || !Object.keys(value).length) fail(`Use a supported condition for “${field}”.`);
       for (const [operator, operand] of Object.entries(value)) {
         const allowed = ['$eq', '$ne', '$in', '$nin'];
         if (!allowed.includes(operator)) fail(`Operator “${operator}” is unavailable on “${field}”.`);
         if (operator === '$in' || operator === '$nin') {
-          if (!Array.isArray(operand) || operand.length === 0 || !operand.every(item => typeof item === 'string')) {
-            fail(`“${operator}” expects a nonempty array of strings.`);
+          if (!Array.isArray(operand) || operand.length === 0 || !operand.every(item => typeof item === 'string' || typeof item === 'number')) {
+            fail(`“${operator}” expects a nonempty array of values.`);
           }
-        } else if (typeof operand !== 'string') fail(`“${operator}” expects a string.`);
+        } else if (!['string', 'number', 'boolean'].includes(typeof operand) && operand !== null) fail(`“${operator}” expects a scalar.`);
       }
     }
   }
 }
 
-function ruleArgument(value: Value | undefined, allowed: string[], label: string): string | string[] {
+function ruleArgument(value: Value | undefined, allowed: string[] | RegExp, label: string): string | string[] {
   const validate = (item: Value | undefined) => {
-    if (typeof item !== 'string' || !allowed.includes(item)) {
+    if (typeof item !== 'string' || !(Array.isArray(allowed) ? allowed.includes(item) : allowed.test(item))) {
       fail(`Use a supported ${label} for this scenario.`);
     }
     return item;
@@ -117,8 +117,7 @@ function ruleArgument(value: Value | undefined, allowed: string[], label: string
 function rule(step: 'can' | 'cannot', args: Value[], builder: Builder) {
   const [rawAction, rawSubject, condition] = args;
   if (builder.kind === 'claims') {
-    const action = ruleArgument(rawAction,
-      ['read:project', 'create:project', 'update:project', 'delete:project', 'manage:workspace'], 'action');
+    const action = ruleArgument(rawAction, /^(read|create|update|delete|manage):[a-z][a-z0-9_]*$/, 'action');
     if (condition !== undefined) fail('Claims are unconditional. Use another scenario for resource conditions.');
     // Older policies could explicitly pass the all subject.
     if (rawSubject !== undefined) {
@@ -130,15 +129,11 @@ function rule(step: 'can' | 'cannot', args: Value[], builder: Builder) {
   }
 
   const action = ruleArgument(rawAction, ['read', 'create', 'update', 'delete', 'manage'], 'action');
-  const subject = ruleArgument(rawSubject, ['Project', 'Workspace', 'all'], 'subject');
+  const subject = ruleArgument(rawSubject, /^[A-Za-z][A-Za-z0-9_]*$/, 'subject');
   if (condition === undefined) {
     builder.ability[step](action, subject);
   } else {
-    const fields = ['id', 'name', 'tenantId'];
-    if (Array.isArray(subject) ? subject.includes('Project') : subject === 'Project') {
-      fields.push('status', 'workspaceId', 'memberships');
-    }
-    validateCondition(condition, fields);
+    validateCondition(condition);
     builder.ability[step](action, subject, condition as Record<string, unknown>);
   }
 }

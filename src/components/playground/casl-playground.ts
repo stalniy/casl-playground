@@ -1,16 +1,14 @@
 import { LitElement, html, nothing, type PropertyValues } from 'lit';
 import { execute, readResponse, type RequestDraft, type Selection } from '../../app/client';
-import type { Action, Project, ResourceType, Role, ScenarioId, UserDirectory, Workspace } from '../../app/domain';
-import { inspectAbility } from '../../auth/enforcement';
+import type { ResourceType, ScenarioId, UserDirectory } from '../../app/domain';
 import { defaultApiBase, traceMessage, type HttpTrace } from '../../runtime/protocol';
 import { connectRuntime } from '../../runtime/register';
 import { findScenario, scenarios } from '../../scenarios';
-import { appDialog } from '../pm-app/dialogs';
-import { pmApp } from '../pm-app/pm-app';
+import '../pm-app/dynamic-app';
+import type { Entity } from '../../api/db/model';
+import './schema-seeds';
 import { pmAppStyles } from '../pm-app/styles';
-import type { AppDialog, AppOperation, Resource } from '../pm-app/types';
-import { WorkspaceProjects } from '../pm-app/workspace-projects';
-import { RequestInspector, type ComposerDialog, type ComposerOperation, type InspectorObservation } from '../request-inspector/controller';
+import { RequestInspector, type ComposerDialog, type InspectorObservation } from '../request-inspector/controller';
 import { requestInspectorStyles } from '../request-inspector/styles';
 import { json } from '../shared/json';
 import { AbilityPolicy } from './ability-policy';
@@ -23,21 +21,20 @@ import { abilitySource } from './source';
 import { transitionTab } from './tab-motion';
 import { theme } from './theme';
 
-type Area = 'Application' | 'Authorization' | 'Inspector';
-type RequestOperation = AppOperation | ResetOperation | 'save-ability' | 'restore-ability' | ComposerOperation | 'download';
-type Dialog = AppDialog | ComposerDialog | { kind: 'reset'; operation: ResetOperation } | { kind: 'restore-ability' };
+type Area = 'Application' | 'Settings' | 'Inspector';
+type RequestOperation = string;
+type Dialog = ComposerDialog | { kind: 'reset'; operation: ResetOperation } | { kind: 'restore-ability' };
 
 type Observation =
   | { action: 'runtime'; outcome: 'ready' | 'error' }
   | { action: 'scenario-change' }
-  | { action: 'identity-change'; role: Role }
+  | { action: 'identity-change'; role: string }
   | { action: 'area-change'; area: Area }
   | { action: 'workspace-filter'; scope: 'all' | 'workspace' }
   | { action: 'resource-inspect'; resourceType: ResourceType }
   | { action: 'authorization-detail'; detail: 'rules' | 'attributes' }
   | { action: 'inspector'; interaction: InspectorObservation }
   | { action: 'dialog-open'; dialog: Exclude<Dialog['kind'], 'record'> | 'replay' }
-  | { action: 'dialog-open'; dialog: 'record'; resourceType: ResourceType; intent: 'create' | 'update' | 'delete' }
   | ({ action: 'request'; operation: RequestOperation } & (
     { outcome: 'success' | 'http-error'; status: number } | { outcome: 'error' | 'invalid' }
   ));
@@ -52,10 +49,11 @@ export class CaslPlayground extends LitElement {
     workerUrl: { attribute: 'worker-url' }, workerScope: { attribute: 'worker-scope' },
     identity: { reflect: true, useDefault: true },
     _runtime: { state: true }, _error: { state: true }, _loading: { state: true },
-    _projects: { state: true }, _workspaces: { state: true }, _directory: { state: true }, _area: { state: true },
+    _directory: { state: true }, _area: { state: true },
     _abilitySource: { state: true }, _abilityDraft: { state: true }, _abilityStatus: { state: true },
     _abilityError: { state: true }, _abilityBusy: { state: true },
-    _resource: { state: true },
+    _entities: { state: true }, _records: { state: true },
+    _settingsTab: { state: true }, _schemaError: { state: true }, _schemaStatus: { state: true }, _schemaBusy: { state: true },
     _dialog: { state: true }, _dialogBusy: { state: true }, _dialogError: { state: true },
   };
 
@@ -71,10 +69,15 @@ export class CaslPlayground extends LitElement {
   private _runtime: RuntimeState = 'starting';
   private _error = '';
   private _loading = true;
-  private _projects: Project[] = [];
-  private _workspaces: Workspace[] = [];
   private _directory?: { scope: string; data: UserDirectory };
   private _area: Area = 'Application';
+  private _settingsTab: 'Authorization' | 'Schema / Seeds' = 'Authorization';
+  private _entities: Entity[] = [];
+  private _records: Record<string, Record<string, string | number | null>[]> = {};
+  private _schemaError = '';
+  private _schemaStatus = '';
+  private _schemaBusy = false;
+  readonly #schemaDrafts = new Map<string, { sql: string; seeds: string }>();
   private _abilitySource: string | null = null;
   private _abilityDraft = '';
   private _abilityStatus = '';
@@ -83,7 +86,6 @@ export class CaslPlayground extends LitElement {
   #draftContext = '';
   #draftApplied = '';
   #approvedContextChange = false;
-  private _resource?: Resource;
   private _dialog?: Dialog;
   private _dialogBusy = false;
   private _dialogError = '';
@@ -96,13 +98,6 @@ export class CaslPlayground extends LitElement {
   #online?: string;
   #policyContext?: string;
   readonly #ability = new AbilityPolicy();
-  readonly #workspace = new WorkspaceProjects(
-    (workspaceId, signal) => {
-      const query = new URLSearchParams({ workspaceId });
-      return this.#request({ method: 'GET', path: `/projects?${query}` }, 'list-projects', signal).then(readResponse<Project[]>);
-    },
-    () => this.requestUpdate(),
-  );
   readonly #inspector = new RequestInspector({
     apiBase: () => this.apiBase.replace(/\/+$/, ''),
     selection: () => this.#selection,
@@ -146,7 +141,6 @@ export class CaslPlayground extends LitElement {
   disconnectedCallback() {
     this.#listeners?.abort();
     this.#load?.abort();
-    this.#workspace.cancel();
     this.#online = undefined;
     this.#opToken = undefined;
     this.#inspector.cancelSend();
@@ -194,7 +188,6 @@ export class CaslPlayground extends LitElement {
     }
     if (selectionChanged) {
       this.#inspector.selectionChanged();
-      this._resource = undefined;
       if (sessionChanged) this.#inspector.clear();
     }
     if (runtimeChanged || this.#connection === 0) {
@@ -211,13 +204,7 @@ export class CaslPlayground extends LitElement {
     this._dialogError = '';
     this._dialog = dialog;
     if (dialog.kind === 'composer') this.#emit('inspector', { interaction: 'composer', open: true });
-    if (dialog.kind === 'record') {
-      const { record, remove, type } = dialog.editor;
-      this.#observe({
-        action: 'dialog-open', dialog: 'record', resourceType: type,
-        intent: remove ? 'delete' : record ? 'update' : 'create',
-      });
-    } else if (dialog.kind === 'composer' && dialog.replay) {
+    if (dialog.kind === 'composer' && dialog.replay) {
       this.#observe({ action: 'dialog-open', dialog: 'replay' }, dialog.replay.selection);
     } else {
       this.#observe({ action: 'dialog-open', dialog: dialog.kind });
@@ -309,9 +296,8 @@ export class CaslPlayground extends LitElement {
     const controller = new AbortController();
     this.#load = controller;
     if (clear) {
-      this.#workspace.select('');
-      this._projects = [];
-      this._workspaces = [];
+      this._entities = [];
+      this._records = {};
       this._loading = true;
     }
     this._error = '';
@@ -327,26 +313,29 @@ export class CaslPlayground extends LitElement {
       const directory = await this.#listUsers(seedSelection, controller.signal);
       if (controller.signal.aborted || scope !== this.#scopeKey) return;
       this._directory = { scope, data: directory };
-      const [projects, workspaces, policyResult] = await Promise.all([
-        this.#request({ method: 'GET', path: '/projects' }, 'list-projects', controller.signal).then(readResponse<Project[]>),
-        this.#request({ method: 'GET', path: '/workspaces' }, 'list-workspaces', controller.signal).then(readResponse<Workspace[]>),
+      const [model, policyResult] = await Promise.all([
+        this.#request({ method: 'GET', path: '/model' }, 'read-model', controller.signal).then(readResponse<{ entities: Entity[]; sql: string; seeds: string }>),
         policyRequest,
       ]);
       if (!policyResult.ok) throw policyResult.error;
       if (controller.signal.aborted || scope !== this.#scopeKey) return;
-      this._projects = projects;
-      this._workspaces = workspaces;
+      const defaults = ['projects', 'workspaces', 'users', 'project_memberships', 'workspace_memberships'];
+      this._entities = [...model.entities].sort((a, b) => {
+        const ai = defaults.indexOf(a.table), bi = defaults.indexOf(b.table);
+        return (ai < 0 ? defaults.length : ai) - (bi < 0 ? defaults.length : bi) || a.table.localeCompare(b.table);
+      });
+      const entries = await Promise.all(model.entities.map(async entity => [entity.table,
+        await this.#request({ method: 'GET', path: `/entities/${entity.table}` }, `list-${entity.name}`, controller.signal)
+          .then(readResponse<Record<string, string | number | null>[]>)] as const));
+      if (controller.signal.aborted || scope !== this.#scopeKey) return;
+      this._records = Object.fromEntries(entries);
+      if (!this.#schemaDrafts.has(scope)) this.#schemaDrafts.set(scope, { sql: model.sql, seeds: JSON.stringify(JSON.parse(model.seeds), null, 2) });
       this.#policyContext = scope;
       this._abilitySource = policyResult.policy.source === null ? null : abilitySource(this.#scenario.id, policyResult.policy.source);
       const applied = this._abilitySource ?? abilitySource(this.#scenario.id);
       if (this.#draftContext !== scope || this._abilityDraft === this.#draftApplied) this._abilityDraft = applied;
       this.#draftContext = scope;
       this.#draftApplied = applied;
-      if (workspaces.some(workspace => workspace.id === this.#workspace.id)) {
-        await this.#workspace.load();
-      } else {
-        this.#workspace.select('');
-      }
     } catch (error) {
       if (controller.signal.aborted) return;
       if (connecting !== undefined) throw error;
@@ -358,22 +347,6 @@ export class CaslPlayground extends LitElement {
 
   #listUsers(selection: Selection, signal?: AbortSignal) {
     return this.#request({ method: 'GET', path: '/users' }, 'list-users', signal, selection).then(readResponse<UserDirectory>);
-  }
-
-  #selectWorkspace(id: string) {
-    if (!this.#ready) return;
-    const workspace = this._workspaces.find(row => row.id === id);
-    if (id && !workspace) return;
-    if (workspace) this.#inspectResource('Workspace', workspace);
-    else this._resource = undefined;
-    if (this.#workspace.id === id) return;
-    this.#workspace.select(id);
-    this.#observe({ action: 'workspace-filter', scope: workspace ? 'workspace' : 'all' });
-    if (workspace) {
-      void this.#workspace.load();
-    } else {
-      void this.#refresh();
-    }
   }
 
   async #mutate(draft: RequestDraft, operation: RequestOperation) {
@@ -389,6 +362,8 @@ export class CaslPlayground extends LitElement {
       }
       await readResponse(response);
       if (this.#opToken !== op || !this.isConnected) return;
+      if (operation === 'reset') this.#schemaDrafts.delete(this.#scopeKey);
+      if (operation === 'reset-all') this.#schemaDrafts.clear();
       await this.#refresh();
       if (this.#opToken === op) this.#closeDialog();
     } catch (error) {
@@ -417,12 +392,6 @@ export class CaslPlayground extends LitElement {
     } catch (error) {
       this._error = error instanceof Error ? error.message : String(error);
     }
-  }
-
-  #inspectResource(type: ResourceType, record: Workspace | Project) {
-    this._resource = { type, id: record.id };
-    this.#emit('inspector', { interaction: 'resource', resourceId: record.id, resourceType: type });
-    this.#observe({ action: 'resource-inspect', resourceType: type });
   }
 
   #tab(selector: string, change: () => void) {
@@ -471,17 +440,50 @@ export class CaslPlayground extends LitElement {
     }
   }
 
+  async #entityRequest(draft: RequestDraft, operation: string) {
+    const response = await this.#observedRequest(draft, operation);
+    this.#inspector.select(response.headers.get('x-request-id') ?? undefined);
+    await readResponse(response);
+    await this.#refresh();
+  }
+
+  async #generateSeeds() {
+    const draft = this.#schemaDrafts.get(this.#scopeKey);
+    if (!draft) return;
+    this._schemaBusy = true; this._schemaError = ''; this._schemaStatus = '';
+    try {
+      const response = await this.#observedRequest({ method: 'POST', path: '/model/generate-seeds', body: json({ sql: draft.sql }) }, 'generate-seeds');
+      draft.seeds = JSON.stringify(await readResponse(response), null, 2);
+      this._schemaStatus = 'Sample seeds generated. Review and apply to activate.';
+      this.requestUpdate();
+    } catch (error) { this._schemaError = error instanceof Error ? error.message : String(error); }
+    finally { this._schemaBusy = false; }
+  }
+
+  async #applySchema() {
+    const draft = this.#schemaDrafts.get(this.#scopeKey);
+    if (!draft) return;
+    this._schemaError = ''; this._schemaStatus = '';
+    let seeds: Record<string, Record<string, unknown>[]>;
+    try {
+      seeds = JSON.parse(draft.seeds);
+      if (!seeds || typeof seeds !== 'object' || Array.isArray(seeds)) throw new Error('Seeds must be JSON collections by table.');
+    } catch (error) { this._schemaError = error instanceof Error ? error.message : String(error); return; }
+    this._schemaBusy = true;
+    try {
+      await readResponse(await this.#observedRequest({ method: 'POST', path: '/model/validate', body: json({ sql: draft.sql, seeds }) }, 'validate-model'));
+      if (!window.confirm('Replace this scenario’s schema and records with the current SQL and seeds?')) return;
+      const response = await this.#observedRequest({ method: 'PUT', path: '/model', body: json({ sql: draft.sql, seeds }) }, 'apply-model');
+      await readResponse(response);
+      this.#inspector.select(response.headers.get('x-request-id') ?? undefined);
+      await this.#refresh(true);
+      this._schemaStatus = 'Schema and seeds applied.';
+    } catch (error) { this._schemaError = error instanceof Error ? error.message : String(error); }
+    finally { this._schemaBusy = false; }
+  }
+
   #dialogContent(dialog: Dialog, view: DialogActions): DialogContent {
     switch (dialog.kind) {
-      case 'record':
-      case 'workspace-members':
-      case 'project-members':
-      case 'add-user':
-        return appDialog(dialog, {
-          ...view, users: this.#users, user: this.#user, workspaces: this._workspaces, projects: this._projects,
-          workspaceId: this.#workspace.id, tenants: this.#directory?.tenants ?? [],
-          mutate: (draft, operation) => void this.#mutate(draft, operation),
-        });
       case 'reset': {
         const all = dialog.operation === 'reset-all';
         return {
@@ -518,12 +520,9 @@ export class CaslPlayground extends LitElement {
     const user = this.#user;
     const ability = this.#ability.resolve(scenario, user, this.#appliedSource);
     const source = this.#appliedSource ?? abilitySource(scenario.id);
-    const resource = this._resource;
-    const record = (resource?.type === 'Workspace' ? this._workspaces : this._projects)
-      .find(row => row.id === resource?.id) ?? this._projects[0] ?? this._workspaces[0];
+    const record = this._records.projects?.[0] ?? this._records.workspaces?.[0];
     const dialog = this._dialog;
     const dialogView = { ready: this.#ready, busy: this._dialogBusy, dismiss: (event?: Event) => this.#dismissDialog(event) };
-    const decide = (action: Action, type: ResourceType, record?: Workspace | Project) => inspectAbility(ability, scenario.id, action, type, record);
     return html`
       <div class="shell">
         ${header(this._runtime, this.theme, theme => { this.theme = theme; })}
@@ -546,7 +545,7 @@ export class CaslPlayground extends LitElement {
             `
           : nothing}
           <div class="tabs mobile-tabs" aria-label="Playground area">
-            ${(['Application', 'Authorization', 'Inspector'] as const).map(area => html`<button
+            ${(['Application', 'Settings', 'Inspector'] as const).map(area => html`<button
                 aria-pressed=${area === this._area} @click=${() => {
               this.#tab('.layout', () => {
                 if (this._area === area) return;
@@ -557,23 +556,19 @@ export class CaslPlayground extends LitElement {
             }}>${area}</button>`)}
           </div>
           <div class="layout">
-            ${pmApp({
-              active: this._area === 'Application', disabled: !this.#ready || this._loading,
-              loading: this._loading, directoryAvailable: !!this.#directory, showMembers: !!scenario.relationships,
-              user, users: this.#users, projects: this._projects, workspaces: this._workspaces,
-              workspaceId: this.#workspace.id, workspaceProjects: this.#workspace.projects, workspaceError: this.#workspace.error,
-              resource, decide,
-              openDialog: dialog => this.#openDialog(dialog),
-              selectIdentity: id => {
-                this.identity = id;
-                this.#observe({ action: 'identity-change', role: this.#user.role });
-              },
-              selectWorkspace: id => this.#selectWorkspace(id),
-              retryWorkspace: () => void this.#workspace.load(),
-              inspectResource: (type, record) => this.#inspectResource(type, record),
-            })}
-            <casl-authorization .view=${{
-              active: this._area === 'Authorization', ready: this.#ready, ability, record, source,
+            <casl-dynamic-app .view=${{
+              active: this._area === 'Application', entities: this._entities, records: this._records, users: this.#users, user,
+              ability, scenario: scenario.id, busy: !this.#ready || this._loading,
+              selectIdentity: (id: string) => { this.identity = id; },
+              request: (draft: RequestDraft, operation: string) => this.#entityRequest(draft, operation),
+            }}></casl-dynamic-app>
+            <div class="settings-slot" data-active=${this._area === 'Settings'}>
+              <div class="settings-tabs" role="tablist" aria-label="Settings">
+                ${(['Authorization', 'Schema / Seeds'] as const).map(tab => html`<button role="tab"
+                    aria-selected=${this._settingsTab === tab} @click=${() => { this._settingsTab = tab; }}>${tab}</button>`)}
+              </div>
+              <casl-authorization .view=${{
+              active: this._settingsTab === 'Authorization', ready: this.#ready, ability, record, source,
               draft: this.#draftContext === this.#scopeKey ? this._abilityDraft : source,
               theme: this.theme, scenario,
               edited: !!this.#appliedSource, status: this._abilityStatus,
@@ -602,6 +597,16 @@ export class CaslPlayground extends LitElement {
                 return true;
               },
             } satisfies AuthorizationView}></casl-authorization>
+              <casl-schema-seeds .view=${{
+              active: this._settingsTab === 'Schema / Seeds',
+              sql: this.#schemaDrafts.get(this.#scopeKey)?.sql ?? '',
+              seeds: this.#schemaDrafts.get(this.#scopeKey)?.seeds ?? '', theme: this.theme,
+              busy: this._schemaBusy, error: this._schemaError, status: this._schemaStatus,
+              updateSql: (value: string) => { const draft = this.#schemaDrafts.get(this.#scopeKey); if (draft) draft.sql = value; this._schemaError = ''; },
+              updateSeeds: (value: string) => { const draft = this.#schemaDrafts.get(this.#scopeKey); if (draft) draft.seeds = value; this._schemaError = ''; },
+              generate: () => void this.#generateSeeds(), apply: () => void this.#applySchema(),
+            }}></casl-schema-seeds>
+            </div>
             ${this.#inspector.render(this._area === 'Inspector')}
           </div>
           ${tools(this.#ready, operation => this.#openDialog({ kind: 'reset', operation }), () => void this.#download())}
