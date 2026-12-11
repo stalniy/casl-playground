@@ -25,7 +25,6 @@ import { tools, type ResetOperation, type RuntimeState, type Theme } from "./chr
 import { confirmation, modal, syncDialog, type DialogActions, type DialogContent } from "./dialog";
 import { playgroundStyle } from "./playground-style";
 import { abilitySource } from "./source";
-import { transitionTab } from "./tab-motion";
 import { theme } from "./theme";
 
 type Area = "Application" | "Settings" | "Inspector";
@@ -140,7 +139,6 @@ export class CaslPlayground extends LitElement {
     update: () => this.requestUpdate(),
     emit: detail => this.#emit("inspector", detail),
     observe: interaction => this.#observe({ action: "inspector", interaction }),
-    transitionDetail: change => this.#tab(".request-content", change),
     composer: () => (this._dialog?.kind === "composer" ? this._dialog : undefined),
     openComposer: dialog => this.#openDialog(dialog),
     updateComposer: (dialog) => {
@@ -552,13 +550,6 @@ export class CaslPlayground extends LitElement {
     }
   }
 
-  #tab(selector: string, change: () => void) {
-    const region = this.renderRoot.querySelector<HTMLElement>(selector);
-    void transitionTab(region, change, async () => {
-      await this.updateComplete;
-    });
-  }
-
   async #saveAbility(restore = false) {
     if (!this.#ready || this.#opToken) return;
     const submittedSource = this._abilityDraft;
@@ -700,24 +691,19 @@ export class CaslPlayground extends LitElement {
               </div>
               `
             : nothing}
-          <div class="tabs mobile-tabs" aria-label="Playground area">
-            ${(["Application", "Settings", "Inspector"] as const).map(
-              area =>
-                html`<button
-                    aria-pressed=${area === this._area}
-                    @click=${() => {
-                      this.#tab(".layout", () => {
-                        if (this._area === area) return;
-                        this._area = area;
-                        this.#observe({ action: "area-change", area });
-                      });
-                      this.#emit("inspector", { interaction: "area", area });
-                    }}
-                  >
-                    ${area}
-                  </button>`,
-            )}
-          </div>
+          <casl-tabs
+            class="mobile-tabs"
+            .items=${["Application", "Settings", "Inspector"]}
+            .selected=${this._area}
+            label="Playground area"
+            @tab-change=${(event: CustomEvent<Area>) => {
+              const area = event.detail;
+              if (this._area !== area) {
+                this._area = area;
+              }
+              this.#emit("inspector", { interaction: "area", area });
+            }}
+          ></casl-tabs>
           <div class="layout">
             <casl-dynamic-app
               data-active=${this._area === "Application"}
@@ -747,6 +733,7 @@ export class CaslPlayground extends LitElement {
                 }}
               >
                 <casl-authorization
+                  data-active=${this._settingsTab === "Authorization"}
                   .view=${{
                     active: this._settingsTab === "Authorization",
                     ready: this.#ready,
@@ -779,16 +766,15 @@ export class CaslPlayground extends LitElement {
                     selectScenario: (id: ScenarioId) => {
                       if (this.#scenario.id === id) return true;
                       if (!this.#confirmDiscard()) return false;
-                      this.#tab("casl-authorization", () => {
-                        this.#approvedContextChange = true;
-                        this.scenario = id;
-                        this.#observe({ action: "scenario-change" });
-                      });
+                      this.#approvedContextChange = true;
+                      this.scenario = id;
+                      this.#observe({ action: "scenario-change" });
                       return true;
                     },
                   } satisfies AuthorizationView}
                 ></casl-authorization>
                 <casl-schema-seeds
+                  data-active=${this._settingsTab === "Schema & Seeds"}
                   .view=${this.#schema.view(this._settingsTab === "Schema & Seeds", this.theme)}
                 ></casl-schema-seeds>
               </casl-tabs>

@@ -21,7 +21,6 @@ interface InspectorHost {
   update: () => void;
   emit: (detail: Record<string, unknown>) => void;
   observe: (interaction: InspectorObservation) => void;
-  transitionDetail: (change: () => void) => void;
   composer: () => ComposerDialog | undefined;
   openComposer: (dialog: ComposerDialog) => void;
   updateComposer: (dialog: ComposerDialog) => void;
@@ -261,12 +260,11 @@ export class RequestInspector {
         this.host.observe("select");
       },
       selectDetail: (detail) => {
-        this.host.transitionDetail(() => {
-          if (this.#detail === detail) return;
+        if (this.#detail !== detail) {
           this.#detail = detail;
           this.host.update();
           this.host.observe(detail === "Trace" ? "trace" : "headers-body");
-        });
+        }
         this.host.emit({ interaction: "request-detail", detail });
       },
     });
