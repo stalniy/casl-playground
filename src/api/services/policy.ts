@@ -1,4 +1,4 @@
-import { SessionCache } from "../db/session-cache";
+import { PolicyCache } from "../db/session-cache";
 import { databaseMutation, type DbAdapter } from "../db/createDbAdapter";
 import type { PGlite } from "@electric-sql/pglite";
 import type { Identity, ScenarioId } from "../../app/domain";
@@ -47,11 +47,12 @@ export async function policyService(
   commit: () => void,
   users: Identity[],
   model: DataModel,
-  cache = new SessionCache(),
+  cache = new PolicyCache(),
 ) {
   if (cache.source === undefined)
     cache.source = (await query<{ source: string }>(
-      "SELECT source FROM playground_policy WHERE id = 1",
+      "SELECT source FROM playground_policy WHERE scenario_id = $1",
+      [scenario],
     )).rows[0]?.source ?? null;
   const source = cache.source;
   return {
@@ -60,16 +61,15 @@ export async function policyService(
     async save(source: string) {
       await databaseMutation(() => validatePolicyForUsers(source, scenario, users, model, db));
       await query(
-        "INSERT INTO playground_policy VALUES (1, $1) ON CONFLICT(id) DO UPDATE SET source = excluded.source",
-        [source],
+        "INSERT INTO playground_policy (scenario_id, source) VALUES ($1, $2) ON CONFLICT(scenario_id) DO UPDATE SET source = excluded.source",
+        [scenario, source],
       );
       cache.setPolicy(source);
       commit();
       return { source };
     },
     async clear() {
-      await query("DELETE FROM playground_policy WHERE id = 1");
-      cache.id = crypto.randomUUID();
+      await query("DELETE FROM playground_policy WHERE scenario_id = $1", [scenario]);
       cache.setPolicy(null);
       commit();
     },

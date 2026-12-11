@@ -6,7 +6,6 @@ import { PostgresSessions } from "../src/api/db/postgres-sessions";
 import { introspectPostgres } from "../src/api/db/postgres-model";
 import { createPostgresCandidate, postgresDefaultSql } from "../src/api/db/postgres-schema";
 import type { Snapshots } from "../src/api/db/snapshots";
-import { findScenario } from "../src/scenarios";
 import { recordTitle } from "../src/components/pm-app/record-title";
 
 describe("Dynamic model", () => {
@@ -59,20 +58,19 @@ CREATE TABLE notes (code TEXT PRIMARY KEY, body TEXT NOT NULL);`;
       },
     };
     const sessions = new PostgresSessions(snapshots);
-    const scenario = findScenario("abac")!;
-    await sessions.use("dynamic", scenario, async () => undefined);
-    const before = values.get("dynamic/postgres-v1/abac")!;
+    await sessions.use("dynamic", async () => undefined);
+    const before = values.get("dynamic/postgres-v2")!;
     await expect(
-      sessions.apply("dynamic", scenario, "CREATE TABLE bad (", { users: defaultSeeds.users }),
+      sessions.apply("dynamic", "CREATE TABLE bad (", { users: defaultSeeds.users }),
     ).rejects.toThrow();
     await expect(
-      sessions.apply("dynamic", scenario, custom, {
+      sessions.apply("dynamic", custom, {
         users: defaultSeeds.users,
         assignments: [{ teamCode: "missing", userId: "alice" }],
       }),
     ).rejects.toThrow();
-    expect(values.get("dynamic/postgres-v1/abac")).toEqual(before);
-    const model = await sessions.apply("dynamic", scenario, custom, {
+    expect(values.get("dynamic/postgres-v2")).toEqual(before);
+    const model = await sessions.apply("dynamic", custom, {
       users: defaultSeeds.users,
       teams: [{ code: "a", name: "A" }],
       assignments: [{ teamCode: "a", userId: "alice" }],

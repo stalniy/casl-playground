@@ -21,7 +21,7 @@ import { json } from "../shared/json";
 import { AbilityPolicy } from "./ability-policy";
 import "./authorization";
 import { type AuthorizationView } from "./authorization";
-import { tools, type ResetOperation, type RuntimeState, type Theme } from "./chrome";
+import { tools, type RuntimeState, type Theme } from "./chrome";
 import { confirmation, modal, syncDialog, type DialogActions, type DialogContent } from "./dialog";
 import { playgroundStyle } from "./playground-style";
 import { abilitySource } from "./source";
@@ -31,7 +31,7 @@ type Area = "Application" | "Settings" | "Inspector";
 type RequestOperation = string;
 type Dialog =
   | ComposerDialog
-  | { kind: "reset"; operation: ResetOperation }
+  | { kind: "reset-session" }
   | { kind: "restore-ability" };
 
 type Observation =
@@ -103,7 +103,7 @@ export class CaslPlayground extends LitElement {
   private _entities: Entity[] = [];
   private _records: Record<string, Record<string, string | number | null>[]> = {};
   readonly #schema = new SchemaDrafts({
-    scope: () => this.#scopeKey,
+    scope: () => this.#databaseScopeKey,
     request: (draft, operation) => this.#observedRequest(draft, operation),
     applied: async (response) => {
       this.#inspector.select(response.headers.get("x-request-id") ?? undefined);
@@ -178,6 +178,10 @@ export class CaslPlayground extends LitElement {
       identity: this.#user.id,
       session: this.session ?? this.#instance,
     } as const;
+  }
+
+  get #databaseScopeKey() {
+    return json([this.#connectionKey, this.session ?? this.#instance]);
   }
 
   get #scopeKey() {
@@ -474,7 +478,7 @@ export class CaslPlayground extends LitElement {
       );
       if (controller.signal.aborted || scope !== this.#scopeKey) return;
       this._records = Object.fromEntries(entries);
-      this.#schema.load(scope, model);
+      this.#schema.load(this.#databaseScopeKey, model);
       this.#policyContext = scope;
       this._abilitySource = policyResult.policy.source;
       const applied = this._abilitySource ?? abilitySource(this.#scenario.id);
@@ -499,21 +503,20 @@ export class CaslPlayground extends LitElement {
     );
   }
 
-  async #mutate(draft: RequestDraft, operation: RequestOperation) {
+  async #resetSession() {
     if (!this.#ready || this.#opToken) return;
     const op = Symbol();
     this.#opToken = op;
     this._dialogBusy = true;
     this._dialogError = "";
     try {
-      const response = await this.#observedRequest(draft, operation);
+      const response = await this.#observedRequest({ method: "POST", path: "/reset-all" }, "reset-all");
       if (this.#opToken === op) {
         this.#inspector.select(response.headers.get("x-request-id") ?? undefined);
       }
       await readResponse(response);
       if (this.#opToken !== op || !this.isConnected) return;
-      if (operation === "reset") this.#schema.reset(this.#scopeKey);
-      if (operation === "reset-all") this.#schema.reset();
+      this.#schema.reset();
       await this.#refresh();
       if (this.#opToken === op) this.#closeDialog();
     }
@@ -534,7 +537,7 @@ export class CaslPlayground extends LitElement {
     const url = URL.createObjectURL(await response.blob());
     const link = document.createElement("a");
     link.href = url;
-    link.download = `casl-${this.#scenario.id}.sql`;
+    link.download = "casl-playground.sql";
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
@@ -608,18 +611,15 @@ export class CaslPlayground extends LitElement {
 
   #dialogContent(dialog: Dialog, view: DialogActions): DialogContent {
     switch (dialog.kind) {
-      case "reset": {
-        const all = dialog.operation === "reset-all";
+      case "reset-session": {
         return {
-          title: all ? "Reset session?" : "Reset scenario?",
+          title: "Reset session?",
           confirm: true,
           body: confirmation(
             view,
-            all
-              ? "Restore the seed data and default policies for every scenario in this session."
-              : "Restore this scenario’s seed data and default policy.",
+            "Restore the default schema, seed data, and policies for this session.",
             "Confirm reset",
-            () => this.#mutate({ method: "POST", path: `/${dialog.operation}` }, dialog.operation),
+            () => this.#resetSession(),
           ),
         };
       }
@@ -783,7 +783,7 @@ export class CaslPlayground extends LitElement {
           </div>
           ${tools(
             this.#ready,
-            operation => this.#openDialog({ kind: "reset", operation }),
+            () => this.#openDialog({ kind: "reset-session" }),
             () => void this.#download(),
           )}
         </main>

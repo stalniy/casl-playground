@@ -12,7 +12,6 @@ import { registerDeleteAbility } from "./routes/delete-ability";
 import { registerListUsers } from "./routes/list-users";
 import { registerEntities } from "./routes/entities";
 import { registerGetModel, registerApplyModel, registerGenerateSeeds } from "./routes/model";
-import { registerPostReset } from "./routes/post-reset";
 import { registerPostResetAll } from "./routes/post-reset-all";
 import { registerGetDatabase } from "./routes/get-database";
 
@@ -46,7 +45,6 @@ export function createApi(basePath: string, sessions: PostgresSessions) {
   registerGetModel(app, use);
   registerApplyModel(app, sessions);
   registerGenerateSeeds(app, sessions);
-  registerPostReset(app, sessions);
   registerPostResetAll(app, sessions);
   registerGetDatabase(app, use);
   return app;

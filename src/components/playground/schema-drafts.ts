@@ -33,9 +33,8 @@ export class SchemaDrafts {
     });
   }
 
-  reset(scope?: string) {
-    if (scope === undefined) this.#drafts.clear();
-    else this.#drafts.delete(scope);
+  reset() {
+    this.#drafts.clear();
   }
 
   view(active: boolean, theme: Theme): SchemaSeedsView {
@@ -90,7 +89,7 @@ export class SchemaDrafts {
         "validate-model",
       ));
       if (!current() || !window.confirm(
-        "Replace this scenario’s schema and records with the current SQL and seeds?",
+        "Replace the shared schema and records for all scenarios in this session with the current SQL and seeds?",
       )) return;
       const response = await this.host.request(
         { method: "PUT", path: "/model", body },

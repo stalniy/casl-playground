@@ -1,12 +1,11 @@
 import { PGlite } from "@electric-sql/pglite";
-import type { Scenario } from "../../scenarios";
+import type { ScenarioId, Identity } from "../../app/domain";
 import type { Snapshots } from "./snapshots";
 import { defaultSeeds } from "./default-data";
 import { createPostgresCandidate, postgresDefaultSql } from "./postgres-schema";
 import { introspectPostgres } from "./postgres-model";
 import { generateSeeds } from "./generate-seeds";
 import { validatePolicyForUsers } from "../services/policy";
-import type { Identity } from "../../app/domain";
 import { SessionCache } from "./session-cache";
 
 type Lock = <T>(key: string, work: () => Promise<T>) => Promise<T>;
@@ -42,8 +41,8 @@ export class PostgresSessions {
     return next;
   }
 
-  #key(session: string, scenario: Scenario) {
-    return `${session}/postgres-v1/${scenario.id}`;
+  #key(session: string) {
+    return `${session}/postgres-v2`;
   }
 
   async #persist(key: string, db: PGlite) {
@@ -88,11 +87,10 @@ export class PostgresSessions {
 
   use<T>(
     session: string,
-    scenario: Scenario,
     work: (db: PGlite, commit: () => void, cache: SessionCache) => Promise<T>,
   ) {
     return this.#serialize(session, async () => {
-      const key = this.#key(session, scenario);
+      const key = this.#key(session);
       const cached = await this.#load(key);
       const db = cached?.db
         ?? await createPostgresCandidate(postgresDefaultSql, defaultSeeds);
@@ -113,25 +111,8 @@ export class PostgresSessions {
     });
   }
 
-  reset(session: string, scenario: Scenario) {
-    return this.#serialize(session, async () => {
-      const db = await createPostgresCandidate(
-        postgresDefaultSql,
-        defaultSeeds,
-      );
-      try {
-        await this.#replace(this.#key(session, scenario), db);
-      }
-      catch (error) {
-        await db.close();
-        throw error;
-      }
-    });
-  }
-
   apply(
     session: string,
-    scenario: Scenario,
     sql: string,
     seeds: Record<string, Record<string, unknown>[]>,
     save = true,
@@ -157,37 +138,29 @@ export class PostgresSessions {
           throw new Error(
             "Provide at least one User with usable id, name, role, and tenantId.",
           );
-        const previous = await this.#load(this.#key(session, scenario));
+        const previous = await this.#load(this.#key(session));
         if (previous) {
-          const source = (
-            await previous.db.query<{ source: string }>(
-              "SELECT source FROM playground_policy WHERE id = 1",
-            )
-          ).rows[0]?.source;
-          if (source) {
+          const policies = await previous.db.query<{ scenario_id: ScenarioId; source: string }>(
+            "SELECT scenario_id, source FROM playground_policy",
+          );
+          for (const { scenario_id, source } of policies.rows) {
             try {
-              await validatePolicyForUsers(
-                source,
-                scenario.id,
-                users.rows,
-                model,
-                candidate,
-              );
+              await validatePolicyForUsers(source, scenario_id, users.rows, model, candidate);
             }
             catch (error) {
               throw new Error(
-                `Saved authorization policy is incompatible: ${error instanceof Error ? error.message : String(error)}`,
+                `Saved authorization policy for ${scenario_id} is incompatible: ${error instanceof Error ? error.message : String(error)}`,
                 { cause: error },
               );
             }
             await candidate.query(
-              "INSERT INTO playground_policy VALUES (1, $1)",
-              [source],
+              "INSERT INTO playground_policy (scenario_id, source) VALUES ($1, $2)",
+              [scenario_id, source],
             );
           }
         }
         if (save) {
-          await this.#replace(this.#key(session, scenario), candidate);
+          await this.#replace(this.#key(session), candidate);
           retained = true;
         }
         return model;

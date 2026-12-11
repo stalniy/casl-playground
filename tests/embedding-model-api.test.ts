@@ -40,7 +40,7 @@ describe("Embedding model API", () => {
     const initialModel = await model();
     expect(initialModel.entities.flatMap(entity => entity.embeddings ?? [])).toHaveLength(1);
     expect(initialModel.entities.find(entity => entity.table === "users")?.embeddings).toEqual([]);
-    const before = values.get("embeddings/postgres-v1/abac");
+    const before = values.get("embeddings/postgres-v2");
     for (const [path, method] of [["/model/validate", "POST"], ["/model", "PUT"]]) {
       const result = await request(path, method, {
         sql: `${postgresDefaultSql}\nCOMMENT ON TABLE projects IS '@embed(missing as members)';`,
@@ -48,7 +48,7 @@ describe("Embedding model API", () => {
       });
       expect(result.status).toBe(400);
       expect(await result.text()).toMatch(/projects.*missing/);
-      expect(values.get("embeddings/postgres-v1/abac")).toBe(before);
+      expect(values.get("embeddings/postgres-v2")).toBe(before);
     }
     const sql = `${postgresDefaultSql}
     CREATE TABLE notes (code text primary key, project text references projects(id));
@@ -71,7 +71,7 @@ describe("Embedding model API", () => {
     expect((await request("/model", "PUT", { sql: unannotated, seeds: defaultSeeds })).status).toBe(200);
     api = createApi("/api", new PostgresSessions(snapshots));
     expect((await model()).entities.flatMap(entity => entity.embeddings ?? [])).toEqual([]);
-    expect((await request("/reset", "POST")).status).toBe(204);
+    expect((await request("/reset-all", "POST")).status).toBe(204);
     const resetModel = await model();
     expect(resetModel.entities.flatMap(entity => entity.embeddings ?? [])).toHaveLength(1);
     expect(resetModel.entities.find(entity => entity.table === "users")?.embeddings).toEqual([]);
