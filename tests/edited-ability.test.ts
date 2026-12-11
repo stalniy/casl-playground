@@ -65,12 +65,65 @@ it("adds the User annotation to legacy saved ability source", () => {
   expect(abilitySource("abac", abilitySource("abac"))).toContain("export function rulesFor(user: User)");
 });
 
+it("executes helpers, loops, computed properties, and array methods", () => {
+  const draft = abilitySource("abac").replace("  return build();", `
+    const actions = ['read', 'update'].map(action => action);
+    function grant(action: string) { can(action, 'Project', { id: user['id'] }); }
+    for (const action of actions) grant(action);
+    return build();`);
+  const user = scenarios.find(scenario => scenario.id === "abac")!.seed.identities[0];
+  expect(compileEditedAbility(draft, "abac")(user).rules.slice(-2)).toEqual([
+    { action: "read", subject: "Project", conditions: { id: user.id } },
+    { action: "update", subject: "Project", conditions: { id: user.id } },
+  ]);
+});
+
 it.each([
-  "globalThis.alert('unexpected');",
-  "while (true) { can('read', 'Project'); }",
-  "if (false) { fetch('/'); }",
-  "const x = user['constructor'];",
-])("rejects statements and expressions outside the editing subset (%s)", (code) => {
+  "fetch('/probe');",
+  "new XMLHttpRequest();",
+  "new WebSocket('wss://example.com');",
+  "new EventSource('/probe');",
+  "sendBeacon('/probe');",
+  "navigator.sendBeacon('/probe');",
+  "window.fetch('/probe');",
+  "document.createElement('img');",
+  "location.href = '/probe';",
+  "history.pushState({}, '', '/probe');",
+  "globalThis.fetch('/probe');",
+  "self.fetch('/probe');",
+  "new Worker('/probe');",
+  "new SharedWorker('/probe');",
+  "importScripts('/probe');",
+  "new Image();",
+  "new RTCPeerConnection();",
+  "new WebTransport('https://example.com');",
+  "eval('1 + 1');",
+  "new Function('return fetch')();",
+  "setTimeout(() => {}, 0);",
+])("blocks browser APIs during evaluation (%s)", (code) => {
   const draft = abilitySource("abac").replace("  return build();", `  ${code}\n  return build();`);
-  expect(() => compileEditedAbility(draft, "abac")).toThrow(/Unsupported/);
+  const user = scenarios.find(scenario => scenario.id === "abac")!.seed.identities[0];
+  expect(() => compileEditedAbility(draft, "abac")(user)).toThrow(/unavailable/);
+});
+
+it("blocks browser APIs in module initialization", () => {
+  expect(() => compileEditedAbility("fetch('/probe');\n" + abilitySource("abac"), "abac"))
+    .toThrow(/unavailable/);
+});
+
+it("provides supported package imports with aliases", () => {
+  const draft = abilitySource("abac")
+    .replace("import {", "import { AbilityBuilder as Builder,")
+    .replace("new AbilityBuilder(", "new Builder(");
+  const scenario = scenarios.find(scenario => scenario.id === "abac")!;
+  expect(compileEditedAbility(draft, "abac")(scenario.seed.identities[0]).rules)
+    .toEqual(scenario.ability(scenario.seed.identities[0]).rules);
+});
+
+it("isolates mutations to the simulated identity", () => {
+  const draft = abilitySource("abac").replace("  return build();", "  user.id = 'changed';\n  return build();");
+  const user = { ...scenarios.find(scenario => scenario.id === "abac")!.seed.identities[0] };
+  const original = { ...user };
+  compileEditedAbility(draft, "abac")(user);
+  expect(user).toEqual(original);
 });
