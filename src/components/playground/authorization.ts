@@ -4,6 +4,7 @@ import type { ScenarioId } from "../../app/domain";
 import type { Scenario } from "../../scenarios";
 import { highlighted } from "../shared/code";
 import { docsLink } from "../shared/docs-link";
+import { sharedStyles, panelStyles } from "../shared/styles";
 import { json } from "../shared/json";
 import type { Theme } from "./chrome";
 import "./ability-editor";
@@ -35,7 +36,25 @@ export class Authorization extends LitElement {
 
   view!: AuthorizationView;
 
-  protected createRenderRoot() { return this; }
+  static styles = [sharedStyles, panelStyles, css`
+  :host { display: block; min-width: 0 }
+  .panel[data-active=false] { display: none }
+  .docs-link { color: var(--accent); font-size: .875rem; text-underline-offset: .18em }
+  .docs-link:hover { color: var(--text) }
+  .authorize .body { padding-bottom: .9rem; resize: vertical; overflow: auto; min-height: 13rem; height: 25rem; max-height: 52rem }
+  .authorization-summary { padding: .63rem; background: var(--raised); border: 1px solid var(--border); border-radius: 7px; margin-bottom: .65rem }
+  .authorization-summary .meta { margin-top: .35rem; overflow-wrap: anywhere }
+  .code-heading { justify-content: space-between; margin-bottom: .5rem }
+  .code-heading .group { justify-content: flex-end }
+  .policy-feedback { margin-top: .5rem }
+  .policy-feedback { overflow-wrap: anywhere }
+  .code-details { margin-top: .65rem }
+  summary { cursor: pointer; font-size: .88rem; font-weight: 600 }
+
+  @container playground (max-width: 760px) {
+    .authorize .body { resize: none; height: auto; max-height: none }
+  }
+`];
 
   render() {
     const view = this.view;
@@ -79,25 +98,6 @@ export class Authorization extends LitElement {
       </section>`;
   }
 }
-
-export const authorizationStyle = [
-  css`
-  casl-authorization, casl-scenario-picker { display: block; min-width: 0 }
-  .authorize .body { padding-bottom: .9rem; resize: vertical; overflow: auto; min-height: 13rem; height: 25rem; max-height: 52rem }
-  .authorization-summary { padding: .63rem; background: var(--raised); border: 1px solid var(--border); border-radius: 7px; margin-bottom: .65rem }
-  .authorization-summary .meta { margin-top: .35rem; overflow-wrap: anywhere }
-  .code-heading { justify-content: space-between; margin-bottom: .5rem }
-  .code-heading .group { justify-content: flex-end }
-  .policy-feedback { margin-top: .5rem }
-  .policy-feedback { overflow-wrap: anywhere }
-  .code-details { margin-top: .65rem }
-  summary { cursor: pointer; font-size: .88rem; font-weight: 600 }
-
-  @container playground (max-width: 760px) {
-    .authorize .body { resize: none; height: auto; max-height: none }
-  }
-`,
-];
 
 if (!customElements.get("casl-authorization")) customElements.define("casl-authorization", Authorization);
 

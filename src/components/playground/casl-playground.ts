@@ -7,17 +7,17 @@ import { findScenario, scenarios } from "../../scenarios";
 import "../pm-app/dynamic-app";
 import type { Entity } from "../../api/db/model";
 import "./schema-seeds";
-import { pmAppStyles } from "../pm-app/styles";
 import {
   RequestInspector,
   type ComposerDialog,
   type InspectorObservation,
 } from "../request-inspector/controller";
 import { requestInspectorStyles } from "../request-inspector/styles";
+import { sharedStyles, panelStyles, dialogStyles } from "../shared/styles";
 import { json } from "../shared/json";
 import { AbilityPolicy } from "./ability-policy";
 import "./authorization";
-import { authorizationStyle, type AuthorizationView } from "./authorization";
+import { type AuthorizationView } from "./authorization";
 import { header, tools, type ResetOperation, type RuntimeState, type Theme } from "./chrome";
 import { confirmation, modal, syncDialog, type DialogActions, type DialogContent } from "./dialog";
 import { playgroundStyle } from "./playground-style";
@@ -52,10 +52,11 @@ export type CaslObserveDetail = Observation & Pick<Selection, "scenario">;
 export class CaslPlayground extends LitElement {
   static styles = [
     theme,
+    sharedStyles,
+    panelStyles,
+    dialogStyles,
     playgroundStyle,
-    pmAppStyles,
     requestInspectorStyles,
-    ...authorizationStyle,
   ];
 
   static properties = {
@@ -790,6 +791,7 @@ export class CaslPlayground extends LitElement {
           </div>
           <div class="layout">
             <casl-dynamic-app
+              data-active=${this._area === "Application"}
               .view=${{
                 active: this._area === "Application",
                 entities: this._entities,
@@ -855,7 +857,7 @@ export class CaslPlayground extends LitElement {
                   selectScenario: (id: ScenarioId) => {
                     if (this.#scenario.id === id) return true;
                     if (!this.#confirmDiscard()) return false;
-                    this.#tab(".scenario-info", () => {
+                    this.#tab("casl-authorization", () => {
                       this.#approvedContextChange = true;
                       this.scenario = id;
                       this.#observe({ action: "scenario-change" });

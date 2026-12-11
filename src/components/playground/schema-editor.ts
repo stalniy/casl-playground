@@ -1,4 +1,5 @@
 import { LitElement, css, html, unsafeCSS, type PropertyValues } from "lit";
+import type { Theme } from "./chrome";
 import type { MonacoHandle } from "./monaco-setup";
 import monacoCSS from "../../../node_modules/monaco-editor/min/vs/editor/editor.main.css?inline";
 
@@ -27,18 +28,32 @@ export class SchemaEditor extends LitElement {
 
   value = "";
   language = "sql";
-  theme = "light";
+  theme: Theme = "auto";
   #editor?: MonacoHandle;
+  readonly #scheme = matchMedia("(prefers-color-scheme: dark)");
+  readonly #schemeChanged = () => this.#editor?.setTheme(this.#effectiveTheme());
+
+  connectedCallback() {
+    super.connectedCallback();
+    this.#scheme.addEventListener("change", this.#schemeChanged);
+    if (this.hasUpdated) void this.#mount();
+  }
+
+  #effectiveTheme(): "light" | "dark" {
+    return this.theme === "auto" ? (this.#scheme.matches ? "dark" : "light") : this.theme;
+  }
+
   protected firstUpdated() {
     void this.#mount();
   }
 
   protected updated(changed: PropertyValues<this>) {
     if (changed.has("value")) this.#editor?.setValue(this.value);
-    if (changed.has("theme")) this.#editor?.setTheme(this.theme === "dark" ? "dark" : "light");
+    if (changed.has("theme")) this.#schemeChanged();
   }
 
   disconnectedCallback() {
+    this.#scheme.removeEventListener("change", this.#schemeChanged);
     this.#editor?.dispose();
     this.#editor = undefined;
     super.disconnectedCallback();
@@ -50,7 +65,7 @@ export class SchemaEditor extends LitElement {
     this.#editor = mountMonaco(
       this.renderRoot.querySelector<HTMLElement>(".mount")!,
       this.value,
-      this.theme === "dark" ? "dark" : "light",
+      this.#effectiveTheme(),
       (value) => {
         this.value = value;
         this.dispatchEvent(new CustomEvent("schema-input", { detail: value, bubbles: true }));
