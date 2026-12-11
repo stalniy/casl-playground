@@ -137,7 +137,7 @@ export class CaslPlaygroundHeader extends LitElement {
     this.dispatchEvent(new CustomEvent<Theme>("theme-change", {
       detail: (event.target as HTMLSelectElement).value as Theme,
     }));
-  }
+  };
 
   render() {
     return html`
@@ -146,8 +146,7 @@ export class CaslPlaygroundHeader extends LitElement {
           <div class="brand-group">
             <div class="brand">
               <img class="mark" src=${caslLogo} alt="" width="35" height="35" /><strong
-              >CASL Playground</strong
-              >
+              >CASL Playground</strong>
             </div>
             <span
               class="runtime"
