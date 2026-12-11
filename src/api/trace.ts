@@ -1,15 +1,15 @@
-import type { SqlValue } from 'sql.js';
-import type { Identity, ScenarioId } from '../app/domain';
-import type { inspectAbility } from '../auth/enforcement';
+import type { SqlValue } from "sql.js";
+import type { Identity, ScenarioId } from "../app/domain";
+import type { inspectAbility } from "../auth/enforcement";
 
 export type AbilityDecision = ReturnType<typeof inspectAbility>;
 export type AbilityCheck = AbilityDecision & {
-  stage: 'type' | 'object';
-  resourceState?: 'Current record' | 'Proposed record';
+  stage: "type" | "object";
+  resourceState?: "Current record" | "Proposed record";
 };
 
 export interface PredicateTrace {
-  stage: 'sql-filter';
+  stage: "sql-filter";
   scenario: ScenarioId;
   action: string;
   subject: string;
@@ -30,11 +30,11 @@ export interface SqlTrace {
 }
 
 export type ExecutionStep =
-  | { kind: 'sql'; statement: SqlTrace }
-  | { kind: 'identity'; requested: string; user: Identity | null }
-  | { kind: 'check'; decision: AbilityCheck }
-  | { kind: 'predicate'; filter: PredicateTrace }
-  | { kind: 'response'; status: number };
+  | { kind: "sql"; statement: SqlTrace }
+  | { kind: "identity"; requested: string; user: Identity | null }
+  | { kind: "check"; decision: AbilityCheck }
+  | { kind: "predicate"; filter: PredicateTrace }
+  | { kind: "response"; status: number };
 
 export interface ExecutionTrace {
   steps: ExecutionStep[];

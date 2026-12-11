@@ -1,4 +1,4 @@
-import { css } from 'lit';
+import { css } from "lit";
 
 export const pmAppStyles = css`
   .application { container: application / inline-size }

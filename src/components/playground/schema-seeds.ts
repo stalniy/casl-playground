@@ -1,6 +1,6 @@
-import { LitElement, html, nothing } from 'lit';
-import { userSql } from '../../api/db/model';
-import './schema-editor';
+import { LitElement, html, nothing } from "lit";
+import { userSql } from "../../api/db/model";
+import "./schema-editor";
 
 export interface SchemaSeedsView {
   active: boolean;
@@ -48,4 +48,4 @@ export class SchemaSeeds extends LitElement {
       </section>`;
   }
 }
-if (!customElements.get('casl-schema-seeds')) customElements.define('casl-schema-seeds', SchemaSeeds);
+if (!customElements.get("casl-schema-seeds")) customElements.define("casl-schema-seeds", SchemaSeeds);

@@ -1,1 +1,1 @@
-export { CaslPlayground, type CaslObserveDetail } from './playground/casl-playground';
+export { CaslPlayground, type CaslObserveDetail } from "./playground/casl-playground";

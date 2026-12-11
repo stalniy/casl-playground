@@ -8,7 +8,9 @@
     "strict": true,
     "skipLibCheck": true,
     "useDefineForClassFields": false,
-    "noEmit": true
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "rewriteRelativeImportExtensions": true
   },
   "include": ["src", "tests", "*.config.ts"]
 }

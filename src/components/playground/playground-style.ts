@@ -1,4 +1,4 @@
-import { css } from 'lit';
+import { css } from "lit";
 
 export const playgroundStyle = css`
   .shell { min-height: 100dvh }
