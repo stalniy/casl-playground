@@ -24,6 +24,7 @@ function setup(sql = schema, records: Record<string, Record<string, unknown>[]> 
     const { can, cannot, build } = new AbilityBuilder(createMongoAbility);
     can("read", ["Parent", "Child"]);
     can("update", "Child");
+    can("create", "Child");
     if (deny) cannot("update", "Child", { id: "a" });
     const ability = build();
     return entitiesService(db, q, model, traceAuthorization("abac", trace, model), ability, defaultSeeds.users[0] as never, () => {});
@@ -43,6 +44,31 @@ it("checks every changed child and leaves the collection intact on denial", () =
     expect(allowed.ok).toBe(true);
     expect(fixture.db.exec("SELECT id, parentId FROM children ORDER BY id")[0].values).toEqual([["a", null], ["b", "p"]]);
     expect(fixture.trace.sql.some(item => item.sql === "COMMIT")).toBe(true);
+  }
+  finally { fixture.db.close(); }
+});
+
+it("rejects changing an existing id without changing other fields", () => {
+  const fixture = setup();
+  try {
+    const result = fixture.use().update("children", { id: "a" }, { id: "new", name: "Changed" });
+    expect(result).toMatchObject({ ok: false, value: { kind: "invalid" } });
+    expect(fixture.db.exec("SELECT id, name FROM children WHERE id = 'a'")[0].values)
+      .toEqual([["a", "A"]]);
+  }
+  finally { fixture.db.close(); }
+});
+
+it("returns a database-generated id on create and accepts an explicit id", () => {
+  const fixture = setup(schema.replace("id TEXT PRIMARY KEY, name TEXT, parentId", "id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), name TEXT, parentId"));
+  try {
+    const generated = fixture.use().create("children", { name: "Generated" });
+    expect(generated.ok).toBe(true);
+    if (generated.ok) expect(generated.value.id).toMatch(/^[a-f0-9]{32}$/);
+    const explicit = fixture.use().create("children", { id: "named", name: "Named" });
+    expect(explicit).toMatchObject({ ok: true, value: { id: "named" } });
+    expect(fixture.use().create("children", { id: "named", name: "Duplicate" }))
+      .toMatchObject({ ok: false, value: { kind: "invalid" } });
   }
   finally { fixture.db.close(); }
 });

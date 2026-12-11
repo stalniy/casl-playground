@@ -28,7 +28,15 @@ function sample(
 ) {
   const row: Record<string, unknown> = {};
   for (const column of entity.columns) {
+    if (column.primaryKey && column.name === "id") {
+      row[column.name] = `sample-${entity.table}`;
+      continue;
+    }
     if (column.defaultValue !== null || (!column.notNull && !column.primaryKey)) continue;
+    if (column.enumValues?.length) {
+      row[column.name] = column.enumValues[0];
+      continue;
+    }
     const check = entity.sql?.match(new RegExp(`\\b${column.name}\\s+IN\\s*\\(\\s*'([^']+)'`, "i"));
     if (check) row[column.name] = check[1];
     else if (/INT|REAL|NUM|DEC|FLOAT|DOUBLE/i.test(column.type)) row[column.name] = 1;

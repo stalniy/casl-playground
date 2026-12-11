@@ -1,6 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
 export default defineConfig({
+  workers: 2,
   projects: [
     { name: "e2e", testDir: "./tests/e2e", testMatch: "**/*.spec.ts" },
   ],

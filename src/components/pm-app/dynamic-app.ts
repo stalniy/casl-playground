@@ -85,6 +85,9 @@ export class DynamicApp extends LitElement {
 
   #can(action: "create" | "read" | "update" | "delete", entity: Entity, row?: Row) {
     const view = this.view!;
+    const permissions = (row as unknown as { $permissions?: Record<string, boolean> } | undefined)
+      ?.$permissions;
+    if (permissions && action in permissions) return permissions[action];
     return inspectAbility(view.ability, view.scenario, action, entity.name, row).allowed;
   }
 
@@ -151,6 +154,7 @@ export class DynamicApp extends LitElement {
 
   #inspectAttributes(entity: Entity, row: Row) {
     const visible = { ...row } as Record<string, unknown>;
+    delete visible.$permissions;
     for (const fk of entity.foreignKeys) {
       if (fk.columns.some(column => row[column] === null)) continue;
       const target = findTarget(this.view!.entities, fk);
@@ -169,22 +173,59 @@ export class DynamicApp extends LitElement {
     const view = this.view!;
     const grouped = new Set(entity.foreignKeys.flatMap(fk => fk.columns));
     return html`${entity.columns
-      .filter(column => !grouped.has(column.name))
+      .filter(column => !grouped.has(column.name)
+        && !(!row && entity.key.length === 1 && entity.key[0] === "id"
+          && column.name === "id" && column.defaultValue !== null))
       .map(
         column =>
           html`<label
             >${column.name}
-              <input
-                name=${column.name}
-                .value=${String(row?.[column.name] ?? "")}
-                ?required=${column.notNull && column.defaultValue === null && !column.primaryKey}
-                ?disabled=${!!row
-                && (entity.key.includes(column.name)
-                  || (entity.table === "users" && column.name === "id"))}
-                inputmode=${/INT|REAL|NUM|DEC/i.test(column.type) ? "decimal" : "text"}
-              />
+              ${column.enumValues
+                ? html`<select name=${column.name} ?required=${column.notNull}>
+                ${!column.notNull ? html`<option value="">None</option>` : nothing}
+                    ${column.enumValues.map(value => html`<option
+                        value=${value}
+                        ?selected=${row?.[column.name] === value}
+                      >${value}</option>`)}
+                  </select>`
+                : html`
+                  <input
+                    name=${column.name}
+                    .value=${String(row?.[column.name] ?? "")}
+                    ?required=${column.notNull && column.defaultValue === null && !column.primaryKey}
+                    ?disabled=${!!row
+                    && (entity.key.includes(column.name)
+                      || (entity.table === "users" && column.name === "id"))}
+                    inputmode=${/INT|REAL|NUM|DEC/i.test(column.type) ? "decimal" : "text"}
+                  />
+              `}
             </label>`,
       )}
+      ${(entity.arrayRelations ?? []).map((relation) => {
+        const target = view.entities.find(item => item.table === relation.target);
+        if (!target) return nothing;
+        const options = view.records[target.table] ?? [];
+        const payload = row as unknown as Record<string, unknown> | undefined;
+        const restricted = Array.isArray(payload?.$restrictedRelations)
+          && payload.$restrictedRelations.includes(relation.field);
+        const selected = Array.isArray(payload?.[relation.field])
+          ? payload[relation.field] as Row[]
+          : [];
+        return html`<label>${relation.field} → ${target.name}
+          ${restricted ? html`<span>Contains a restricted assignment; selections are preserved.</span>` : nothing}
+            <select
+              multiple
+              name=${`array:${relation.field}`}
+              ?disabled=${restricted}
+              size=${Math.min(Math.max(options.length, 2), 8)}
+            >
+              ${options.map(candidate => html`<option
+                  value=${JSON.stringify(recordKey(target, candidate))}
+                  ?selected=${selected.some(key => target.key.every(field => key[field] === candidate[field]))}
+                >${recordTitle(target, candidate)}</option>`)}
+            </select>
+          </label>`;
+      })}
       ${entity.foreignKeys.map((fk) => {
         const target = findTarget(view.entities, fk);
         if (!target) return nothing;
@@ -231,7 +272,9 @@ export class DynamicApp extends LitElement {
       ${row
         ? view.entities.flatMap(child =>
             child.foreignKeys
-              .filter(fk => fk.target === entity.table)
+              .filter(fk => fk.target === entity.table && !(entity.arrayRelations ?? []).some(
+                relation => relation.storage === child.table && relation.ownerForeignKey === fk.id,
+              ))
               .map((fk) => {
                 const children = view.records[child.table] ?? [];
                 return html`<label
@@ -275,7 +318,9 @@ export class DynamicApp extends LitElement {
     const assignments = row
       ? this.view!.entities.flatMap(child =>
           child.foreignKeys
-            .filter(fk => fk.target === entity.table)
+            .filter(fk => fk.target === entity.table && !(entity.arrayRelations ?? []).some(
+              relation => relation.storage === child.table && relation.ownerForeignKey === fk.id,
+            ))
             .map((fk) => {
               const select = form.elements.namedItem(
                 `inverse:${child.table}:${fk.id}`,
@@ -307,6 +352,12 @@ export class DynamicApp extends LitElement {
       fk.columns.forEach((column, i) => {
         values[column] = selected[i];
       });
+    }
+    for (const relation of entity.arrayRelations ?? []) {
+      const select = form.elements.namedItem(`array:${relation.field}`) as HTMLSelectElement | null;
+      if (select && !select.disabled)
+        (values as Record<string, unknown>)[relation.field] = [...select.selectedOptions]
+          .map(option => JSON.parse(option.value));
     }
     const method = row ? "PATCH" : "POST";
     await this.#send(

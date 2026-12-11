@@ -54,13 +54,12 @@ export class Authorization extends LitElement {
       .policy-feedback { overflow-wrap: anywhere }
       .code-details { margin-top: .65rem }
       summary { cursor: pointer; font-size: .88rem; font-weight: 600 }
-    `
+    `,
   ];
 
   render() {
     const view = this.view;
     if (!view) return nothing;
-    const { record } = view;
     return html`
       <section
         class="authorize"

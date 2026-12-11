@@ -2,9 +2,15 @@ import { LitElement, css, html, unsafeCSS, type PropertyValues } from "lit";
 import type { Theme } from "./chrome";
 import type { MonacoHandle } from "./monaco-setup";
 import monacoCSS from "../../../node_modules/monaco-editor/min/vs/editor/editor.main.css?inline";
-import { userSql } from "../../api/db/model";
-
-const sqlPrefix = `${userSql.trim().replace(/\)(?=\s*(?:--[^\n]*\s*)*$)/, ");")}\n`;
+const sqlPrefix = `-- built-in users table is read-only.
+CREATE TABLE users (
+  id TEXT PRIMARY KEY NOT NULL DEFAULT gen_random_uuid()::text,
+  name TEXT NOT NULL,
+  role role NOT NULL,
+  "tenantId" tenant NOT NULL
+);
+-- end of readonly definition
+`;
 
 export class SchemaEditor extends LitElement {
   static properties = {
