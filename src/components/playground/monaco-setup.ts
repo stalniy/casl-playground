@@ -82,6 +82,7 @@ export interface MonacoHandle {
   layout(): void;
   focus(): void;
   dispose(): void;
+  restrictEditing(lines: number[]): void;
 }
 
 export function mountMonaco(
@@ -164,7 +165,27 @@ export function mountMonaco(
     syncOverflowTheme(currentTheme);
   };
   const focusListener = instance.onDidFocusEditorText(activateTheme);
-  const listener = instance.onDidChangeModelContent(() => onInput(model.getValue()));
+  let lockedLines: number[] = [];
+  let previousValue = model.getValue();
+  let restoring = false;
+  let previousSelections = instance.getSelections();
+  const selectionListener = instance.onDidChangeCursorSelection(() => {
+    if (!restoring) previousSelections = instance.getSelections();
+  });
+  const listener = instance.onDidChangeModelContent((event) => {
+    if (restoring) return;
+    const touchesLocked = event.changes.some(change => lockedLines.some(line =>
+      change.range.startLineNumber <= line && change.range.endLineNumber >= line));
+    if (touchesLocked) {
+      restoring = true;
+      model.setValue(previousValue);
+      if (previousSelections) instance.setSelections(previousSelections);
+      restoring = false;
+      return;
+    }
+    previousValue = model.getValue();
+    onInput(previousValue);
+  });
 
   let hoverTimer: ReturnType<typeof setTimeout> | undefined;
   const hoverListener = instance.onMouseMove((event) => {
@@ -199,7 +220,7 @@ export function mountMonaco(
   });
   let disposed = false;
 
-  if (language === "typescript")
+  if (language === "typescript") {
     requestAnimationFrame(() => {
       if (disposed) return;
       void import("./monaco-typescript")
@@ -212,9 +233,19 @@ export function mountMonaco(
           if (!disposed) onLanguageError(error instanceof Error ? error.message : String(error));
         });
     });
+  }
+
   return {
+    restrictEditing(lines: number[]) {
+      lockedLines = [...lines];
+    },
     setValue(next) {
-      if (model.getValue() !== next) model.setValue(next);
+      if (model.getValue() !== next) {
+        restoring = true;
+        model.setValue(next);
+        previousValue = next;
+        restoring = false;
+      }
     },
     setTheme(next) {
       currentTheme = next;
@@ -233,6 +264,7 @@ export function mountMonaco(
       hoverListener.dispose();
       focusListener.dispose();
       listener.dispose();
+      selectionListener.dispose();
       instance.dispose();
       model.dispose();
       overflow.remove();

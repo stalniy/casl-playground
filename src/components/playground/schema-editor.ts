@@ -2,6 +2,9 @@ import { LitElement, css, html, unsafeCSS, type PropertyValues } from "lit";
 import type { Theme } from "./chrome";
 import type { MonacoHandle } from "./monaco-setup";
 import monacoCSS from "../../../node_modules/monaco-editor/min/vs/editor/editor.main.css?inline";
+import { userSql } from "../../api/db/model";
+
+const sqlPrefix = `${userSql.trim().replace(/\)(?=\s*(?:--[^\n]*\s*)*$)/, ");")}\n`;
 
 export class SchemaEditor extends LitElement {
   static properties = {
@@ -48,7 +51,7 @@ export class SchemaEditor extends LitElement {
   }
 
   protected updated(changed: PropertyValues<this>) {
-    if (changed.has("value")) this.#editor?.setValue(this.value);
+    if (changed.has("value")) this.#editor?.setValue(this.#displayValue());
     if (changed.has("theme")) this.#schemeChanged();
   }
 
@@ -64,15 +67,22 @@ export class SchemaEditor extends LitElement {
     if (!this.isConnected || this.#editor) return;
     this.#editor = mountMonaco(
       this.renderRoot.querySelector<HTMLElement>(".mount")!,
-      this.value,
+      this.#displayValue(),
       this.#effectiveTheme(),
       (value) => {
-        this.value = value;
-        this.dispatchEvent(new CustomEvent("schema-input", { detail: value, bubbles: true }));
+        const editableValue = this.language === "sql" ? value.slice(sqlPrefix.length) : value;
+        this.value = editableValue;
+        this.dispatchEvent(new CustomEvent("schema-input", { detail: editableValue, bubbles: true }));
       },
       () => {},
       this.language,
     );
+    if (this.language === "sql")
+      this.#editor.restrictEditing(sqlPrefix.trimEnd().split("\n").map((_, index) => index + 1));
+  }
+
+  #displayValue() {
+    return this.language === "sql" ? sqlPrefix + this.value : this.value;
   }
 
   render() {

@@ -1,5 +1,75 @@
 import { test, expect } from "@playwright/test";
 
+test("users definition is protected inside the SQL editor", async ({ page }) => {
+  await page.addInitScript(() => {
+    (globalThis as typeof globalThis & { MonacoEnvironment: { globalAPI: boolean } })
+      .MonacoEnvironment = { globalAPI: true };
+  });
+  await page.goto("/");
+  await expect(page.locator("casl-dynamic-app .dynamic-nav")).toContainText("Project");
+  await page.getByRole("button", { name: "Schema & Seeds" }).click();
+  const editor = page.locator("casl-schema-editor[language=sql]");
+  await expect(editor.locator(".monaco-editor")).toBeVisible();
+  const result = await page.evaluate(() => {
+    const monaco = (globalThis as typeof globalThis & { monaco: typeof import("monaco-editor") }).monaco;
+    const model = monaco.editor.getModels().find(item => item.uri.path.endsWith(".sql"))!;
+    const before = model.getValue();
+    model.applyEdits([{ range: new monaco.Range(1, 1, 2, 1), text: "changed\n" }]);
+    const protectedValue = model.getValue();
+    const lastLine = model.getLineCount();
+    model.applyEdits([{ range: new monaco.Range(lastLine, 1, lastLine, 1), text: "-- editable\n" }]);
+    return { before, protectedValue, after: model.getValue() };
+  });
+  expect(result.protectedValue).toBe(result.before);
+  expect(result.after).toContain("-- editable");
+  const editableValue = () => editor.evaluate(element =>
+    (element as HTMLElement & { value: string }).value);
+  await expect.poll(editableValue)
+    .toContain("-- editable");
+  await expect.poll(editableValue)
+    .not.toContain("CREATE TABLE users");
+});
+
+test("the first line after users is editable and rejected edits preserve the cursor", async ({ page }) => {
+  await page.addInitScript(() => {
+    (globalThis as typeof globalThis & { MonacoEnvironment: { globalAPI: boolean } })
+      .MonacoEnvironment = { globalAPI: true };
+  });
+  await page.goto("/");
+  await expect(page.locator("casl-dynamic-app .dynamic-nav")).toContainText("Project");
+  await page.getByRole("button", { name: "Schema & Seeds" }).click();
+  const component = page.locator("casl-schema-editor[language=sql]");
+  await expect(component.locator(".monaco-editor")).toBeVisible();
+  await expect.poll(() => component.evaluate(element =>
+    (element as HTMLElement & { value: string }).value)).toContain("CREATE TABLE workspaces");
+  const firstEdit = await page.evaluate(() => {
+    const monaco = (globalThis as typeof globalThis & { monaco: typeof import("monaco-editor") }).monaco;
+    const editor = monaco.editor.getEditors().find(item => item.getModel()?.uri.path.endsWith(".sql"))!;
+    const lineNumber = editor.getModel()!.getLinesContent()
+      .findIndex(line => line.startsWith("CREATE TABLE workspaces")) + 1;
+    editor.setPosition({ lineNumber, column: 1 });
+    editor.focus();
+    editor.trigger("test", "type", { text: "-- first editable line" });
+    return { position: editor.getPosition(), value: editor.getModel()!.getValue() };
+  });
+  expect(firstEdit.value).toContain("-- first editable line");
+  await expect.poll(() => component.evaluate(element =>
+    (element as HTMLElement & { value: string }).value)).toContain("-- first editable line");
+  await page.evaluate(() => {
+    const monaco = (globalThis as typeof globalThis & { monaco: typeof import("monaco-editor") }).monaco;
+    const editor = monaco.editor.getEditors().find(item => item.getModel()?.uri.path.endsWith(".sql"))!;
+    editor.setPosition({ lineNumber: 2, column: 4 });
+    editor.focus();
+    editor.trigger("test", "type", { text: "x" });
+  });
+  const position = await page.evaluate(() => {
+    const monaco = (globalThis as typeof globalThis & { monaco: typeof import("monaco-editor") }).monaco;
+    return monaco.editor.getEditors().find(item => item.getModel()?.uri.path.endsWith(".sql"))!
+      .getPosition();
+  });
+  expect(position).toMatchObject({ lineNumber: 2, column: 4 });
+});
+
 test("generated entities, identity protection, and schema activation", async ({ page }) => {
   await page.goto("/");
   const app = page.locator("casl-playground");

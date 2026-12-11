@@ -29,12 +29,16 @@ export interface DataModel {
   entities: Entity[];
 }
 
-export const userSql = `CREATE TABLE users (
+export const userSql = `
+-- readonly definition
+CREATE TABLE users (
   id TEXT PRIMARY KEY NOT NULL,
   name TEXT NOT NULL,
   role TEXT NOT NULL,
   tenantId TEXT NOT NULL
-)`;
+)
+-- end of readonly definition
+`.trimLeft();
 const quote = (value: string) => `"${value.replaceAll("\"", "\"\"")}"`;
 export { quote };
 const query = <T>(db: Database, sql: string): T[] => {
