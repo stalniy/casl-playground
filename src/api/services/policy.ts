@@ -1,7 +1,7 @@
 import { databaseMutation, type DbAdapter } from "../db/createDbAdapter";
 import type { PGlite } from "@electric-sql/pglite";
 import type { Identity, ScenarioId } from "../../app/domain";
-import { compileEditedAbility } from "../../auth/edited-ability";
+import { EvaluationError, unavailableEvaluator, type EvaluateAbility } from "../../auth/evaluation";
 import { accessibleBy } from "../db/predicate";
 import { quote, type DataModel } from "../db/model";
 
@@ -11,10 +11,10 @@ export async function validatePolicyForUsers(
   users: Identity[],
   model: DataModel,
   db: PGlite,
+  evaluate: EvaluateAbility = unavailableEvaluator,
 ) {
-  const define = compileEditedAbility(source, scenario);
   for (const user of users) {
-    const ability = define(user);
+    const ability = await evaluate(source, scenario, user);
     for (const entity of model.entities) {
       for (const action of [
         "read",
@@ -46,6 +46,7 @@ export async function policyService(
   commit: () => void,
   users: Identity[],
   model: DataModel,
+  evaluate: EvaluateAbility = unavailableEvaluator,
 ) {
   const source = (await query<{ source: string }>(
     "SELECT source FROM playground_policy WHERE id = 1",
@@ -54,7 +55,14 @@ export async function policyService(
     source,
     get: () => ({ source }),
     async save(source: string) {
-      await databaseMutation(() => validatePolicyForUsers(source, scenario, users, model, db));
+      try {
+        await databaseMutation(() =>
+          validatePolicyForUsers(source, scenario, users, model, db, evaluate));
+      }
+      catch (error) {
+        if (error instanceof EvaluationError) throw error;
+        throw new EvaluationError("invalid_rules", error instanceof Error ? error.message : String(error));
+      }
       await query(
         "INSERT INTO playground_policy VALUES (1, $1) ON CONFLICT(id) DO UPDATE SET source = excluded.source",
         [source],

@@ -1,3 +1,4 @@
+import { EvaluationError } from "../../auth/evaluation";
 import type { PGlite } from "@electric-sql/pglite";
 import { HTTPException } from "hono/http-exception";
 import type { ExecutionTrace, SqlTrace } from "../trace";
@@ -41,7 +42,7 @@ export async function databaseMutation<T>(work: () => Promise<T>) {
     return await work();
   }
   catch (error) {
-    if (error instanceof HTTPException) throw error;
+    if (error instanceof HTTPException || error instanceof EvaluationError) throw error;
     throw new HTTPException(400, {
       message: error instanceof Error ? error.message : String(error),
     });

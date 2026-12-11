@@ -1,3 +1,4 @@
+import { installAbilityBroker } from "./ability-execution";
 import { normalizeApiBase, protocolVersion } from "./protocol";
 
 export interface RuntimeConfig {
@@ -60,6 +61,7 @@ export async function connectRuntime(config: RuntimeConfig) {
   const container = navigator.serviceWorker;
   if (!container)
     throw new Error("Service Workers require HTTPS or localhost and a browser that supports them.");
+  installAbilityBroker();
   if (!config.workerUrl) {
     await waitForController(container);
     if (!(await probe(apiBase)))

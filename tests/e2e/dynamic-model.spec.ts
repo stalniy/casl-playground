@@ -64,7 +64,7 @@ test("applies custom SQL and seeds while keeping the saved ability", async ({ ac
       sessionHeaders().as(headers => Boolean(headers["x-playground-session"])),
       equals(true),
     ),
-    saveAbility(`export function rulesFor(user) {
+    saveAbility(`import { AbilityBuilder, createMongoAbility } from '@casl/ability';\nexport function rulesFor(user) {
       const { can, build } = new AbilityBuilder(createMongoAbility);
       can('manage', 'Team'); can('read', 'User'); return build();
     }`),

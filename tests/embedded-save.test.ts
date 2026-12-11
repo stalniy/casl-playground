@@ -14,7 +14,8 @@ import type { ExecutionTrace } from "../src/api/trace";
 let db: PGlite;
 let model: DataModel;
 beforeEach(async () => {
-  db = await createPostgresCandidate(postgresDefaultSql, defaultSeeds);
+  db = await createPostgresCandidate(`${postgresDefaultSql}
+    COMMENT ON TABLE users IS '@embed(project_memberships as memberships)';`, defaultSeeds);
   model = await introspectPostgres(db);
 });
 afterEach(() => db.close());

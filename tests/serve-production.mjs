@@ -19,8 +19,11 @@ const worker = `
   });
 `;
 
+let probeRequests = 0;
 createServer(async (req, res) => {
   const path = new URL(req.url, 'http://localhost').pathname;
+  if (path === '/probe-count') return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ requests: probeRequests }));
+  if (path.startsWith('/blocked-probe')) { probeRequests++; return res.writeHead(200).end('globalThis.loaded = true'); }
   if (path === '/host/' || path === '/host/outside') return res.writeHead(200, { 'content-type': 'text/html' }).end(fixture);
   if (path === '/host/host-sw.js') return res.writeHead(200, { 'content-type': 'text/javascript' }).end(worker);
   const relative = path.startsWith('/nested/') ? path.slice('/nested'.length) : path;

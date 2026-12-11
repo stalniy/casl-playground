@@ -1,3 +1,4 @@
+import { EvaluationError } from "../../auth/evaluation";
 import { z } from "zod";
 import type { PostgresSessions } from "../db/postgres-sessions";
 import type { UseSession } from "../session";
@@ -16,9 +17,10 @@ export function registerApplyModel(app: Api, sessions: PostgresSessions) {
     app[method](path, async (c) => {
       const { sql, seeds } = await body(c, input);
       try {
-        return c.json(await sessions.apply(c.get("session"), c.get("scenario"), sql, seeds, save));
+        return c.json(await sessions.apply(c.get("session"), c.get("scenario"), sql, seeds, save, c.env.evaluate));
       }
       catch (error) {
+        if (error instanceof EvaluationError) throw error;
         return c.json({ error: error instanceof Error ? error.message : String(error) }, 400);
       }
     });
