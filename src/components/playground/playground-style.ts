@@ -27,10 +27,6 @@ export const playgroundStyle = css`
   .intro p { color: var(--muted); margin-top: .48rem; font-size: .95rem }
   .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .93fr); gap: .85rem; align-items: start; min-height: 490px; }
   .settings-slot { min-width: 0 }
-  .settings-slot > :is(casl-authorization, casl-schema-seeds) { display: block }
-  .settings-tabs { display: flex; gap: .3rem; padding: .3rem; margin-bottom: .45rem; border: 1px solid var(--border); border-radius: 8px; background: var(--raised) }
-  .settings-tabs button { flex: 1; border-color: transparent; background: transparent }
-  .settings-tabs button[aria-selected=true] { background: var(--surface); border-color: var(--border); color: var(--accent) }
   .result { margin-bottom: .65rem }
   .tools { margin-top: .85rem; display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap }
   .mobile-tabs { display: none; margin-bottom: .6rem }

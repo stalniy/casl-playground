@@ -43,7 +43,7 @@ test("subdirectory deployment shows generated records at a narrow viewport", asy
   const app = page.locator("casl-playground");
   await expect(app.locator(".dynamic-table")).toContainText("Atlas API");
   await app.getByRole("button", { name: "Settings", exact: true }).click();
-  await expect(app.getByRole("tab", { name: "Schema / Seeds" })).toBeVisible();
+  await expect(app.getByRole("button", { name: "Schema & Seeds" })).toBeVisible();
   await app.getByRole("button", { name: "Application", exact: true }).click();
   await expect(app.locator(".dynamic-table")).toContainText("Atlas API");
 });

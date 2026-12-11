@@ -38,10 +38,11 @@ export class Authorization extends LitElement {
 
   static styles = [sharedStyles, panelStyles, css`
   :host { display: block; min-width: 0 }
-  .panel[data-active=false] { display: none }
+  .authorize[data-active=false] { display: none }
+  .authorization-docs { justify-content: flex-end; margin-bottom: .65rem }
   .docs-link { color: var(--accent); font-size: .875rem; text-underline-offset: .18em }
   .docs-link:hover { color: var(--text) }
-  .authorize .body { padding-bottom: .9rem; resize: vertical; overflow: auto; min-height: 13rem; height: 25rem; max-height: 52rem }
+  .authorize .body { padding-bottom: .9rem; min-height: 13rem; }
   .authorization-summary { padding: .63rem; background: var(--raised); border: 1px solid var(--border); border-radius: 7px; margin-bottom: .65rem }
   .authorization-summary .meta { margin-top: .35rem; overflow-wrap: anywhere }
   .code-heading { justify-content: space-between; margin-bottom: .5rem }
@@ -50,10 +51,6 @@ export class Authorization extends LitElement {
   .policy-feedback { overflow-wrap: anywhere }
   .code-details { margin-top: .65rem }
   summary { cursor: pointer; font-size: .88rem; font-weight: 600 }
-
-  @container playground (max-width: 760px) {
-    .authorize .body { resize: none; height: auto; max-height: none }
-  }
 `];
 
   render() {
@@ -62,19 +59,12 @@ export class Authorization extends LitElement {
     const { record } = view;
     return html`
       <section
-        class="panel authorize"
+        class="authorize"
         data-active=${view.active}
-        aria-labelledby="authorization-heading"
+        aria-label="Authorization"
       >
-        <div class="panel-head">
-          <h2 id="authorization-heading">
-            <span aria-hidden="true">{ }</span> Authorization
-          </h2>
-          <div class="group">
-            ${docsLink("guide/define-rules/#ability-builder-class", "Define ability rules")}
-          </div>
-        </div>
         <div class="body">
+          <div class="group authorization-docs">${docsLink("guide/define-rules/#ability-builder-class", "Define ability rules")}</div>
           <casl-scenario-picker
             .scenario=${view.scenario}
             .selectScenario=${view.selectScenario}
@@ -86,12 +76,6 @@ export class Authorization extends LitElement {
             }}>
               <summary>Resolved CASL rules</summary>
             <pre>${highlighted(json(view.ability.rules), "json")}</pre>
-            </details>
-            <details class="code-details" @toggle=${(event: Event) => {
-              if ((event.currentTarget as HTMLDetailsElement).open) view.inspect("attributes");
-            }}>
-              <summary>Resource attributes${record ? ` · ${String(record.name ?? "")}` : ""}</summary>
-            <pre>${record ? highlighted(json(record), "json") : "Select a resource in the application."}</pre>
             </details>
           </div>
         </div>

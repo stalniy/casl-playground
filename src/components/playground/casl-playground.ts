@@ -5,6 +5,7 @@ import { defaultApiBase, traceMessage, type HttpTrace } from "../../runtime/prot
 import { connectRuntime } from "../../runtime/register";
 import { findScenario, scenarios } from "../../scenarios";
 import "../pm-app/dynamic-app";
+import "../shared/tabs";
 import type { Entity } from "../../api/db/model";
 import "./schema-seeds";
 import {
@@ -103,7 +104,7 @@ export class CaslPlayground extends LitElement {
   private _loading = true;
   private _directory?: { scope: string; data: UserDirectory };
   private _area: Area = "Application";
-  private _settingsTab: "Authorization" | "Schema / Seeds" = "Authorization";
+  private _settingsTab: "Authorization" | "Schema & Seeds" = "Authorization";
   private _entities: Entity[] = [];
   private _records: Record<string, Record<string, string | number | null>[]> = {};
   private _schemaError = "";
@@ -808,87 +809,82 @@ export class CaslPlayground extends LitElement {
                   this.#entityRequest(draft, operation),
               }}
             ></casl-dynamic-app>
-            <div class="settings-slot" data-active=${this._area === "Settings"}>
-              <div class="settings-tabs" role="tablist" aria-label="Settings">
-                ${(["Authorization", "Schema / Seeds"] as const).map(
-                  tab =>
-                    html`<button
-                        role="tab"
-                        aria-selected=${this._settingsTab === tab}
-                        @click=${() => {
-                          this._settingsTab = tab;
-                        }}
-                      >
-                        ${tab}
-                      </button>`,
-                )}
-              </div>
-              <casl-authorization
-                .view=${{
-                  active: this._settingsTab === "Authorization",
-                  ready: this.#ready,
-                  ability,
-                  record,
-                  source,
-                  draft: this.#draftContext === this.#scopeKey ? this._abilityDraft : source,
-                  theme: this.theme,
-                  scenario,
-                  edited: !!this.#appliedSource,
-                  status: this._abilityStatus,
-                  error: this._abilityError,
-                  saving: this._abilityBusy,
-                  updateDraft: (draft) => {
-                    if (this.#draftContext !== this.#scopeKey) {
-                      this.#draftContext = this.#scopeKey;
-                      this.#draftApplied = source;
-                    }
-                    this._abilityDraft = draft;
-                    this._abilityError = "";
-                    this._abilityStatus = "";
-                  },
-                  save: () => void this.#saveAbility(),
-                  discard: () => {
-                    this._abilityDraft = source;
-                    this._abilityError = "";
-                  },
-                  restore: () => this.#openDialog({ kind: "restore-ability" }),
-                  inspect: (detail: "rules" | "attributes") =>
-                    this.#observe({ action: "authorization-detail", detail }),
-                  selectScenario: (id: ScenarioId) => {
-                    if (this.#scenario.id === id) return true;
-                    if (!this.#confirmDiscard()) return false;
-                    this.#tab("casl-authorization", () => {
-                      this.#approvedContextChange = true;
-                      this.scenario = id;
-                      this.#observe({ action: "scenario-change" });
-                    });
-                    return true;
-                  },
-                } satisfies AuthorizationView}
-              ></casl-authorization>
-              <casl-schema-seeds
-                .view=${{
-                  active: this._settingsTab === "Schema / Seeds",
-                  sql: this.#schemaDrafts.get(this.#scopeKey)?.sql ?? "",
-                  seeds: this.#schemaDrafts.get(this.#scopeKey)?.seeds ?? "",
-                  theme: this.theme,
-                  busy: this._schemaBusy,
-                  error: this._schemaError,
-                  status: this._schemaStatus,
-                  updateSql: (value: string) => {
-                    const draft = this.#schemaDrafts.get(this.#scopeKey);
-                    if (draft) draft.sql = value;
-                    this._schemaError = "";
-                  },
-                  updateSeeds: (value: string) => {
-                    const draft = this.#schemaDrafts.get(this.#scopeKey);
-                    if (draft) draft.seeds = value;
-                    this._schemaError = "";
-                  },
-                  generate: () => void this.#generateSeeds(),
-                  apply: () => void this.#applySchema(),
+            <div class="panel settings-slot" data-active=${this._area === "Settings"}>
+              <casl-tabs
+                .items=${["Authorization", "Schema & Seeds"]}
+                .selected=${this._settingsTab}
+                label="Settings"
+                @tab-change=${(event: CustomEvent<"Authorization" | "Schema & Seeds">) => {
+                  this._settingsTab = event.detail;
                 }}
-              ></casl-schema-seeds>
+              >
+                <casl-authorization
+                  .view=${{
+                    active: this._settingsTab === "Authorization",
+                    ready: this.#ready,
+                    ability,
+                    record,
+                    source,
+                    draft: this.#draftContext === this.#scopeKey ? this._abilityDraft : source,
+                    theme: this.theme,
+                    scenario,
+                    edited: !!this.#appliedSource,
+                    status: this._abilityStatus,
+                    error: this._abilityError,
+                    saving: this._abilityBusy,
+                    updateDraft: (draft) => {
+                      if (this.#draftContext !== this.#scopeKey) {
+                        this.#draftContext = this.#scopeKey;
+                        this.#draftApplied = source;
+                      }
+                      this._abilityDraft = draft;
+                      this._abilityError = "";
+                      this._abilityStatus = "";
+                    },
+                    save: () => void this.#saveAbility(),
+                    discard: () => {
+                      this._abilityDraft = source;
+                      this._abilityError = "";
+                    },
+                    restore: () => this.#openDialog({ kind: "restore-ability" }),
+                    inspect: (detail: "rules" | "attributes") =>
+                      this.#observe({ action: "authorization-detail", detail }),
+                    selectScenario: (id: ScenarioId) => {
+                      if (this.#scenario.id === id) return true;
+                      if (!this.#confirmDiscard()) return false;
+                      this.#tab("casl-authorization", () => {
+                        this.#approvedContextChange = true;
+                        this.scenario = id;
+                        this.#observe({ action: "scenario-change" });
+                      });
+                      return true;
+                    },
+                  } satisfies AuthorizationView}
+                ></casl-authorization>
+                <casl-schema-seeds
+                  .view=${{
+                    active: this._settingsTab === "Schema & Seeds",
+                    sql: this.#schemaDrafts.get(this.#scopeKey)?.sql ?? "",
+                    seeds: this.#schemaDrafts.get(this.#scopeKey)?.seeds ?? "",
+                    theme: this.theme,
+                    busy: this._schemaBusy,
+                    error: this._schemaError,
+                    status: this._schemaStatus,
+                    updateSql: (value: string) => {
+                      const draft = this.#schemaDrafts.get(this.#scopeKey);
+                      if (draft) draft.sql = value;
+                      this._schemaError = "";
+                    },
+                    updateSeeds: (value: string) => {
+                      const draft = this.#schemaDrafts.get(this.#scopeKey);
+                      if (draft) draft.seeds = value;
+                      this._schemaError = "";
+                    },
+                    generate: () => void this.#generateSeeds(),
+                    apply: () => void this.#applySchema(),
+                  }}
+                ></casl-schema-seeds>
+              </casl-tabs>
             </div>
             ${this.#inspector.render(this._area === "Inspector")}
           </div>

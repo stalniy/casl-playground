@@ -6,7 +6,7 @@ test("generated entities, identity protection, and schema activation", async ({ 
   await expect(app.locator("casl-dynamic-app .dynamic-nav")).toContainText("Project");
   await expect(app.locator("casl-dynamic-app .dynamic-nav")).toContainText("WorkspaceMembership");
   await expect(app.locator("casl-dynamic-app .dynamic-table")).toContainText("Atlas API");
-  await app.getByRole("tab", { name: "Schema / Seeds" }).click();
+  await app.getByRole("button", { name: "Schema & Seeds" }).click();
   await expect(app.locator("casl-schema-seeds")).toContainText("Built-in User table");
   await app.locator("casl-dynamic-app .dynamic-nav").getByRole("button", { name: /User/ }).first().click();
   const alice = app.locator("casl-dynamic-app .dynamic-table tbody tr").filter({ hasText: "Alice Morgan" });
@@ -36,13 +36,13 @@ test("applies custom SQL and seeds while keeping the saved ability", async ({ pa
     const response = await fetch("/api/casl-playground/ability", { method: "PUT", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify({ source: policy }) });
     if (!response.ok) throw new Error(await response.text());
   }, { headers, policy });
-  await app.getByRole("tab", { name: "Schema / Seeds" }).click();
+  await app.getByRole("button", { name: "Schema & Seeds" }).click();
   const sql = `CREATE TABLE teams (code TEXT PRIMARY KEY, name TEXT NOT NULL, ownerId TEXT REFERENCES users(id));`;
   const seeds = { users: [{ id: "alice", name: "Alice", role: "projectAdmin", tenantId: "tenant-1" }], teams: [{ code: "core", name: "Core", ownerId: "alice" }] };
   await page.evaluate(({ sql, seeds }) => {
     const root = document.querySelector("casl-playground")!.shadowRoot!;
     for (const [language, value] of [["sql", sql], ["json", JSON.stringify(seeds, null, 2)]]) {
-      const editor = root.querySelector(`casl-schema-editor[language=${language}]`)!;
+      const editor = root.querySelector("casl-schema-seeds")!.shadowRoot!.querySelector(`casl-schema-editor[language=${language}]`)!;
       editor.dispatchEvent(new CustomEvent("schema-input", { detail: value, bubbles: true }));
     }
   }, { sql, seeds });
