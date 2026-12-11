@@ -1,6 +1,6 @@
 # CASL Playground
 
-An interactive, browser-local authorization playground. The application, API, and request inspector share a CASL ability and a PGlite PostgreSQL database. Data stays in IndexedDB for each session and scenario.
+An interactive, browser-local authorization playground. The application, API, and request inspector share a CASL ability and a PGlite PostgreSQL database. Data stays in IndexedDB in one database per session, shared across scenarios. Saved authorization policies are scoped to each scenario. The shared storage format starts fresh; snapshots from the previous per-scenario format are not migrated.
 
 ## Run
 
@@ -23,7 +23,7 @@ Create the Pages project with `main` as its production branch. In the GitHub `cl
 
 - **Application** shows every table derived from the active PostgreSQL schema. Choose an acting User, inspect records with the eye button, and create, edit, or delete records where the ability permits it. Membership tables use the same CRUD interface as other entities.
 - **Settings → Authorization** edits the CASL policy for the selected scenario. Saving validates the policy against current users and tables. The policy controls the UI, API, and SQL list filters.
-- **Settings → Schema / Seeds** shows the read-only built-in `users` statement, editable SQL for other tables, and editable JSON seed collections. Generate sample seeds from draft SQL, or provide your own. Apply validates both drafts, asks for confirmation, then replaces only that scenario’s database. It keeps the saved policy. Reset scenario restores the default schema, seeds, and policy.
+- **Settings → Schema / Seeds** shows the read-only built-in `users` statement, editable SQL for other tables, and editable JSON seed collections. Generate sample seeds from draft SQL, or provide your own. Apply validates both drafts, asks for confirmation, then replaces the shared schema and records for all scenarios in the session. It preserves and validates every saved policy. Restore default in the ability editor resets only the selected scenario’s policy; Reset session restores the default schema, seeds, and all policies.
 - **Request inspector** shows the actual API request, authorization decisions, and SQL statements. Compose and replay requests to compare acting identities and policies.
 
 The default model includes Project, Workspace, User, ProjectMembership, and WorkspaceMembership. The built-in User table has `id`, `name`, `role`, and `tenantId`. Editable `role` and `tenant` enum types determine the available labels. Each table needs a primary key. A table with a single `id` primary key must declare a text UUID-generating default, for example `id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text`. Composite primary keys are supplied by the author. Seeds may use explicit IDs.
@@ -54,7 +54,7 @@ The default API base is `/api/casl-playground`. Requests carry `x-playground-ses
 | PATCH | `/entities/:entity/:key/relations/:child/:fk` | Atomically assign inverse children |
 | GET | `/users` | Acting identity directory |
 | GET, PUT, DELETE | `/ability` | Read, save, or restore a policy |
-| POST | `/reset`, `/reset-all` | Reset scenario or session |
+| POST | `/reset-all` | Reset the session’s shared database and all policies |
 | GET | `/database` | Download a PostgreSQL SQL dump |
 
 A record key is a URL-encoded JSON object, such as `%7B%22id%22%3A%22atlas%22%7D`. Composite keys include every primary-key field.

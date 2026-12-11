@@ -16,7 +16,7 @@ export function registerApplyModel(app: Api, sessions: PostgresSessions) {
     app[method](path, async (c) => {
       const { sql, seeds } = await body(c, input);
       try {
-        return c.json(await sessions.apply(c.get("session"), c.get("scenario"), sql, seeds, save));
+        return c.json(await sessions.apply(c.get("session"), sql, seeds, save));
       }
       catch (error) {
         return c.json({ error: error instanceof Error ? error.message : String(error) }, 400);

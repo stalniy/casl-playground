@@ -29,7 +29,7 @@ describe(SchemaDrafts.name, () => {
     };
   }
 
-  it("retains edits across refresh and context changes, and resets only the requested context", () => {
+  it("retains edits across refresh and session changes, and clears all drafts on reset", () => {
     using state = setup();
     state.view().updateSql("edited SQL");
     state.load();
@@ -37,12 +37,15 @@ describe(SchemaDrafts.name, () => {
     state.select("second");
     state.load();
     state.view().updateSeeds("{\"notes\": []}");
-    state.drafts.reset("first");
     expect(state.view().seeds).toBe("{\"notes\": []}");
     state.select("first");
     state.load();
-    expect(state.view().sql).toBe("CREATE TABLE notes (id TEXT)");
+    expect(state.view().sql).toBe("edited SQL");
     state.drafts.reset();
+    expect(state.view().busy).toBe(true);
+    state.load();
+    expect(state.view().sql).toBe("CREATE TABLE notes (id TEXT)");
+    state.select("second");
     expect(state.view().busy).toBe(true);
   });
 

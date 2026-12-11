@@ -5,7 +5,6 @@ import * as schema from "../src/api/db/postgres-model";
 import { postgresDefaultSql } from "../src/api/db/postgres-schema";
 import { defaultSeeds } from "../src/api/db/default-data";
 import * as compiler from "../src/auth/edited-ability";
-import { findScenario } from "../src/scenarios";
 import type { ExecutionTrace } from "../src/api/trace";
 
 describe("Session cache", () => {
@@ -76,17 +75,16 @@ describe("Session cache", () => {
       evaluate.mockClear();
       await request("/entities/Project");
       expect(evaluate).not.toHaveBeenCalled();
-      const scenario = findScenario("abac")!;
-      await sessions.apply("cache", scenario, postgresDefaultSql, defaultSeeds);
+      await sessions.apply("cache", postgresDefaultSql, defaultSeeds);
       introspect.mockClear();
       await request("/model");
       await request("/model");
       expect(introspect).toHaveBeenCalledTimes(1);
-      await sessions.reset("cache", scenario);
+      await sessions.resetAll("cache");
       await request("/model");
       expect(introspect).toHaveBeenCalledTimes(2);
       const other = new PostgresSessions(storage);
-      await other.reset("cache", scenario);
+      await other.resetAll("cache");
       await request("/model");
       expect(introspect).toHaveBeenCalledTimes(3);
       await sessions.resetAll("cache");

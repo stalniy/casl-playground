@@ -33,7 +33,7 @@ test("updates snapshot revisions only on writes and preserves saved records", as
     });
     db.close();
     return result;
-  }, `${headers["x-playground-session"]}/postgres-v1/${headers["x-playground-scenario"]}`);
+  }, `${headers["x-playground-session"]}/postgres-v2`);
   const initial = await stored();
   expect(initial).toEqual(expect.any(String));
   await actor.answer(apiRequest("/database"));

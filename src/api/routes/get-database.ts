@@ -23,7 +23,7 @@ export function registerGetDatabase(app: Api, use: UseSession) {
     return new Response(dump, {
       headers: {
         "content-type": "application/sql; charset=utf-8",
-        "content-disposition": `attachment; filename="casl-${c.get("scenario").id}.sql"`,
+        "content-disposition": "attachment; filename=\"casl-playground.sql\"",
       },
     });
   });

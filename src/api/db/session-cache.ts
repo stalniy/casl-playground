@@ -1,10 +1,22 @@
 import type { AnyAbility } from "@casl/ability";
-import type { Identity } from "../../app/domain";
+import type { Identity, ScenarioId } from "../../app/domain";
 import type { DataModel } from "./model";
 
 export class SessionCache {
-  id = crypto.randomUUID();
   model?: DataModel;
+  readonly #policies = new Map<ScenarioId, PolicyCache>();
+
+  policy(scenario: ScenarioId) {
+    let cache = this.#policies.get(scenario);
+    if (!cache) {
+      cache = new PolicyCache();
+      this.#policies.set(scenario, cache);
+    }
+    return cache;
+  }
+}
+
+export class PolicyCache {
   source?: string | null;
   readonly abilities = new Map<string, { identity: string; ability: AnyAbility }>();
 

@@ -78,13 +78,12 @@ describe("PostgreSQL API", () => {
     expect(
       await (await request(`/entities/Workspace/${key}`)).json(),
     ).toMatchObject({ name: "New" });
-    const { findScenario } = await import("../src/scenarios");
-    await sessions.use("test", findScenario("abac")!, async (db) => {
+    await sessions.use("test", async (db) => {
       await db.query("SET application_name = 'playground-test'");
     });
     const dump = await request("/database");
     expect(dump.headers.get("content-type")).toContain("application/sql");
-    await sessions.use("test", findScenario("abac")!, async (db) => {
+    await sessions.use("test", async (db) => {
       expect(db.isInTransaction()).toBe(false);
       expect((await db.query("SHOW application_name")).rows)
         .toEqual([{ application_name: "playground-test" }]);

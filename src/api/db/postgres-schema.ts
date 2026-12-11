@@ -159,7 +159,7 @@ export async function createPostgresCandidate(
     }
     await db.exec(`
       CREATE TABLE playground_model (id INTEGER PRIMARY KEY CHECK (id = 1), sql TEXT NOT NULL, seeds TEXT NOT NULL);
-      CREATE TABLE playground_policy (id INTEGER PRIMARY KEY CHECK (id = 1), source TEXT NOT NULL);
+      CREATE TABLE playground_policy (scenario_id TEXT PRIMARY KEY, source TEXT NOT NULL);
     `);
     await db.query("INSERT INTO playground_model VALUES (1, $1, $2)", [
       sql,

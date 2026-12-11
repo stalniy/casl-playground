@@ -124,7 +124,6 @@ describe("PostgreSQL schema", () => {
 
   it("keeps the active schema when an enum definition is invalid", async () => {
     const { PostgresSessions } = await import("../src/api/db/postgres-sessions");
-    const { findScenario } = await import("../src/scenarios");
     const values = new Map<string, Uint8Array>();
     const revisions = new Map<string, string>();
     const sessions = new PostgresSessions({
@@ -141,23 +140,20 @@ describe("PostgreSQL schema", () => {
         revisions.clear();
       },
     });
-    const scenario = findScenario("abac")!;
-    await sessions.use("enum-test", scenario, async () => undefined);
-    const before = values.get("enum-test/postgres-v1/abac");
+    await sessions.use("enum-test", async () => undefined);
+    const before = values.get("enum-test/postgres-v2");
     await expect(
       sessions.apply(
         "enum-test",
-        scenario,
         "CREATE TYPE role AS ENUM ('viewer', );",
         { users: defaultSeeds.users },
       ),
     ).rejects.toThrow();
-    expect(values.get("enum-test/postgres-v1/abac")).toEqual(before);
+    expect(values.get("enum-test/postgres-v2")).toEqual(before);
   }, 30000);
 
   it("stores committed sessions independently and leaves the previous snapshot on failure", async () => {
     const { PostgresSessions } = await import("../src/api/db/postgres-sessions");
-    const { findScenario } = await import("../src/scenarios");
     const data = new Map<string, Uint8Array>();
     const revisions = new Map<string, string>();
     let fail = false;
@@ -177,14 +173,13 @@ describe("PostgreSQL schema", () => {
       },
     };
     const sessions = new PostgresSessions(snapshots);
-    const scenario = findScenario("abac")!;
-    await sessions.use("s", scenario, async (db, commit) => {
+    await sessions.use("s", async (db, commit) => {
       await db.query(`UPDATE users SET name = 'Saved' WHERE id = 'alice'`);
       commit();
     });
     fail = true;
     await expect(
-      sessions.use("s", scenario, async (db, commit) => {
+      sessions.use("s", async (db, commit) => {
         await db.query(`UPDATE users SET name = 'Unsaved' WHERE id = 'alice'`);
         commit();
       }),
@@ -193,7 +188,6 @@ describe("PostgreSQL schema", () => {
     const restarted = new PostgresSessions(snapshots);
     const name = await restarted.use(
       "s",
-      scenario,
       async db =>
         (
           await db.query<{ name: string }>(
@@ -206,7 +200,6 @@ describe("PostgreSQL schema", () => {
 
   it("rejects invalid ID defaults without replacing data", async () => {
     const { PostgresSessions } = await import("../src/api/db/postgres-sessions");
-    const { findScenario } = await import("../src/scenarios");
     const values = new Map<string, Uint8Array>();
     const revisions = new Map<string, string>();
     const sessions = new PostgresSessions({
@@ -223,11 +216,9 @@ describe("PostgreSQL schema", () => {
         revisions.clear();
       },
     });
-    const scenario = findScenario("abac")!;
     values.set("test/v3/abac", new Uint8Array([1, 2, 3]));
     const initial = await sessions.use(
       "test",
-      scenario,
       async db =>
         (
           await db.query<{ name: string }>(
@@ -236,11 +227,10 @@ describe("PostgreSQL schema", () => {
         ).rows[0].name,
     );
     expect(initial).toBe("Alice Morgan");
-    const snapshot = values.get("test/postgres-v1/abac");
+    const snapshot = values.get("test/postgres-v2");
     await expect(
       sessions.apply(
         "test",
-        scenario,
         "CREATE TABLE bad (id TEXT PRIMARY KEY);",
         {
           users: defaultSeeds.users,
@@ -248,11 +238,11 @@ describe("PostgreSQL schema", () => {
       ),
     ).rejects.toThrow("UUID-generating default");
     await expect(
-      sessions.apply("test", scenario, "CREATE TYPE role AS ENUM ('viewer', );", {
+      sessions.apply("test", "CREATE TYPE role AS ENUM ('viewer', );", {
         users: defaultSeeds.users,
       }),
     ).rejects.toThrow();
-    expect(values.get("test/postgres-v1/abac")).toEqual(snapshot);
+    expect(values.get("test/postgres-v2")).toEqual(snapshot);
   }, 30000);
 
   it("introspects composite foreign key mappings", async () => {

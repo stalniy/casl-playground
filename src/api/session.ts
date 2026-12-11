@@ -33,10 +33,11 @@ async function requestServices(
   const user = identity ?? (control ? users[0] : undefined);
   if (!user) throw new HTTPException(400, { message: "Unknown simulated identity." });
   const scenario = c.get("scenario");
-  const policy = await policyService(db, query, scenario.id, commit, users, model, cache);
+  const policyCache = cache.policy(scenario.id);
+  const policy = await policyService(db, query, scenario.id, commit, users, model, policyCache);
   const ability = control
     ? (scenario.id === "claims" ? new Ability<string>() : createMongoAbility())
-    : await cache.ability(user, () => policy.source !== null
+    : await policyCache.ability(user, () => policy.source !== null
         ? compileEditedAbility(policy.source)(user)
         : scenario.ability(user));
   const auth = traceAuthorization(scenario.id, trace, model);
@@ -54,7 +55,7 @@ type RequestServices = Awaited<ReturnType<typeof requestServices>>;
 
 export function bindSession(sessions: PostgresSessions) {
   return function use<T>(c: ApiContext, work: (services: RequestServices) => T | Promise<T>) {
-    return sessions.use(c.get("session"), c.get("scenario"), async (db, commit, cache) =>
+    return sessions.use(c.get("session"), async (db, commit, cache) =>
       work(await requestServices(c, db, commit, cache)));
   };
 }
