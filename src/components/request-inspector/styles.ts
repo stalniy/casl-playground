@@ -25,6 +25,8 @@ export const requestInspectorStyles = css`
     width: .43rem; height: .43rem; border-radius: 50%; background: var(--muted);
   }
   .execution-trace li[data-step=check]::before, .execution-trace li[data-step=response]::before { background: var(--accent) }
+  .execution-trace li[data-purpose=ui-permission]::before { background: var(--muted) }
+  .ui-permission-step { margin-top: .75rem }
   .trace-step-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .45rem }
   .trace-bindings, .trace-note, .trace-details { margin-top: .4rem; overflow-wrap: anywhere }
   .trace-bindings { color: var(--muted); font-size: .8125rem }

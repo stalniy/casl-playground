@@ -50,11 +50,15 @@ function traceStep(step: ExecutionStep, trace: HttpTrace) {
       const { call } = decision;
       const subject = call.attributes ? `subject(${JSON.stringify(call.type)}, resource)` : JSON.stringify(call.type);
       const source = `ability.can(${JSON.stringify(call.action)}, ${subject}) // ${decision.allowed}`;
-      const title = decision.stage === "type" ? "CASL · Type check" : `CASL · ${decision.resourceState ?? "Record check"}`;
+      const uiPermission = decision.purpose === "ui-permission";
+      const title = uiPermission ? "CASL · UI permission" : decision.stage === "type" ? "CASL · Type check" : `CASL · ${decision.resourceState ?? "Record check"}`;
       return html`
         <div class="trace-step-head"><h3>${title}</h3>
-          <span class="pill ${decision.allowed ? "good" : "bad"}">${decision.allowed ? "Allowed" : "Denied"}</span>
+          <span class=${uiPermission ? "pill" : `pill ${decision.allowed ? "good" : "bad"}`}>${uiPermission ? (decision.allowed ? "Enabled" : "Disabled") : (decision.allowed ? "Allowed" : "Denied")}</span>
         </div>
+        ${uiPermission
+          ? html`<p class="trace-note meta">Sets $permissions.${call.action} in the response so the UI can enable or disable this action.</p>`
+          : nothing}
         <pre><code>${highlighted(source, "typescript")}</code></pre>
         ${decision.stage === "type" && decision.allowed
           ? html`<p class="trace-note meta">CASL found a possible grant. The SQL predicate applies the record conditions.</p>`
@@ -94,7 +98,27 @@ function traceStep(step: ExecutionStep, trace: HttpTrace) {
 }
 
 export function executionTimeline(trace: HttpTrace) {
+  const groups: ExecutionStep[][] = [];
+  for (const step of trace.steps) {
+    const previous = groups.at(-1);
+    const uiPermission = step.kind === "check" && step.decision.purpose === "ui-permission";
+    const previousIsUi = previous?.[0]?.kind === "check" && previous[0].decision.purpose === "ui-permission";
+    if (previousIsUi && (uiPermission || step.kind === "sql")) previous.push(step);
+    else groups.push([step]);
+  }
   return html`<ol class="execution-trace" aria-label="Request execution trace">
-    ${trace.steps.map(step => html`<li data-step=${step.kind}>${traceStep(step, trace)}</li>`)}
+      ${groups.map((steps) => {
+        const step = steps[0];
+        const uiPermission = step.kind === "check" && step.decision.purpose === "ui-permission";
+        return html`<li
+            data-step=${step.kind}
+            data-purpose=${uiPermission ? "ui-permission" : nothing}
+          >${uiPermission
+            ? html`<details class="ui-permissions">
+                <summary>UI permissions · ${steps.filter(item => item.kind === "check").length} checks</summary>
+                ${steps.map(item => html`<div class="ui-permission-step">${traceStep(item, trace)}</div>`)}
+              </details>`
+            : traceStep(step, trace)}</li>`;
+      })}
     </ol>`;
 }

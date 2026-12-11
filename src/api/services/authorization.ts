@@ -13,9 +13,10 @@ export function traceAuthorization(scenario: ScenarioId, trace: ExecutionTrace, 
     resource?: object,
     resourceState?: AbilityCheck["resourceState"],
     traceResource?: object,
+    purpose?: AbilityCheck["purpose"],
   ) {
     const result = inspectAbility(ability, scenario, action, type, resource);
-    const decision: AbilityCheck = { stage: result.call.attributes ? "object" : "type", ...result, ...(traceResource ? { call: { ...result.call, attributes: traceResource } } : {}), resourceState };
+    const decision: AbilityCheck = { stage: result.call.attributes ? "object" : "type", ...result, ...(traceResource ? { call: { ...result.call, attributes: traceResource } } : {}), resourceState, ...(purpose ? { purpose } : {}) };
     trace.authorization.push(decision);
     trace.steps.push({ kind: "check", decision });
     return result.allowed;
