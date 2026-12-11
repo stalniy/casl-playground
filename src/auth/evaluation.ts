@@ -7,6 +7,7 @@ export type EvaluateAbility = (
   source: string,
   scenario: ScenarioId,
   user: Identity,
+  cacheKey?: string,
 ) => Promise<AnyAbility>;
 export type EvaluationCode = "invalid_source" | "invalid_rules" | "evaluation_timeout" | "worker_unavailable";
 

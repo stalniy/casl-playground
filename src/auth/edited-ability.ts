@@ -4,11 +4,10 @@ import * as ucastJs from "@ucast/js";
 import * as ucastMongo from "@ucast/mongo";
 import * as ucastMongo2js from "@ucast/mongo2js";
 import { Parser } from "acorn";
-import * as ts from "typescript";
 import type { Identity, ScenarioId } from "../app/domain";
 import { abilityImportPaths } from "./ability-imports";
 import { abilityFromRules, validateRules } from "./validated-rules";
-import { EvaluationError, maxAbilitySourceLength } from "./evaluation";
+import { EvaluationError } from "./evaluation";
 
 export { maxAbilitySourceLength } from "./evaluation";
 
@@ -23,23 +22,7 @@ const supportedImports = `Only named imports from ${abilityImportPaths.join(", "
 
 export function compileEditedAbility(source: string, scenario: ScenarioId) {
   try {
-    if (source.length > maxAbilitySourceLength)
-      throw new Error("The ability definition exceeds the editor limit.");
-    const output = ts.transpileModule(source, {
-      compilerOptions: {
-        target: ts.ScriptTarget.ESNext,
-        module: ts.ModuleKind.ESNext,
-        verbatimModuleSyntax: true,
-      },
-      reportDiagnostics: true,
-    });
-    const diagnostic = output.diagnostics?.find(d => d.category === ts.DiagnosticCategory.Error);
-    if (diagnostic) {
-      const position = diagnostic.file?.getLineAndCharacterOfPosition(diagnostic.start ?? 0);
-      const location = position ? ` (${position.line + 1}:${position.character + 1})` : "";
-      throw new Error(ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n") + location);
-    }
-    const code = output.outputText;
+    const code = source;
     const program = Parser.parse(code, { ecmaVersion: "latest", sourceType: "module", locations: true });
     const edits: { start: number; end: number; text: string }[] = [];
     let entry = "";

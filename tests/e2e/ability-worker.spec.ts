@@ -290,7 +290,6 @@ test("UI uses worker rules and clears stale permissions when identity changes", 
   });
   const source = policy(`
     if (typeof document !== 'undefined') throw new Error('Executed on the main thread');
-    if (globalThis.used) throw new Error('Reused worker');
     globalThis.used = true;
     const start = Date.now(); while (Date.now() - start < 200) {}
     can('read', 'Project', {tenantId: user.tenantId});
@@ -423,7 +422,7 @@ test("concurrent requesting pages keep database-selected identities and sources"
   await second.close();
 });
 
-test("fresh execution workers terminate after success, timeout and startup failure", async ({ page }) => {
+test("execution workers reuse compiled policies and recover after timeout and startup failure", async ({ page }) => {
   test.setTimeout(60000);
   await page.addInitScript(() => {
     const NativeWorker = globalThis.Worker;
@@ -462,8 +461,8 @@ test("fresh execution workers terminate after success, timeout and startup failu
     "PUT",
     { source },
   )).status).toBe(200);
-  expect((await state()).created).toBe(scenarios[3].seed.identities.length);
-  await expect.poll(async () => (await state()).active).toBe(0);
+  expect((await state()).created).toBe(1);
+  await expect.poll(async () => (await state()).active).toBe(1);
   const timeout = await request(
     page,
     "/ability",
@@ -471,7 +470,7 @@ test("fresh execution workers terminate after success, timeout and startup failu
     { source: policy("while(true) {}") },
   );
   expect(timeout.status).toBe(504);
-  await expect.poll(async () => (await state()).active).toBe(0);
+  await expect.poll(async () => (await state()).active).toBe(1);
   await page.evaluate(() => {
     (globalThis as typeof globalThis & { executionWorkers: { unavailable: boolean } })
       .executionWorkers.unavailable = true;
@@ -484,7 +483,7 @@ test("fresh execution workers terminate after success, timeout and startup failu
       .executionWorkers.unavailable = false;
   });
   expect((await request(page, "/entities/projects")).status).toBe(200);
-  await expect.poll(async () => (await state()).active).toBe(0);
+  await expect.poll(async () => (await state()).active).toBe(2);
 });
 
 test("UI and API apply each saved starter for every scenario and database identity", async ({ page }) => {

@@ -8,7 +8,7 @@ export function requestEvaluator(
   apiBase: string,
   signal: AbortSignal,
 ): EvaluateAbility {
-  return (source, scenario, user) => new Promise((resolve, reject) => {
+  return (source, scenario, user, cacheKey) => new Promise((resolve, reject) => {
     const deadline = performance.now() + evaluationDeadline;
     const id = crypto.randomUUID();
     const channel = new MessageChannel();
@@ -61,7 +61,15 @@ export function requestEvaluator(
       if (done) return;
       if (!client) return cancel();
       client.postMessage(
-        { type: executionMessage, id, source, scenario, user: structuredClone(user), apiBase },
+        {
+          type: executionMessage,
+          id,
+          source,
+          scenario,
+          user: structuredClone(user),
+          apiBase,
+          cacheKey,
+        },
         [channel.port2],
       );
     }).catch(cancel);

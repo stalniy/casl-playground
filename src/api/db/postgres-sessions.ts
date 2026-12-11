@@ -8,6 +8,7 @@ import { introspectPostgres } from "./postgres-model";
 import { generateSeeds } from "./generate-seeds";
 import { validatePolicyForUsers } from "../services/policy";
 import type { Identity } from "../../app/domain";
+import { SessionCache } from "./session-cache";
 
 type Lock = <T>(key: string, work: () => Promise<T>) => Promise<T>;
 
@@ -15,7 +16,7 @@ export class PostgresSessions {
   readonly #pending = new Map<string, Promise<unknown>>();
   readonly #openDatabases = new Map<
     string,
-    { db: PGlite; revision: string | undefined }
+    { db: PGlite; revision: string | undefined; cache: SessionCache }
   >();
 
   constructor(
@@ -74,34 +75,35 @@ export class PostgresSessions {
     }
     const snapshot = await this.snapshots.read(key);
     if (!snapshot) return undefined;
-    const opened = { db: await this.#open(snapshot), revision };
+    const opened = { db: await this.#open(snapshot), revision, cache: new SessionCache() };
     this.#openDatabases.set(key, opened);
     return opened;
   }
 
-  async #replace(key: string, db: PGlite) {
+  async #replace(key: string, db: PGlite, cache = new SessionCache()) {
     const revision = await this.#persist(key, db);
     const previous = this.#openDatabases.get(key);
-    this.#openDatabases.set(key, { db, revision });
+    this.#openDatabases.set(key, { db, revision, cache });
     if (previous && previous.db !== db) await previous.db.close();
   }
 
   use<T>(
     session: string,
     scenario: Scenario,
-    work: (db: PGlite, commit: () => void) => Promise<T>,
+    work: (db: PGlite, commit: () => void, cache: SessionCache) => Promise<T>,
   ) {
     return this.#serialize(session, async () => {
       const key = this.#key(session, scenario);
       const cached = await this.#load(key);
       const db = cached?.db
         ?? await createPostgresCandidate(postgresDefaultSql, defaultSeeds);
+      const cache = cached?.cache ?? new SessionCache();
       let changed = false;
       try {
         const result = await work(db, () => {
           changed = true;
-        });
-        if (changed || !cached) await this.#replace(key, db);
+        }, cache);
+        if (changed || !cached) await this.#replace(key, db, cache);
         return result;
       }
       catch (error) {

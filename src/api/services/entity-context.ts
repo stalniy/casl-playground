@@ -1,6 +1,7 @@
 import type { AnyAbility } from "@casl/ability";
 import { HTTPException } from "hono/http-exception";
 import type { Action } from "../../app/domain";
+import type { AbilityCheck } from "../trace";
 import type { DbAdapter } from "../db/createDbAdapter";
 import { quote, type DataModel, type Entity, type Row } from "../db/model";
 import type { traceAuthorization } from "./authorization";
@@ -40,7 +41,7 @@ export function entityContext(
       predicate.params,
     )).rows[0];
   };
-  const permit = async (action: Action, entity: Entity, row: Row) => {
+  const permit = async (action: Action, entity: Entity, row: Row, purpose?: AbilityCheck["purpose"]) => {
     const hydrated: Record<string, unknown> = { ...row };
     const conditions = JSON.stringify(
       ability.rulesFor(action, entity.name).map(rule => rule.conditions),
@@ -56,7 +57,7 @@ export function entityContext(
       hydrated[child.table] = rows;
       if (short) hydrated[short] = rows;
     }
-    return auth.check(ability, action, entity.name, hydrated, undefined, row);
+    return auth.check(ability, action, entity.name, hydrated, undefined, row, purpose);
   };
   const permitUpdate = async (entity: Entity, current: Row, proposed: Row, message: string) => {
     if (!await permit("update", entity, current) || !await permit("update", entity, proposed))

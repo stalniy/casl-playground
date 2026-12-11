@@ -8,22 +8,8 @@ import "monaco-editor/editor/contrib/gotoError/browser/gotoError.js";
 import "monaco-editor/editor/contrib/comment/browser/comment.js";
 import "monaco-editor/languages/definitions/sql/register.js";
 import "monaco-editor/languages/features/json/register.js";
-import EditorWorker from "monaco-editor/editor/editor.worker.js?worker";
+import "./monaco-environment";
 import monacoCSS from "../../../node_modules/monaco-editor/min/vs/editor/editor.main.css?inline";
-
-let typescriptWorker: (() => Worker) | undefined;
-const environment = globalThis as typeof globalThis & {
-  MonacoEnvironment?: { getWorker(moduleId: string, label: string): Worker };
-};
-environment.MonacoEnvironment = {
-  getWorker(_moduleId: string, label: string) {
-    if (label === "typescript") {
-      if (!typescriptWorker) throw new Error("TypeScript language assistance is unavailable.");
-      return typescriptWorker();
-    }
-    return new EditorWorker();
-  },
-};
 
 editor.defineTheme("casl-light", {
   base: "vs",
@@ -228,7 +214,6 @@ export function mountMonaco(
       void import("./monaco-typescript")
         .then(async (module) => {
           if (disposed) return;
-          typescriptWorker = module.createWorker;
           await module.enableTypeScript(model);
         })
         .catch((error) => {

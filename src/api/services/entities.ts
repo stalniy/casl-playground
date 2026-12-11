@@ -11,8 +11,8 @@ export function entitiesService(ctx: EntityContext, user: Identity, commit: () =
     return {
       ...row,
       $permissions: {
-        update: await ctx.permit("update", entity, row),
-        delete: await ctx.permit("delete", entity, row),
+        update: await ctx.permit("update", entity, row, "ui-permission"),
+        delete: await ctx.permit("delete", entity, row, "ui-permission"),
       },
     };
   }

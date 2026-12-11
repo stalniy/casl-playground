@@ -140,6 +140,7 @@ it("runs tenant and relationship predicates using PostgreSQL", async () => {
     ]);
   }
   const project = encodeURIComponent(JSON.stringify({ id: "atlas" }));
+  const updateTrace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
   const updated = await api.fetch(
     new Request(`http://localhost/api/entities/projects/${project}`, {
       method: "PATCH",
@@ -151,7 +152,12 @@ it("runs tenant and relationship predicates using PostgreSQL", async () => {
       },
       body: JSON.stringify({ name: "Allowed" }),
     }),
-    { trace: { sql: [], steps: [], authorization: [] } },
+    { trace: updateTrace },
   );
   expect(updated.status, await updated.clone().text()).toBe(200);
+  const checks = updateTrace.steps.filter(step => step.kind === "check").map(step => step.decision);
+  expect(checks.filter(check => check.purpose === "ui-permission").map(check => check.call.action))
+    .toEqual(["update", "delete"]);
+  expect(checks.filter(check => !check.purpose).map(check => check.call.action))
+    .toEqual(["update", "update"]);
 }, 30000);

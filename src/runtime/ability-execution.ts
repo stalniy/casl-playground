@@ -1,9 +1,22 @@
 import type { Identity, ScenarioId } from "../app/domain";
 import { evaluationDeadline, EvaluationError } from "../auth/evaluation";
+import { transpileAbility } from "./ability-transpilation";
 import { abilityFromRules } from "../auth/validated-rules";
 
 export const executionMessage = "casl-playground:evaluate";
 export const executionPath = "/runtime/ability-worker.js";
+
+const idleWorkers = new Map<string, { source: string; worker: Worker }>();
+let cleanupInstalled = false;
+
+function installWorkerCleanup() {
+  if (cleanupInstalled) return;
+  cleanupInstalled = true;
+  window.addEventListener("pagehide", () => {
+    for (const { worker } of idleWorkers.values()) worker.terminate();
+    idleWorkers.clear();
+  });
+}
 
 export function executeAbility(
   source: string,
@@ -11,8 +24,11 @@ export function executeAbility(
   user: Identity,
   apiBase: string,
   signal?: AbortSignal,
+  cacheKey = "preview",
 ) {
   return new Promise<unknown[]>((resolve, reject) => {
+    installWorkerCleanup();
+    const key = `${apiBase}/${scenario}/${cacheKey}`;
     const deadline = performance.now() + evaluationDeadline;
     let worker: Worker | undefined;
     const channel = new MessageChannel();
@@ -25,7 +41,16 @@ export function executeAbility(
       window.removeEventListener("pagehide", cancel);
       if (worker) {
         worker.onerror = null;
-        worker.terminate();
+        if (error) worker.terminate();
+        else {
+          idleWorkers.get(key)?.worker.terminate();
+          idleWorkers.set(key, { source, worker });
+          if (idleWorkers.size > 8) {
+            const oldest = idleWorkers.keys().next().value!;
+            idleWorkers.get(oldest)!.worker.terminate();
+            idleWorkers.delete(oldest);
+          }
+        }
       }
       channel.port1.onmessage = null;
       channel.port1.onmessageerror = null;
@@ -57,17 +82,26 @@ export function executeAbility(
       }
     };
     channel.port1.onmessageerror = cancel;
-    try {
-      worker = new Worker(`${apiBase.replace(/\/+$/, "")}${executionPath}`);
+    void transpileAbility(source).then((javascript) => {
+      if (done) return;
+      try {
+      const idle = idleWorkers.get(key);
+      idleWorkers.delete(key);
+      if (idle?.source === source) worker = idle.worker;
+      else {
+        idle?.worker.terminate();
+        worker = new Worker(`${apiBase.replace(/\/+$/, "")}${executionPath}`);
+      }
       worker.onerror = (event) => {
         event.preventDefault();
         finish(new EvaluationError("worker_unavailable", event.message || "Ability worker could not start."));
       };
-      worker.postMessage({ source, scenario, user: structuredClone(user) }, [channel.port2]);
+      worker.postMessage({ javascript, scenario, user: structuredClone(user) }, [channel.port2]);
     }
     catch (error) {
       finish(new EvaluationError("worker_unavailable", String(error)));
-    }
+      }
+    }, error => finish(EvaluationError.from(error)));
   });
 }
 
@@ -78,13 +112,13 @@ export function installAbilityBroker() {
   navigator.serviceWorker.addEventListener("message", (event) => {
     if (event.source !== navigator.serviceWorker.controller
       || event.data?.type !== executionMessage) return;
-    const { id, source, scenario, user, apiBase } = event.data;
+    const { id, source, scenario, user, apiBase, cacheKey } = event.data;
     const port = event.ports[0];
     if (!port) return;
     const controller = new AbortController();
     port.onmessage = () => controller.abort();
     port.start();
-    void executeAbility(source, scenario, user, apiBase, controller.signal).then(
+    void executeAbility(source, scenario, user, apiBase, controller.signal, cacheKey).then(
       rules => port.postMessage({ id, rules }),
       error => port.postMessage({ id, error: error.message, code: error.code }),
     ).finally(() => {

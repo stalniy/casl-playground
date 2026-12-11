@@ -24,13 +24,15 @@ function bridge(reply?: (job: { id: string; user: typeof user }, port: MessagePo
 
 it("binds concurrent jobs to distinct private ports, IDs and copied identities", async () => {
   const jobs: { id: string; user: typeof user; port: MessagePort }[] = [];
-  const { evaluate, get } = bridge((job, port) => {
+  const { evaluate, get, postMessage } = bridge((job, port) => {
     jobs.push({ ...job, port });
   });
-  const alice = evaluate("source-1", "abac", user);
-  const noah = evaluate("source-2", "abac", { ...user, id: "noah" });
+  const alice = evaluate("source-1", "abac", user, "database-1");
+  const noah = evaluate("source-2", "abac", { ...user, id: "noah" }, "database-2");
   await vi.waitFor(() => expect(jobs).toHaveLength(2));
   expect(jobs[0].id).not.toBe(jobs[1].id);
+  expect(postMessage.mock.calls[0][0]).toMatchObject({ cacheKey: "database-1" });
+  expect(postMessage.mock.calls[1][0]).toMatchObject({ cacheKey: "database-2" });
   expect(jobs[0].user).not.toBe(user);
   expect(jobs[1].user.id).toBe("noah");
   expect(get).toHaveBeenCalledWith("requesting-page");
