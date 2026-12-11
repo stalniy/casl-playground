@@ -40,7 +40,7 @@ export class SchemaSeeds extends LitElement {
         data-active=${view.active}
         aria-label="Schema and seeds"
       >
-        <div class="body"><p class="meta">Built-in User table is read-only.</p>
+        <div class="body">
           <label class="schema-label">Entity schema and relations · SQLite SQL</label>
           <casl-schema-editor
             language="sql"

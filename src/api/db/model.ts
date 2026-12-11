@@ -30,7 +30,7 @@ export interface DataModel {
 }
 
 export const userSql = `
--- readonly definition
+-- built-in users table is read-only.
 CREATE TABLE users (
   id TEXT PRIMARY KEY NOT NULL,
   name TEXT NOT NULL,

@@ -1,41 +1,13 @@
 import type { Database } from "sql.js";
 import type { Identity, ScenarioId, Seed } from "../../app/domain";
 import { compileEditedAbility } from "../../auth/edited-ability";
+import { defaultSql } from "./default-data"
+import { userSql } from "./model";
 
 export const schemaVersion = 3;
 
 export function initializeDatabase(db: Database, seed: Seed) {
-  db.exec(`
-    CREATE TABLE tenants (id TEXT PRIMARY KEY NOT NULL);
-    CREATE TABLE roles (id TEXT PRIMARY KEY NOT NULL);
-    CREATE TABLE users (
-      id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, role TEXT NOT NULL REFERENCES roles(id),
-      tenantId TEXT NOT NULL REFERENCES tenants(id), UNIQUE (id, tenantId)
-    );
-    CREATE TABLE workspaces (
-      id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, tenantId TEXT NOT NULL REFERENCES tenants(id),
-      UNIQUE (id, tenantId)
-    );
-    CREATE TABLE projects (
-      id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, tenantId TEXT NOT NULL REFERENCES tenants(id),
-      workspaceId TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('active', 'planning', 'archived')),
-      UNIQUE (id, tenantId), FOREIGN KEY (workspaceId, tenantId) REFERENCES workspaces(id, tenantId)
-    );
-    CREATE TABLE workspace_members (
-      workspaceId TEXT NOT NULL, userId TEXT NOT NULL, tenantId TEXT NOT NULL,
-      PRIMARY KEY (workspaceId, userId),
-      FOREIGN KEY (workspaceId, tenantId) REFERENCES workspaces(id, tenantId) ON DELETE CASCADE,
-      FOREIGN KEY (userId, tenantId) REFERENCES users(id, tenantId)
-    );
-    CREATE TABLE project_memberships (
-      projectId TEXT NOT NULL, userId TEXT NOT NULL, tenantId TEXT NOT NULL,
-      role TEXT NOT NULL CHECK (role = 'projectAdmin') REFERENCES roles(id),
-      PRIMARY KEY (projectId, userId),
-      FOREIGN KEY (projectId, tenantId) REFERENCES projects(id, tenantId) ON DELETE CASCADE,
-      FOREIGN KEY (userId, tenantId) REFERENCES users(id, tenantId)
-    );
-    CREATE INDEX projects_by_workspace ON projects(workspaceId);
-  `);
+  db.exec(userSql + '\n' + defaultSql);
   for (const id of new Set(seed.identities.map(user => user.tenantId)))
     db.run("INSERT INTO tenants VALUES (?)", [id]);
   for (const role of new Set(seed.identities.map(user => user.role)))
