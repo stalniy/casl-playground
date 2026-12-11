@@ -43,9 +43,8 @@ export class DynamicApp extends LitElement {
   .project-list-head button { display: inline-flex; align-items: center; gap: .3rem }
 
     :host { display: block; min-width: 0 }
-  .dynamic-layout { display: grid; grid-template-columns: minmax(9rem, 26%) minmax(0, 1fr) }
-  .dynamic-nav { display: grid; align-content: start; gap: .1rem; padding: .5rem; border-right: 1px solid var(--border); background: var(--raised) }
-  .dynamic-nav button { display: flex; justify-content: space-between; gap: .5rem; text-align: left; border-color: transparent; background: transparent; font-size: .82rem }
+  .dynamic-nav { display: flex; gap: .1rem; overflow-x: auto; padding: .5rem; border-bottom: 1px solid var(--border); background: var(--raised) }
+  .dynamic-nav button { display: flex; flex: 0 0 auto; align-items: center; gap: .5rem; text-align: left; border-color: transparent; background: transparent; font-size: .82rem }
   .dynamic-nav button[aria-current=page] { background: var(--accent-bg); color: var(--accent) }
   .dynamic-nav small { color: var(--muted) }
   .dynamic-content { min-width: 0 }
@@ -60,10 +59,6 @@ export class DynamicApp extends LitElement {
   .dynamic-dialog form { display: grid; gap: .65rem }
   .dynamic-dialog form label { display: grid; gap: .25rem }
   .dynamic-dialog form select[multiple] { min-width: 15rem }
-    @container playground (max-width: 760px) {
-      .dynamic-layout { grid-template-columns: 1fr }
-      .dynamic-nav { display: flex; overflow: auto; border-right: 0; border-bottom: 1px solid var(--border) }
-    }
   `];
 
   static properties = {
