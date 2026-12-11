@@ -1,6 +1,6 @@
+import { Ability, createMongoAbility } from "@casl/ability";
 import { HTTPException } from "hono/http-exception";
-import { unavailableEvaluator } from "../auth/evaluation";
-import { abilityFromRules } from "../auth/validated-rules";
+import { compileEditedAbility } from "../auth/edited-ability";
 import type { Identity } from "../app/domain";
 import type { ApiContext } from "./context";
 import { createDbAdapter } from "./db/createDbAdapter";
@@ -28,18 +28,15 @@ async function requestServices(
   const requested = c.get("identity");
   const identity = users.find(user => user.id === requested);
   trace.steps.push({ kind: "identity", requested, user: identity ?? null });
-  const control = ["/users", "/model", "/ability"].some(path => c.req.routePath.endsWith(path));
+  const control = ["/users", "/model", "/ability"].some(path => c.req.path.endsWith(path));
   const user = identity ?? (control ? users[0] : undefined);
   if (!user) throw new HTTPException(400, { message: "Unknown simulated identity." });
   const scenario = c.get("scenario");
-  const evaluator = c.env.evaluate ?? unavailableEvaluator;
-  const evaluate: typeof evaluator = (source, scenario, user) =>
-    evaluator(source, scenario, user, cache.id);
-  const policy = await policyService(db, query, scenario.id, commit, users, model, evaluate, cache);
+  const policy = await policyService(db, query, scenario.id, commit, users, model, cache);
   const ability = control
-    ? abilityFromRules([], scenario.id)
+    ? (scenario.id === "claims" ? new Ability<string>() : createMongoAbility())
     : await cache.ability(user, () => policy.source !== null
-        ? evaluate(policy.source, scenario.id, user)
+        ? compileEditedAbility(policy.source, scenario.id)(user)
         : scenario.ability(user));
   const auth = traceAuthorization(scenario.id, trace, model);
   return {
