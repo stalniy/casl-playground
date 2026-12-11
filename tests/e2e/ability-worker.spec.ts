@@ -83,6 +83,38 @@ test("production execution matches every starter for every identity", async ({ p
   }
 });
 
+test("production execution supports only bundled CASL and UCAST named imports", async ({ page }) => {
+  await open(page);
+  const source = `import { createMongoAbility } from '@casl/ability';
+    import { FieldCondition } from '@ucast/core';
+    import { interpret } from '@ucast/js';
+    import { MongoQueryParser, allParsingInstructions } from '@ucast/mongo';
+    import { guard as matches } from '@ucast/mongo2js';
+    export function rulesFor(user: User) {
+      const query = { tenantId: user.tenantId };
+      const condition = new MongoQueryParser(allParsingInstructions).parse(query);
+      if (!(condition instanceof FieldCondition) || !interpret(condition, user) || !matches(query)(user))
+        throw new Error('UCAST imports failed');
+      return createMongoAbility([{ action: 'read', subject: 'Project', conditions: query }]);
+    }`;
+  const user = scenarios.find(scenario => scenario.id === "abac")!.seed.identities[0];
+  expect(await run(
+    page,
+    source,
+    "abac",
+    user,
+  )).toEqual({
+    rules: [{ action: "read", subject: "Project", conditions: { tenantId: user.tenantId } }],
+  });
+  expect(await run(
+    page,
+    source.replace("@ucast/mongo2js", "@ucast/sql"),
+    "abac",
+    user,
+  ))
+    .toMatchObject({ code: "invalid_source", error: expect.stringContaining("Only named imports") });
+});
+
 test("worker route has its own CSP and blocks real network, scripts and child workers", async ({ page }) => {
   await open(page);
   const response = await page.evaluate(async () => {

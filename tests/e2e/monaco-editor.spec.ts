@@ -126,6 +126,40 @@ test("editor resolves the installed @casl/ability types", async ({ actor }) => {
   );
 });
 
+test("import path completion offers the allowed packages", async ({ actor }) => {
+  await actor.attemptsTo(
+    playground.open(),
+    editor.setSource("import { } from '"),
+    editor.showCompletions(),
+    Ensure.eventually(editor.completionLabels(), equals([
+      "@casl/ability",
+      "@ucast/core",
+      "@ucast/js",
+      "@ucast/mongo",
+      "@ucast/mongo2js",
+    ])),
+  );
+});
+
+for (const [prefix, path] of [
+  ["import { Ability } from '@casl/ab", "@casl/ability"],
+  ["import { FieldCondition } from \"@ucast/co", "@ucast/core"],
+  ["import { interpret } from '@ucast/j", "@ucast/js"],
+  ["import {\n  MongoQueryParser\n} from '@ucast/mongo", "@ucast/mongo"],
+  ["import { guard } from '@ucast/mongo2", "@ucast/mongo2js"],
+]) {
+  test(`import path completion inserts ${path}`, async ({ actor }) => {
+    await actor.attemptsTo(
+      playground.open(),
+      editor.setSource(prefix),
+      editor.showCompletions(),
+      Ensure.eventually(editor.focusedCompletion(), includes(path)),
+      editor.acceptCompletion(),
+      Ensure.eventually(editor.source(), equals(prefix.replace(/[^'"]*$/, path))),
+    );
+  });
+}
+
 test("symbol hover shows the User type in ability definitions", async ({ actor }) => {
   await actor.attemptsTo(
     exposeMonaco(),

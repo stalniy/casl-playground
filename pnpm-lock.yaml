@@ -26,6 +26,15 @@ importers:
       '@ucast/core':
         specifier: ^2.0.0
         version: 2.0.0
+      '@ucast/js':
+        specifier: ^4.0.1
+        version: 4.0.1
+      '@ucast/mongo':
+        specifier: ^3.0.0
+        version: 3.0.0
+      '@ucast/mongo2js':
+        specifier: ^2.0.0
+        version: 2.0.0
       '@ucast/sql':
         specifier: ^0.3.0
         version: 0.3.0

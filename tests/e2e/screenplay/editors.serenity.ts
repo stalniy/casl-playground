@@ -39,6 +39,10 @@ export class AbilityEditor {
   retryAction = () => this.root().element(By.role("button", { name: "Retry editor" }));
   saveAction = () => PageElement.located(By.role("button", { name: "Save & apply" }));
   focusedCompletion = () => Text.of(this.hints().element(By.css(".monaco-list-row.focused")));
+  completionLabels = () => elementState("completion labels", this.hints(), element =>
+    Array.from(element.querySelectorAll(".monaco-list-row .monaco-highlighted-label"), row => row.textContent));
+
+  acceptCompletion = () => Press.the(Key.Enter);
   completionColor = () => elementState("completion text color", this.hints(), scripts.completionColor);
   selectedColors = () => elementState("selected completion colors", this.hints(), scripts.selectedCompletionColors);
 
