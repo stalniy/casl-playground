@@ -5,7 +5,7 @@ import { defaultSeeds } from "./default-data";
 import { createPostgresCandidate, postgresDefaultSql } from "./postgres-schema";
 import { introspectPostgres } from "./postgres-model";
 import { generateSeeds } from "./generate-seeds";
-import { validatePostgresPolicy } from "../services/postgres-policy";
+import { validatePolicyForUsers } from "../services/policy";
 import type { Identity } from "../../app/domain";
 
 type Lock = <T>(key: string, work: () => Promise<T>) => Promise<T>;
@@ -161,7 +161,7 @@ export class PostgresSessions {
             ).rows[0]?.source;
             if (source) {
               try {
-                await validatePostgresPolicy(
+                await validatePolicyForUsers(
                   source,
                   scenario.id,
                   users.rows,

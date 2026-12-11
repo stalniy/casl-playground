@@ -743,7 +743,6 @@ export class CaslPlayground extends LitElement {
     const user = this.#user;
     const ability = this.#ability.resolve(scenario, user, this.#appliedSource);
     const source = this.#appliedSource ?? abilitySource(scenario.id);
-    const record = this._records.projects?.[0] ?? this._records.workspaces?.[0];
     const dialog = this._dialog;
     const dialogView = {
       ready: this.#ready,
@@ -823,7 +822,6 @@ export class CaslPlayground extends LitElement {
                     active: this._settingsTab === "Authorization",
                     ready: this.#ready,
                     ability,
-                    record,
                     source,
                     draft: this.#draftContext === this.#scopeKey ? this._abilityDraft : source,
                     theme: this.theme,

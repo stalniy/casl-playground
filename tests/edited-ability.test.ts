@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { abilitySource } from "../src/components/source";
+import { abilitySource } from "../src/components/playground/source";
 import { compileEditedAbility } from "../src/auth/edited-ability";
 import { scenarios } from "../src/scenarios";
 

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { createPostgresApi } from "../src/api/postgres-routes";
+import { createApi } from "../src/api/routes";
 import { PostgresSessions } from "../src/api/db/postgres-sessions";
 import type { ExecutionTrace } from "../src/api/trace";
 
@@ -12,7 +12,7 @@ it("runs PostgreSQL requests and restores the exported SQL", async () => {
     },
     clear: async () => snapshots.clear(),
   });
-  const api = createPostgresApi("/api", sessions);
+  const api = createApi("/api", sessions);
   const request = async (path: string, method = "GET", data?: unknown) => {
     const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
     return api.fetch(
@@ -109,7 +109,7 @@ CREATE TABLE team_members (team_id text references teams(id), user_id text refer
       { team_id: "team", user_id: "noah" },
     ],
   });
-  const api = createPostgresApi("/api", sessions);
+  const api = createApi("/api", sessions);
   const req = async (path: string, method = "GET", data?: unknown) =>
     api.fetch(
       new Request(`http://localhost/api${path}`, {
@@ -197,7 +197,7 @@ it("runs tenant and relationship predicates using PostgreSQL", async () => {
     },
     clear: async () => snapshots.clear(),
   });
-  const api = createPostgresApi("/api", sessions);
+  const api = createApi("/api", sessions);
   for (const scenario of ["abac", "rebac"]) {
     const result = await api.fetch(
       new Request("http://localhost/api/entities/projects", {

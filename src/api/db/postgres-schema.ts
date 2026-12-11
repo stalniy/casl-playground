@@ -1,6 +1,6 @@
 import { PGlite } from "@electric-sql/pglite";
 import { defaultSeeds } from "./default-data";
-import { quote } from "./model";
+import { userSql, quote } from "./model";
 
 const defaults: Record<string, string[]> = {
   role: ["viewer", "projectAdmin", "workspaceAdmin"],
@@ -107,13 +107,6 @@ export function splitEnumDefinitions(sql: string) {
   return { definitions: [...definitions.values()].join("\n"), remaining };
 }
 
-export const postgresUserSql = `CREATE TABLE users (
-  id TEXT PRIMARY KEY NOT NULL DEFAULT gen_random_uuid()::text,
-  name TEXT NOT NULL,
-  role role NOT NULL,
-  "tenantId" tenant NOT NULL
-);`;
-
 export async function createPostgresCandidate(
   sql: string,
   seeds: Record<string, Record<string, unknown>[]>,
@@ -122,7 +115,7 @@ export async function createPostgresCandidate(
   try {
     const { definitions, remaining } = splitEnumDefinitions(sql);
     await db.exec(definitions);
-    await db.exec(postgresUserSql);
+    await db.exec(userSql);
     await db.exec(remaining);
     const ids = await db.query<{
       table_name: string;

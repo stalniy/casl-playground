@@ -1,35 +1,10 @@
 import type { AnyAbility } from "@casl/ability";
 import { rulesToAST } from "@casl/ability/extra";
 import type { RelationMetadata } from "@ucast/sql";
-import { allInterpreters, createSqlInterpreter, pg, sqlite } from "@ucast/sql";
-import type { SqlValue } from "sql.js";
+import { allInterpreters, createSqlInterpreter, pg } from "@ucast/sql";
+import type { Value, DataModel } from "./model";
 import type { Action, ResourceType, ScenarioId } from "../../app/domain";
 import { ruleTarget } from "../../auth/enforcement";
-import type { DataModel } from "./model";
-
-const legacyModel: DataModel = {
-  entities: [
-    { name: "Project", table: "projects", columns: [], key: ["id"], rowid: false, foreignKeys: [] },
-    {
-      name: "Workspace",
-      table: "workspaces",
-      columns: [],
-      key: ["id"],
-      rowid: false,
-      foreignKeys: [],
-    },
-    {
-      name: "ProjectMembership",
-      table: "project_memberships",
-      columns: [],
-      key: ["projectId", "userId"],
-      rowid: false,
-      foreignKeys: [
-        { id: 0, columns: ["projectId"], target: "projects", targetColumns: ["id"], unique: false },
-      ],
-    },
-  ],
-};
 
 function relationsFor(model: DataModel, type: string): Record<string, RelationMetadata> {
   const entity = model.entities.find(item => item.name === type);
@@ -60,17 +35,12 @@ const toSQLWhere = createSqlInterpreter({
   elemMatch: allInterpreters.some,
 });
 
-export function tableFor(type: ResourceType) {
-  return legacyModel.entities.find(entity => entity.name === type)?.table ?? type.toLowerCase();
-}
-
 export function accessibleBy(
   ability: AnyAbility,
   scenario: ScenarioId,
   action: Action,
   type: ResourceType,
-  model: DataModel = legacyModel,
-  dialect: "sqlite" | "postgres" = "sqlite",
+  model: DataModel,
 ) {
   const entity = model.entities.find(item => item.name === type);
   if (!entity) throw new Error(`Unknown entity ${type}.`);
@@ -81,7 +51,7 @@ export function accessibleBy(
     return { sql: "1 = 1", params: [], ast };
   }
   const [sql, params] = toSQLWhere(ast, {
-    ...(dialect === "postgres" ? pg : sqlite),
+    ...pg,
     alias: entity.table,
     metadata: {
       resolveRelation: name =>
@@ -91,5 +61,5 @@ export function accessibleBy(
         })(),
     },
   });
-  return { sql, params: params as SqlValue[], ast };
+  return { sql, params: params as Value[], ast };
 }

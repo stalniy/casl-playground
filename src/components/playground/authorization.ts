@@ -15,7 +15,6 @@ export interface AuthorizationView {
   ready: boolean;
   ability: AnyAbility;
   scenario: Scenario;
-  record?: Record<string, unknown>;
   source: string;
   draft: string;
   theme: Theme;
@@ -42,16 +41,12 @@ export class Authorization extends LitElement {
     css`
       :host { display: block; min-width: 0 }
       .authorize[data-active=false] { display: none }
-      .authorization-docs { justify-content: flex-end; margin-bottom: .65rem }
       .docs-link { color: var(--accent); font-size: .875rem; text-underline-offset: .18em }
       .docs-link:hover { color: var(--text) }
       .authorize .body { padding-bottom: .9rem; min-height: 13rem; }
-      .authorization-summary { padding: .63rem; background: var(--raised); border: 1px solid var(--border); border-radius: 7px; margin-bottom: .65rem }
-      .authorization-summary .meta { margin-top: .35rem; overflow-wrap: anywhere }
       .code-heading { justify-content: space-between; margin-bottom: .5rem }
       .code-heading .group { justify-content: flex-end }
-      .policy-feedback { margin-top: .5rem }
-      .policy-feedback { overflow-wrap: anywhere }
+      .policy-feedback { margin-top: .5rem; overflow-wrap: anywhere }
       .code-details { margin-top: .65rem }
       summary { cursor: pointer; font-size: .88rem; font-weight: 600 }
     `,
@@ -84,7 +79,6 @@ export class Authorization extends LitElement {
               </summary>
               <pre>${highlighted(json(view.ability.rules), "json")}</pre>
             </details>
-            <div class="group authorization-docs"></div>
           </div>
         </div>
       </section>`;

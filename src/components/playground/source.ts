@@ -1,10 +1,8 @@
 import { tsPlugin } from "@sveltejs/acorn-typescript";
 import { Parser } from "acorn";
 import abilities from "../../auth/abilities.ts?raw";
-import ui from "../../auth/enforcement.ts?raw";
 import type { ScenarioId } from "../../app/domain";
 
-export const uiSource = ui;
 const parser = Parser.extend(tsPlugin());
 const caslImport = "import { Ability, AbilityBuilder, createMongoAbility } from '@casl/ability';\n\n";
 

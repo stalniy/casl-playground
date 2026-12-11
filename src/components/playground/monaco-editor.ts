@@ -1,0 +1,128 @@
+import { LitElement, css, html, nothing, unsafeCSS, type PropertyValues } from "lit";
+import type { MonacoHandle } from "./monaco-setup";
+import type { Theme } from "./chrome";
+import monacoCSS from "../../../node_modules/monaco-editor/min/vs/editor/editor.main.css?inline";
+
+export abstract class MonacoEditor extends LitElement {
+  static properties = {
+    value: { type: String },
+    theme: { type: String },
+  };
+
+  static styles = [unsafeCSS(monacoCSS), css`
+    :host { display: block; min-width: 0 }
+    .mount {
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      resize: vertical;
+    }
+    .feedback { margin: .4rem 0 0; color: var(--muted); font-size: .8125rem }
+    .error { color: var(--danger) }
+    pre { max-height: 22rem; overflow: auto; white-space: pre-wrap }
+  `];
+
+  value = "";
+  theme: Theme = "auto";
+  abstract language: string;
+  protected abstract inputEvent: string;
+  protected abstract editorLabel: string;
+  #editor?: MonacoHandle;
+  #loading = false;
+  #version = 0;
+  #error = "";
+  #languageError = "";
+  readonly #scheme = matchMedia("(prefers-color-scheme: dark)");
+  readonly #schemeChanged = () => this.#editor?.setTheme(this.#effectiveTheme());
+
+  connectedCallback() {
+    super.connectedCallback();
+    this.#scheme.addEventListener("change", this.#schemeChanged);
+    if (this.hasUpdated) void this.#mount();
+  }
+
+  disconnectedCallback() {
+    this.#version++;
+    this.#loading = false;
+    this.#scheme.removeEventListener("change", this.#schemeChanged);
+    this.#editor?.dispose();
+    this.#editor = undefined;
+    super.disconnectedCallback();
+  }
+
+  protected firstUpdated() {
+    void this.#mount();
+  }
+
+  protected updated(changed: PropertyValues<this>) {
+    if (changed.has("value")) this.#editor?.setValue(this.displayValue());
+    if (changed.has("theme")) this.#schemeChanged();
+  }
+
+  protected displayValue() { return this.value; }
+  protected inputValue(value: string) { return value; }
+  protected fallbackValue() { return this.value; }
+  protected lockedLines(): number[] { return []; }
+
+  #effectiveTheme(): "light" | "dark" {
+    return this.theme === "auto" ? (this.#scheme.matches ? "dark" : "light") : this.theme;
+  }
+
+  async #mount() {
+    if (this.#editor || this.#loading || !this.isConnected) return;
+    const version = this.#version;
+    this.#loading = true;
+    this.#error = "";
+    this.#languageError = "";
+    this.requestUpdate();
+    try {
+      const { mountMonaco } = await import("./monaco-setup");
+      await this.updateComplete;
+      if (!this.isConnected || version !== this.#version) return;
+      const mount = this.renderRoot.querySelector<HTMLElement>(".mount");
+      if (!mount) return;
+      this.#editor = mountMonaco(
+        mount,
+        this.displayValue(),
+        this.#effectiveTheme(),
+        (value) => {
+          const input = this.inputValue(value);
+          if (input === this.value) return;
+          this.value = input;
+          this.dispatchEvent(new CustomEvent(this.inputEvent, { detail: input, bubbles: true }));
+        },
+        (message) => {
+          this.#languageError = `TypeScript hints unavailable: ${message}`;
+          this.requestUpdate();
+        },
+        this.language,
+      );
+      this.#editor.restrictEditing(this.lockedLines());
+    }
+    catch (error) {
+      if (version !== this.#version) return;
+      this.#error = error instanceof Error ? error.message : String(error);
+      this.requestUpdate();
+    }
+    finally {
+      if (version === this.#version) this.#loading = false;
+    }
+  }
+
+  focus() { this.#editor?.focus(); }
+
+  render() {
+    return html`
+      <div class="mount" aria-label=${this.editorLabel}></div>
+      ${this.#error
+        ? html`
+          <p class="feedback error" role="alert">Editor failed to load: ${this.#error}</p>
+        <pre><code>${this.fallbackValue()}</code></pre>
+          <button type="button" @click=${() => void this.#mount()}>Retry editor</button>
+      `
+        : nothing}
+      ${this.#languageError
+        ? html`<p class="feedback" role="status">${this.#languageError}</p>`
+        : nothing}
+    `;
+  }
+}
