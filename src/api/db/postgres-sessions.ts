@@ -1,4 +1,3 @@
-import { unavailableEvaluator, EvaluationError, type EvaluateAbility } from "../../auth/evaluation";
 import { PGlite } from "@electric-sql/pglite";
 import type { Scenario } from "../../scenarios";
 import type { Snapshots } from "./snapshots";
@@ -136,7 +135,6 @@ export class PostgresSessions {
     sql: string,
     seeds: Record<string, Record<string, unknown>[]>,
     save = true,
-    evaluate: EvaluateAbility = unavailableEvaluator,
   ) {
     return this.#serialize(session, async () => {
       const candidate = await createPostgresCandidate(sql, seeds);
@@ -174,11 +172,9 @@ export class PostgresSessions {
                 users.rows,
                 model,
                 candidate,
-                evaluate,
               );
             }
             catch (error) {
-              if (error instanceof EvaluationError) throw error;
               throw new Error(
                 `Saved authorization policy is incompatible: ${error instanceof Error ? error.message : String(error)}`,
                 { cause: error },

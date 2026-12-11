@@ -2,7 +2,7 @@ import { SessionCache } from "../db/session-cache";
 import { databaseMutation, type DbAdapter } from "../db/createDbAdapter";
 import type { PGlite } from "@electric-sql/pglite";
 import type { Identity, ScenarioId } from "../../app/domain";
-import { EvaluationError, unavailableEvaluator, type EvaluateAbility } from "../../auth/evaluation";
+import { compileEditedAbility } from "../../auth/edited-ability";
 import { accessibleBy } from "../db/predicate";
 import { quote, type DataModel } from "../db/model";
 
@@ -12,10 +12,10 @@ export async function validatePolicyForUsers(
   users: Identity[],
   model: DataModel,
   db: PGlite,
-  evaluate: EvaluateAbility = unavailableEvaluator,
 ) {
+  const define = compileEditedAbility(source, scenario);
   for (const user of users) {
-    const ability = await evaluate(source, scenario, user);
+    const ability = define(user);
     for (const entity of model.entities) {
       for (const action of [
         "read",
@@ -47,7 +47,6 @@ export async function policyService(
   commit: () => void,
   users: Identity[],
   model: DataModel,
-  evaluate: EvaluateAbility = unavailableEvaluator,
   cache = new SessionCache(),
 ) {
   if (cache.source === undefined)
@@ -59,15 +58,7 @@ export async function policyService(
     source,
     get: () => ({ source }),
     async save(source: string) {
-      cache.id = crypto.randomUUID();
-      try {
-        await databaseMutation(() =>
-          validatePolicyForUsers(source, scenario, users, model, db, evaluate));
-      }
-      catch (error) {
-        if (error instanceof EvaluationError) throw error;
-        throw new EvaluationError("invalid_rules", error instanceof Error ? error.message : String(error));
-      }
+      await databaseMutation(() => validatePolicyForUsers(source, scenario, users, model, db));
       await query(
         "INSERT INTO playground_policy VALUES (1, $1) ON CONFLICT(id) DO UPDATE SET source = excluded.source",
         [source],

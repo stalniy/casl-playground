@@ -16,7 +16,6 @@ import {
 import { requestInspectorStyles } from "../request-inspector/styles";
 import { sharedStyles, panelStyles, dialogStyles } from "../shared/styles";
 import { json } from "../shared/json";
-import { abilityFromRules } from "../../auth/validated-rules";
 import { AbilityPolicy } from "./ability-policy";
 import "./authorization";
 import { type AuthorizationView } from "./authorization";
@@ -210,7 +209,6 @@ export class CaslPlayground extends LitElement {
   }
 
   disconnectedCallback() {
-    this.#ability.clear();
     this.#listeners?.abort();
     this.#load?.abort();
     this.#online = undefined;
@@ -236,11 +234,6 @@ export class CaslPlayground extends LitElement {
       if (sessionChanged) this.session = changed.get("session");
     }
     this.#approvedContextChange = false;
-    const context = ["scenario", "session", "identity", "apiBase", "workerUrl", "workerScope"] as const;
-    if (context.some(key => changed.has(key) && changed.get(key) !== this[key])) {
-      this._loading = true;
-      this.#ability.clear();
-    }
   }
 
   #confirmDiscard() {
@@ -415,16 +408,14 @@ export class CaslPlayground extends LitElement {
   }
 
   async #refresh(clear = false, connecting?: number) {
-    this.#ability.clear();
     this.#load?.abort();
     const controller = new AbortController();
     this.#load = controller;
     if (clear) {
       this._entities = [];
       this._records = {};
+      this._loading = true;
     }
-    this._loading = true;
-    this._abilityError = "";
     this._error = "";
     try {
       const scope = this.#scopeKey;
@@ -453,16 +444,6 @@ export class CaslPlayground extends LitElement {
       ]);
       if (!policyResult.ok) throw policyResult.error;
       if (controller.signal.aborted || scope !== this.#scopeKey) return;
-      this.#policyContext = scope;
-      this._abilitySource
-        = policyResult.policy.source === null
-          ? null
-          : abilitySource(this.#scenario.id, policyResult.policy.source);
-      const applied = this._abilitySource ?? abilitySource(this.#scenario.id);
-      if (this.#draftContext !== scope || this._abilityDraft === this.#draftApplied)
-        this._abilityDraft = applied;
-      this.#draftContext = scope;
-      this.#draftApplied = applied;
       const defaults = [
         "projects",
         "workspaces",
@@ -498,12 +479,21 @@ export class CaslPlayground extends LitElement {
           sql: model.sql,
           seeds: JSON.stringify(JSON.parse(model.seeds), null, 2),
         });
+      this.#policyContext = scope;
+      this._abilitySource
+        = policyResult.policy.source === null
+          ? null
+          : abilitySource(this.#scenario.id, policyResult.policy.source);
+      const applied = this._abilitySource ?? abilitySource(this.#scenario.id);
+      if (this.#draftContext !== scope || this._abilityDraft === this.#draftApplied)
+        this._abilityDraft = applied;
+      this.#draftContext = scope;
+      this.#draftApplied = applied;
     }
     catch (error) {
       if (controller.signal.aborted) return;
-      if (connecting !== undefined && this.#policyContext !== this.#scopeKey) throw error;
+      if (connecting !== undefined) throw error;
       this._error = error instanceof Error ? error.message : String(error);
-      this._abilityError = this._error;
     }
     finally {
       if (!controller.signal.aborted) this._loading = false;
@@ -751,12 +741,7 @@ export class CaslPlayground extends LitElement {
   render() {
     const scenario = this.#scenario;
     const user = this.#user;
-    const ability = this._loading || !this.#ready || !!this._abilityError
-      ? abilityFromRules([], scenario.id)
-      : this.#ability.resolve(scenario, user, this.#appliedSource, this.apiBase, (error) => {
-          this._abilityError = error ?? "";
-          this.requestUpdate();
-        });
+    const ability = this.#ability.resolve(scenario, user, this.#appliedSource);
     const source = this.#appliedSource ?? abilitySource(scenario.id);
     const dialog = this._dialog;
     const dialogView = {
@@ -841,7 +826,7 @@ export class CaslPlayground extends LitElement {
                     draft: this.#draftContext === this.#scopeKey ? this._abilityDraft : source,
                     theme: this.theme,
                     scenario,
-                    edited: this.#appliedSource !== null,
+                    edited: !!this.#appliedSource,
                     status: this._abilityStatus,
                     error: this._abilityError,
                     saving: this._abilityBusy,

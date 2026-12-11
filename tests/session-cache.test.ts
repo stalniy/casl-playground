@@ -4,7 +4,7 @@ import { PostgresSessions } from "../src/api/db/postgres-sessions";
 import * as schema from "../src/api/db/postgres-model";
 import { postgresDefaultSql } from "../src/api/db/postgres-schema";
 import { defaultSeeds } from "../src/api/db/default-data";
-import { compileEditedAbility } from "../src/auth/edited-ability";
+import * as compiler from "../src/auth/edited-ability";
 import { findScenario } from "../src/scenarios";
 import type { ExecutionTrace } from "../src/api/trace";
 
@@ -27,8 +27,7 @@ it("caches schema, saved policy and identity abilities through commits and inval
   };
   const sessions = new PostgresSessions(storage);
   const api = createApi("/api", sessions);
-  const evaluate = vi.fn(async (source, scenario, user) =>
-    compileEditedAbility(source, scenario)(user));
+  const evaluate = vi.spyOn(compiler, "compileEditedAbility");
   const introspect = vi.spyOn(schema, "introspectPostgres");
   const source = `import { AbilityBuilder, createMongoAbility } from '@casl/ability';
     export function rulesFor(user) {
@@ -47,7 +46,7 @@ it("caches schema, saved policy and identity abilities through commits and inval
         "content-type": "application/json",
       },
       ...(data === undefined ? {} : { body: JSON.stringify(data) }),
-    }), { trace, evaluate });
+    }), { trace });
     expect(response.status, await response.clone().text()).toBeLessThan(400);
     return trace;
   }
@@ -67,7 +66,6 @@ it("caches schema, saved policy and identity abilities through commits and inval
     expect(evaluate).toHaveBeenCalledTimes(2);
     await request("/entities/Project");
     expect(evaluate).toHaveBeenCalledTimes(3);
-    expect(evaluate.mock.calls.at(-1)?.[2]).toMatchObject({ name: "Changed" });
     expect(introspect).toHaveBeenCalledTimes(1);
     await request("/ability", "PUT", { source: source + "\n" });
     evaluate.mockClear();
@@ -95,6 +93,7 @@ it("caches schema, saved policy and identity abilities through commits and inval
     expect(introspect).toHaveBeenCalledTimes(4);
   }
   finally {
+    evaluate.mockRestore();
     introspect.mockRestore();
     await sessions.resetAll("cache");
   }
