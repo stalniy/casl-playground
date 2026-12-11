@@ -1,5 +1,6 @@
 import { Ability, createMongoAbility } from "@casl/ability";
 import { HTTPException } from "hono/http-exception";
+import { routePath } from "hono/route";
 import { compileEditedAbility } from "../auth/edited-ability";
 import type { Identity } from "../app/domain";
 import type { ApiContext } from "./context";
@@ -28,7 +29,7 @@ async function requestServices(
   const requested = c.get("identity");
   const identity = users.find(user => user.id === requested);
   trace.steps.push({ kind: "identity", requested, user: identity ?? null });
-  const control = ["/users", "/model", "/ability"].some(path => c.req.path.endsWith(path));
+  const control = ["/users", "/model", "/ability"].some(path => routePath(c).endsWith(path));
   const user = identity ?? (control ? users[0] : undefined);
   if (!user) throw new HTTPException(400, { message: "Unknown simulated identity." });
   const scenario = c.get("scenario");
