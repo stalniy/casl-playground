@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { handle } from "@hono/service-worker";
-import { createPostgresApi } from "../api/postgres-routes";
+import { createApi } from "../api/routes";
 import { PostgresSessions } from "../api/db/postgres-sessions";
 import { indexedDbSnapshots } from "../api/db/snapshots";
 import type { ExecutionTrace } from "../api/trace";
@@ -41,7 +41,6 @@ async function observedResponse(
 
 export interface WorkerOptions {
   apiBase?: string;
-  wasmUrl?: string | URL;
 }
 
 export function createPlaygroundFetchHandler(
@@ -56,7 +55,7 @@ export function createPlaygroundFetchHandler(
       ? (key, work) => worker.navigator.locks.request(key, work) as ReturnType<typeof work>
       : undefined,
   );
-  const api = createPostgresApi(base, sessions);
+  const api = createApi(base, sessions);
   const transport = new Hono();
   transport.all("*", async (c) => {
     const started = performance.now();

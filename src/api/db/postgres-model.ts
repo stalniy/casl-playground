@@ -83,13 +83,14 @@ export async function introspectPostgres(db: PGlite): Promise<DataModel> {
       targetColumns: row.target_columns,
       unique: row.unique,
     }));
-    const unique = await db.query<{ columns: string[] }>(
+    const constraints = await db.query<{ columns: string[]; kind: string; definition: string }>(
       `SELECT ARRAY(
       SELECT a.attname FROM unnest(u.conkey) WITH ORDINALITY AS k(num, ord)
       JOIN pg_attribute a ON a.attrelid = u.conrelid AND a.attnum = k.num ORDER BY k.ord
-    ) AS columns FROM pg_constraint u JOIN pg_class c ON c.oid = u.conrelid
+    ) AS columns, u.contype AS kind, pg_get_constraintdef(u.oid) AS definition
+      FROM pg_constraint u JOIN pg_class c ON c.oid = u.conrelid
       JOIN pg_namespace n ON n.oid = c.relnamespace
-      WHERE n.nspname = 'public' AND c.relname = $1 AND u.contype IN ('u', 'p')`,
+      WHERE n.nspname = 'public' AND c.relname = $1 AND u.contype IN ('u', 'p', 'c')`,
       [name],
     );
     if (!key.length) throw new Error(`Table ${name} requires a primary key.`);
@@ -98,8 +99,8 @@ export async function introspectPostgres(db: PGlite): Promise<DataModel> {
       table: name,
       columns,
       key,
-      unique: unique.rows.map(item => item.columns),
-      rowid: false,
+      unique: constraints.rows.filter(item => item.kind !== "c").map(item => item.columns),
+      checks: constraints.rows.filter(item => item.kind === "c").map(item => item.definition),
       foreignKeys,
     });
   }

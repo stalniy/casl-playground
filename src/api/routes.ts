@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
-import type { DatabaseSessions } from "./db/session-store";
+import type { PostgresSessions } from "./db/postgres-sessions";
 import { findScenario } from "../scenarios";
 import { bindSession } from "./session";
 import type { Environment } from "./context";
@@ -11,12 +11,12 @@ import { registerPutAbility } from "./routes/put-ability";
 import { registerDeleteAbility } from "./routes/delete-ability";
 import { registerListUsers } from "./routes/list-users";
 import { registerEntities } from "./routes/entities";
-import { registerApplyModel, registerGenerateSeeds } from "./routes/model";
+import { registerGetModel, registerApplyModel, registerGenerateSeeds } from "./routes/model";
 import { registerPostReset } from "./routes/post-reset";
 import { registerPostResetAll } from "./routes/post-reset-all";
 import { registerGetDatabase } from "./routes/get-database";
 
-export function createApi(basePath: string, sessions: DatabaseSessions) {
+export function createApi(basePath: string, sessions: PostgresSessions) {
   const app = new Hono<Environment>().basePath(basePath);
   app.onError((error, c) => {
     if (error instanceof HTTPException) return c.json({ error: error.message }, error.status);
@@ -43,6 +43,7 @@ export function createApi(basePath: string, sessions: DatabaseSessions) {
   registerDeleteAbility(app, use);
   registerListUsers(app, use);
   registerEntities(app, use);
+  registerGetModel(app, use);
   registerApplyModel(app, sessions);
   registerGenerateSeeds(app, sessions);
   registerPostReset(app, sessions);

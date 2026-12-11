@@ -1,50 +1,51 @@
-import type { Database, SqlValue } from "sql.js";
-import type { SqlTrace } from "../trace";
+import type { PGlite } from "@electric-sql/pglite";
+import { HTTPException } from "hono/http-exception";
+import type { ExecutionTrace, SqlTrace } from "../trace";
+import type { Value } from "./model";
 
-export function createDbAdapter(
-  db: Database,
-  trace: SqlTrace[],
-  observe?: (statement: SqlTrace) => void,
-) {
-  function begin(sql: string, params: SqlValue[]) {
-    const statement: SqlTrace = { sql, params };
-    trace.push(statement);
-    observe?.(statement);
-    return statement;
+export function createDbAdapter(db: PGlite, trace: ExecutionTrace) {
+  async function query<T extends Record<string, unknown> = Record<string, unknown>>(
+    sql: string,
+    params: unknown[] = [],
+  ) {
+    const entry: SqlTrace = { sql, params: params as Value[] };
+    trace.sql.push(entry);
+    trace.steps.push({ kind: "sql", statement: entry });
+    try {
+      return await db.query<T>(sql, params);
+    }
+    catch (error) {
+      entry.error = String(error);
+      throw error;
+    }
   }
 
-  return {
-    findAll<T>(sql: string, params: SqlValue[] = []): T[] {
-      const entry = begin(sql, params);
-      try {
-        const statement = db.prepare(sql, params);
-        try {
-          const rows: T[] = [];
-          while (statement.step()) rows.push(statement.getAsObject() as T);
-          entry.rows = rows.length;
-          if (observe) entry.sample = rows.slice(0, 20);
-          return rows;
-        }
-        finally {
-          statement.free();
-        }
-      }
-      catch (error) {
-        entry.error = String(error);
-        throw error;
-      }
-    },
-    run(sql: string, params: SqlValue[] = [], count = true) {
-      const entry = begin(sql, params);
-      try {
-        db.run(sql, params);
-        if (count) entry.affected = db.getRowsModified();
-        return entry.affected ?? 0;
-      }
-      catch (error) {
-        entry.error = String(error);
-        throw error;
-      }
-    },
-  };
+  async function transaction<T>(work: () => Promise<T>) {
+    await query("BEGIN");
+    try {
+      const result = await work();
+      await query("COMMIT");
+      return result;
+    }
+    catch (error) {
+      await query("ROLLBACK");
+      throw error;
+    }
+  }
+
+  return { query, transaction };
 }
+
+export async function databaseMutation<T>(work: () => Promise<T>) {
+  try {
+    return await work();
+  }
+  catch (error) {
+    if (error instanceof HTTPException) throw error;
+    throw new HTTPException(400, {
+      message: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+export type DbAdapter = ReturnType<typeof createDbAdapter>;

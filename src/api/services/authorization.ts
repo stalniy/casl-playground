@@ -5,7 +5,7 @@ import { inspectAbility, ruleTarget } from "../../auth/enforcement";
 import { accessibleBy } from "../db/predicate";
 import type { AbilityCheck, ExecutionTrace, PredicateTrace } from "../trace";
 
-export function traceAuthorization(scenario: ScenarioId, trace: ExecutionTrace, model: DataModel, dialect: "sqlite" | "postgres" = "sqlite") {
+export function traceAuthorization(scenario: ScenarioId, trace: ExecutionTrace, model: DataModel) {
   function check(
     ability: AnyAbility,
     action: Action,
@@ -25,7 +25,7 @@ export function traceAuthorization(scenario: ScenarioId, trace: ExecutionTrace, 
     check,
     predicate(ability: AnyAbility, action: Action, type: ResourceType) {
       check(ability, action, type);
-      const { sql, params } = accessibleBy(ability, scenario, action, type, model, dialect);
+      const { sql, params } = accessibleBy(ability, scenario, action, type, model);
       const target = ruleTarget(scenario, action, type);
       const filter: PredicateTrace = {
         stage: "sql-filter",

@@ -37,8 +37,11 @@ function sample(
       row[column.name] = column.enumValues[0];
       continue;
     }
-    const check = entity.sql?.match(new RegExp(`\\b${column.name}\\s+IN\\s*\\(\\s*'([^']+)'`, "i"));
-    if (check) row[column.name] = check[1];
+    const field = column.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const pattern = new RegExp(`(?:\\b${field}\\b|"${field}")\\s*=\\s*ANY\\s*\\(ARRAY\\[`, "i");
+    const check = entity.checks?.find(check => pattern.test(check));
+    const choice = check?.match(/ARRAY\[\s*'((?:[^']|'')*)'/i);
+    if (choice) row[column.name] = choice[1].replaceAll("''", "'");
     else if (/INT|REAL|NUM|DEC|FLOAT|DOUBLE/i.test(column.type)) row[column.name] = 1;
     else
       row[column.name]

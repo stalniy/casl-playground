@@ -1,4 +1,4 @@
-import type { SqlValue } from "sql.js";
+import type { Value } from "./db/model";
 import type { Identity, ScenarioId } from "../app/domain";
 import type { inspectAbility } from "../auth/enforcement";
 
@@ -15,14 +15,14 @@ export interface PredicateTrace {
   subject: string;
   relevantRules: unknown[];
   predicate: string;
-  params: SqlValue[];
+  params: Value[];
 }
 
 export type AuthorizationTrace = AbilityCheck | PredicateTrace;
 
 export interface SqlTrace {
   sql: string;
-  params: SqlValue[];
+  params: Value[];
   rows?: number;
   sample?: unknown[];
   affected?: number;
