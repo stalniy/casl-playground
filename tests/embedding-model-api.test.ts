@@ -9,10 +9,20 @@ import type { DataModel } from "../src/api/db/model";
 
 it("validates declarations without replacing data and preserves comments through reload, export, and reset", async () => {
   const values = new Map<string, Uint8Array>();
+  const revisions = new Map<string, string>();
   const snapshots = {
     read: async (key: string) => values.get(key),
-    write: async (key: string, value: Uint8Array) => { values.set(key, value); },
-    clear: async () => { values.clear(); },
+    revision: async (key: string) => revisions.get(key),
+    write: async (key: string, value: Uint8Array) => {
+      values.set(key, value);
+      const revision = crypto.randomUUID();
+      revisions.set(key, revision);
+      return revision;
+    },
+    clear: async () => {
+      values.clear();
+      revisions.clear();
+    },
   };
   let api = createApi("/api", new PostgresSessions(snapshots));
   const request = (path: string, method = "GET", data?: unknown) => api.fetch(new Request(`http://localhost/api${path}`, {

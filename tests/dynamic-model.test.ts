@@ -42,12 +42,20 @@ it("introspects composite keys and foreign keys from PostgreSQL", async () => {
 
 it("keeps the active database when schema or seeds fail to apply", async () => {
   const values = new Map<string, Uint8Array>();
+  const revisions = new Map<string, string>();
   const snapshots: Snapshots = {
     read: async key => values.get(key),
+    revision: async (key: string) => revisions.get(key),
     write: async (key, value) => {
       values.set(key, value);
+      const revision = crypto.randomUUID();
+      revisions.set(key, revision);
+      return revision;
     },
-    clear: async () => values.clear(),
+    clear: async () => {
+      values.clear();
+      revisions.clear();
+    },
   };
   const sessions = new PostgresSessions(snapshots);
   const scenario = findScenario("abac")!;
