@@ -23,7 +23,6 @@ export const theme = css`
   }
   :host([theme=dark]) { ${dark} }
   @media (prefers-color-scheme: dark) { :host(:not([theme=light])) { ${dark} } }
-  *, *::before, *::after { box-sizing: border-box }
   .shell {
     --bg: var(--casl-background, var(--p-bg)); --surface: var(--casl-surface, var(--p-surface));
     --raised: var(--casl-raised, var(--p-raised)); --inset: var(--casl-inset, var(--p-inset));
@@ -33,51 +32,4 @@ export const theme = css`
     --danger: var(--casl-danger, var(--p-danger)); --danger-bg: var(--casl-danger-background, var(--p-danger-bg));
     font: 1rem/1.45 var(--casl-font, var(--p-font)); background: var(--bg); color: var(--text);
   }
-  h1, h2, h3, p { margin: 0 }
-  h2 { font-size: 1.05rem }
-  h3 { font-size: .93rem }
-  small, .meta { color: var(--muted); font-size: .8125rem }
-  code, pre, .mono { font-family: var(--casl-mono, var(--p-mono)) }
-  button, select, input, textarea { font: inherit; color: inherit; min-width: 0 }
-  button, select, input, textarea, .header-link {
-    background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: .38rem .63rem;
-    font-size: .875rem;
-  }
-  button, select { cursor: pointer }
-  .header-link { color: inherit; text-decoration: none }
-  button:not(:disabled):hover, select:hover, .header-link:hover { border-color: var(--accent) }
-  button:disabled { cursor: not-allowed; color: var(--muted); opacity: .66 }
-  :focus-visible { outline: 2px solid var(--casl-focus, var(--p-focus)); outline-offset: 2px }
-  select {
-    appearance: none; padding-inline-end: 1.65rem;
-    background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
-    background-position: calc(100% - 13px) 51%, calc(100% - 9px) 51%;
-    background-size: 4px 4px; background-repeat: no-repeat;
-  }
-  button.primary { color: var(--accent); background: var(--accent-bg); border-color: color-mix(in srgb, var(--accent) 35%, var(--border)); font-weight: 650 }
-  button.danger, .error { color: var(--danger) }
-  .error { border: 1px solid var(--danger); background: var(--danger-bg); border-radius: 6px; padding: .65rem .8rem }
-  label { font-size: .875rem }
-  pre {
-    background: var(--inset); border: 1px solid var(--border); border-radius: 6px;
-    margin: .55rem 0 0; padding: .75rem; overflow: auto; font-size: .8125rem;
-    tab-size: 2; line-height: 1.6; max-height: 22rem;
-  }
-  .token-keyword { color: var(--code-keyword) }
-  .token-string { color: var(--code-string) }
-  .token-literal { color: var(--code-literal) }
-  .token-comment { color: var(--muted); font-style: italic }
-  .token-type { color: var(--code-type) }
-  .token-property { color: var(--code-property) }
-  .token-punctuation { color: var(--muted) }
-  .group { display: flex; gap: .45rem; align-items: center; flex-wrap: wrap }
-  .pill { font: .75rem/1.35 var(--casl-mono, var(--p-mono)); background: var(--raised); border: 1px solid var(--border);
-    border-radius: 5px; padding: .19rem .38rem; white-space: nowrap; color: var(--muted) }
-  .pill.good { color: var(--accent); background: var(--accent-bg); border-color: transparent }
-  .pill.bad { color: var(--danger); background: var(--danger-bg); border-color: transparent }
-  .empty { color: var(--muted); font-size: .9rem; padding: 1.3rem .85rem }
-  .tabs { display: flex; overflow: auto; gap: .2rem; padding: .45rem .65rem 0; border-bottom: 1px solid var(--border) }
-  .tabs button { border: 0; background: transparent; color: var(--muted); border-radius: 5px 5px 0 0;
-    border-bottom: 2px solid transparent; white-space: nowrap; padding: .52rem .7rem }
-  .tabs button[aria-pressed=true] { border-bottom-color: var(--accent); color: var(--accent); background: var(--raised); font-weight: 650 }
 `;

@@ -1,4 +1,5 @@
-import { LitElement, html, nothing } from "lit";
+import { LitElement, html, css, nothing } from "lit";
+import { sharedStyles, panelStyles } from "../shared/styles";
 import { userSql } from "../../api/db/model";
 import "./schema-editor";
 
@@ -18,7 +19,16 @@ export interface SchemaSeedsView {
 export class SchemaSeeds extends LitElement {
   static properties = { view: { attribute: false } };
   view?: SchemaSeedsView;
-  protected createRenderRoot() { return this; }
+  static styles = [sharedStyles, panelStyles, css`
+    :host { display: block; min-width: 0 }
+    .panel[data-active=false] { display: none }
+  .schema-seeds .body { display: grid; gap: .55rem; max-height: 48rem; overflow: auto }
+  .schema-seeds .builtin-sql { white-space: pre-wrap; overflow-wrap: anywhere; padding: .6rem; background: var(--raised); border: 1px solid var(--border); border-radius: 6px; font-size: .75rem }
+  .schema-label { font-weight: 600; font-size: .84rem }
+  .schema-heading, .schema-actions { display: flex; justify-content: space-between; align-items: center; gap: .5rem }
+  .schema-actions { justify-content: flex-end }
+  `];
+
   render() {
     const view = this.view;
     if (!view) return nothing;

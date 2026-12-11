@@ -151,6 +151,13 @@ export function mountMonaco(
     popupColors.textContent = rootNode.querySelector("style.monaco-colors")?.textContent ?? "";
   };
   syncOverflowTheme(theme);
+  const colorStyles = (container.getRootNode() as Document | ShadowRoot)
+    .querySelector("style.monaco-colors");
+  const colorObserver = new MutationObserver(() => {
+    popupColors.textContent = colorStyles?.textContent ?? "";
+  });
+  if (colorStyles)
+    colorObserver.observe(colorStyles, { childList: true, characterData: true, subtree: true });
   let currentTheme = theme;
   const activateTheme = () => {
     editor.setTheme(`casl-${currentTheme}`);
@@ -222,6 +229,7 @@ export function mountMonaco(
     dispose() {
       disposed = true;
       clearTimeout(hoverTimer);
+      colorObserver.disconnect();
       hoverListener.dispose();
       focusListener.dispose();
       listener.dispose();

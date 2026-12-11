@@ -1,10 +1,11 @@
-import { LitElement, html, nothing } from "lit";
+import { LitElement, html, css, nothing } from "lit";
 import type { AnyAbility } from "@casl/ability";
 import type { Entity, ForeignKey } from "../../api/db/model";
 import { recordKey } from "../../api/db/model";
 import type { Identity, ScenarioId } from "../../app/domain";
 import type { RequestDraft } from "../../app/client";
 import { inspectAbility } from "../../auth/enforcement";
+import { sharedStyles, panelStyles, dialogStyles } from "../shared/styles";
 import { icon } from "../shared/icon";
 import { recordTitle } from "./record-title";
 
@@ -28,6 +29,43 @@ const findTarget = (entities: Entity[], fk: ForeignKey) =>
   entities.find(entity => entity.table === fk.target);
 
 export class DynamicApp extends LitElement {
+  static styles = [sharedStyles, panelStyles, dialogStyles, css`
+  .application { container: application / inline-size }
+  .application .panel-head svg, .application .project-list-head svg { width: 1rem; height: 1rem; color: var(--accent) }
+  .identity { display: flex; justify-content: space-between; gap: .55rem; align-items: center;
+    flex-wrap: wrap; padding: .6rem .8rem; border-bottom: 1px solid var(--border) }
+  .identity label { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; min-width: 0 }
+  .identity select { max-width: 100% }
+  .project-list-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: .45rem .7rem; padding: .78rem .85rem }
+  .project-list-head h3 { font-size: 1.08rem; line-height: 1.25; letter-spacing: -.025em }
+  .project-list-head .meta { margin-top: .13rem; font-size: .77rem }
+  .project-list-head button { display: inline-flex; align-items: center; gap: .3rem }
+
+    :host { display: block; min-width: 0 }
+  .dynamic-layout { display: grid; grid-template-columns: minmax(9rem, 26%) minmax(0, 1fr) }
+  .dynamic-nav { display: grid; align-content: start; gap: .1rem; padding: .5rem; border-right: 1px solid var(--border); background: var(--raised) }
+  .dynamic-nav button { display: flex; justify-content: space-between; gap: .5rem; text-align: left; border-color: transparent; background: transparent; font-size: .82rem }
+  .dynamic-nav button[aria-current=page] { background: var(--accent-bg); color: var(--accent) }
+  .dynamic-nav small { color: var(--muted) }
+  .dynamic-content { min-width: 0 }
+  .dynamic-table-wrap { overflow: auto; max-height: 35rem }
+  .dynamic-table { width: 100%; border-collapse: collapse; font-size: .8rem }
+  .dynamic-table th, .dynamic-table td { text-align: left; padding: .45rem .55rem; border-top: 1px solid var(--border); white-space: nowrap }
+  .dynamic-table th { background: var(--raised) }
+  .dynamic-actions { display: flex; gap: .15rem }
+  .dynamic-actions button { padding: .22rem; background: transparent; border-color: transparent }
+  .dynamic-actions svg { width: 1rem; height: 1rem }
+  .relation-link { border: 0; background: transparent; color: var(--accent); text-decoration: underline; padding: 0 }
+  .dynamic-dialog form { display: grid; gap: .65rem }
+  .dynamic-dialog form label { display: grid; gap: .25rem }
+  .dynamic-dialog form select[multiple] { min-width: 15rem }
+    @container playground (max-width: 760px) {
+      .dynamic-layout { grid-template-columns: 1fr }
+      .dynamic-nav { display: flex; overflow: auto; border-right: 0; border-bottom: 1px solid var(--border) }
+    }
+  `];
+
   static properties = {
     view: { attribute: false },
     selected: { state: true },
@@ -60,11 +98,11 @@ export class DynamicApp extends LitElement {
     this.mutation = mutation;
     this.inspected = inspected;
     void this.updateComplete.then(() =>
-      this.querySelector<HTMLDialogElement>(".dynamic-dialog")?.showModal());
+      this.renderRoot.querySelector<HTMLDialogElement>(".dynamic-dialog")?.showModal());
   }
 
   #close() {
-    this.querySelector<HTMLDialogElement>(".dynamic-dialog")?.close();
+    this.renderRoot.querySelector<HTMLDialogElement>(".dynamic-dialog")?.close();
     this.mutation = undefined;
     this.inspected = undefined;
     this.error = "";
