@@ -83,7 +83,7 @@ export const playgroundStyle = css`
     display: none
   }
   :host([mode=compact]) .mobile-tabs {
-    display: flex
+    display: block
   }
   :host([mode=compact]) .layout {
     grid-template-columns: minmax(0, 1fr)
@@ -98,7 +98,10 @@ export const playgroundStyle = css`
     .modal[open] {
       animation: tab-enter 140ms ease-out both
     }
-    .tab-enter, :host([mode=compact]) .panel[data-active=true] {
+    .tab-enter,
+    .settings-slot > casl-tabs > [data-active=true],
+    :host([mode=compact]) .panel[data-active=true],
+    :host([mode=compact]) casl-dynamic-app[data-active=true] {
       animation: tab-enter 180ms ease-out both;
     }
   }
@@ -117,7 +120,7 @@ export const playgroundStyle = css`
       padding: .9rem .8rem
     }
     .mobile-tabs {
-      display: flex
+      display: block
     }
     .layout {
       grid-template-columns: minmax(0, 1fr)
@@ -129,7 +132,7 @@ export const playgroundStyle = css`
       display: none
     }
     @media (prefers-reduced-motion: no-preference) {
-      .panel[data-active=true] {
+      .panel[data-active=true], casl-dynamic-app[data-active=true] {
         animation: tab-enter 180ms ease-out both
       }
     }

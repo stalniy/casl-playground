@@ -108,8 +108,7 @@ export class Playground {
   );
 
   deleteActionFor = (record: string, entity: string) =>
-    this.table().elements(By.css("tbody tr"))
-      .where(Text, includes(record)).first()
+    this.table().element(By.cssContainingText("tbody tr", record))
       .element(By.role("button", { name: `Delete ${entity}`, exact: true }));
 }
 

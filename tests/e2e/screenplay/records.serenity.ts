@@ -23,7 +23,7 @@ export class RecordForm {
   open = (record: string, entity: string) => Task.where(
     `#actor edits ${record}`,
     Click.on(PageElement.located(By.css("casl-dynamic-app"))
-      .elements(By.css("tbody tr")).where(Text, includes(record)).first()
+      .element(By.cssContainingText("tbody tr", record))
       .element(By.role("button", { name: `Edit ${entity}`, exact: true }))),
     Wait.until(this.dialog(), isVisible()),
   );
