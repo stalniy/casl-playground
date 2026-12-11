@@ -5,12 +5,20 @@ import type { ExecutionTrace } from "../src/api/trace";
 
 it("runs PostgreSQL requests and restores the exported SQL", async () => {
   const snapshots = new Map<string, Uint8Array>();
+  const revisions = new Map<string, string>();
   const sessions = new PostgresSessions({
     read: async key => snapshots.get(key),
+    revision: async (key: string) => revisions.get(key),
     write: async (key, value) => {
       snapshots.set(key, value);
+      const revision = crypto.randomUUID();
+      revisions.set(key, revision);
+      return revision;
     },
-    clear: async () => snapshots.clear(),
+    clear: async () => {
+      snapshots.clear();
+      revisions.clear();
+    },
   });
   const api = createApi("/api", sessions);
   const request = async (path: string, method = "GET", data?: unknown) => {
@@ -66,8 +74,24 @@ it("runs PostgreSQL requests and restores the exported SQL", async () => {
   expect(
     await (await request(`/entities/Workspace/${key}`)).json(),
   ).toMatchObject({ name: "New" });
+  const { findScenario } = await import("../src/scenarios");
+  await sessions.use("test", findScenario("abac")!, async (db) => {
+    await db.query("SET application_name = 'playground-test'");
+  });
   const dump = await request("/database");
   expect(dump.headers.get("content-type")).toContain("application/sql");
+  await sessions.use("test", findScenario("abac")!, async (db) => {
+    expect(db.isInTransaction()).toBe(false);
+    expect((await db.query("SHOW application_name")).rows)
+      .toEqual([{ application_name: "playground-test" }]);
+    expect((await db.query("SHOW row_security")).rows).toEqual([{ row_security: "on" }]);
+  });
+  const afterExport = await request("/entities/Workspace", "POST", {
+    id: "after-export",
+    name: "After export",
+    tenantId: "tenant-1",
+  });
+  expect(afterExport.status, await afterExport.clone().text()).toBe(201);
   const { PGlite } = await import("@electric-sql/pglite");
   const db = await PGlite.create();
   try {
@@ -81,12 +105,20 @@ it("runs PostgreSQL requests and restores the exported SQL", async () => {
 
 it("runs tenant and relationship predicates using PostgreSQL", async () => {
   const snapshots = new Map<string, Uint8Array>();
+  const revisions = new Map<string, string>();
   const sessions = new PostgresSessions({
     read: async key => snapshots.get(key),
+    revision: async (key: string) => revisions.get(key),
     write: async (key, value) => {
       snapshots.set(key, value);
+      const revision = crypto.randomUUID();
+      revisions.set(key, revision);
+      return revision;
     },
-    clear: async () => snapshots.clear(),
+    clear: async () => {
+      snapshots.clear();
+      revisions.clear();
+    },
   });
   const api = createApi("/api", sessions);
   for (const scenario of ["abac", "rebac"]) {

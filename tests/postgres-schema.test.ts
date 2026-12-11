@@ -125,12 +125,20 @@ it("keeps the active schema when an enum definition is invalid", async () => {
   const { PostgresSessions } = await import("../src/api/db/postgres-sessions");
   const { findScenario } = await import("../src/scenarios");
   const values = new Map<string, Uint8Array>();
+  const revisions = new Map<string, string>();
   const sessions = new PostgresSessions({
     read: async key => values.get(key),
+    revision: async (key: string) => revisions.get(key),
     write: async (key, value) => {
       values.set(key, value);
+      const revision = crypto.randomUUID();
+      revisions.set(key, revision);
+      return revision;
     },
-    clear: async () => values.clear(),
+    clear: async () => {
+      values.clear();
+      revisions.clear();
+    },
   });
   const scenario = findScenario("abac")!;
   await sessions.use("enum-test", scenario, async () => undefined);
@@ -150,14 +158,22 @@ it("stores committed sessions independently and leaves the previous snapshot on 
   const { PostgresSessions } = await import("../src/api/db/postgres-sessions");
   const { findScenario } = await import("../src/scenarios");
   const data = new Map<string, Uint8Array>();
+  const revisions = new Map<string, string>();
   let fail = false;
   const snapshots = {
     read: async (key: string) => data.get(key),
+    revision: async (key: string) => revisions.get(key),
     write: async (key: string, value: Uint8Array) => {
       if (fail) throw new Error("storage unavailable");
       data.set(key, value);
+      const revision = crypto.randomUUID();
+      revisions.set(key, revision);
+      return revision;
     },
-    clear: async () => data.clear(),
+    clear: async () => {
+      data.clear();
+      revisions.clear();
+    },
   };
   const sessions = new PostgresSessions(snapshots);
   const scenario = findScenario("abac")!;
@@ -191,12 +207,20 @@ it("rejects invalid ID defaults without replacing data", async () => {
   const { PostgresSessions } = await import("../src/api/db/postgres-sessions");
   const { findScenario } = await import("../src/scenarios");
   const values = new Map<string, Uint8Array>();
+  const revisions = new Map<string, string>();
   const sessions = new PostgresSessions({
     read: async key => values.get(key),
+    revision: async (key: string) => revisions.get(key),
     write: async (key, value) => {
       values.set(key, value);
+      const revision = crypto.randomUUID();
+      revisions.set(key, revision);
+      return revision;
     },
-    clear: async () => values.clear(),
+    clear: async () => {
+      values.clear();
+      revisions.clear();
+    },
   });
   const scenario = findScenario("abac")!;
   values.set("test/v3/abac", new Uint8Array([1, 2, 3]));

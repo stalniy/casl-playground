@@ -15,7 +15,7 @@ export class PostgresSessions {
   readonly #pending = new Map<string, Promise<unknown>>();
   readonly #openDatabases = new Map<
     string,
-    { db: PGlite; snapshot: Uint8Array }
+    { db: PGlite; revision: string | undefined }
   >();
 
   constructor(
@@ -50,8 +50,7 @@ export class PostgresSessions {
     try {
       const dump = await db.dumpDataDir();
       const bytes = new Uint8Array(await dump.arrayBuffer());
-      await this.snapshots.write(key, bytes);
-      return bytes;
+      return await this.snapshots.write(key, bytes);
     }
     catch (error) {
       throw new Error(
@@ -65,6 +64,28 @@ export class PostgresSessions {
     return PGlite.create({ loadDataDir: new Blob([new Uint8Array(snapshot)]) });
   }
 
+  async #load(key: string) {
+    const revision = await this.snapshots.revision(key);
+    const cached = this.#openDatabases.get(key);
+    if (cached && cached.revision === revision) return cached;
+    if (cached) {
+      this.#openDatabases.delete(key);
+      await cached.db.close();
+    }
+    const snapshot = await this.snapshots.read(key);
+    if (!snapshot) return undefined;
+    const opened = { db: await this.#open(snapshot), revision };
+    this.#openDatabases.set(key, opened);
+    return opened;
+  }
+
+  async #replace(key: string, db: PGlite) {
+    const revision = await this.#persist(key, db);
+    const previous = this.#openDatabases.get(key);
+    this.#openDatabases.set(key, { db, revision });
+    if (previous && previous.db !== db) await previous.db.close();
+  }
+
   use<T>(
     session: string,
     scenario: Scenario,
@@ -72,31 +93,15 @@ export class PostgresSessions {
   ) {
     return this.#serialize(session, async () => {
       const key = this.#key(session, scenario);
-      const snapshot = await this.snapshots.read(key);
-      let cached = this.#openDatabases.get(key);
-      if (
-        cached
-        && (!snapshot
-          || snapshot.length !== cached.snapshot.length
-          || snapshot.some((byte, index) => byte !== cached!.snapshot[index]))
-      ) {
-        await cached.db.close();
-        this.#openDatabases.delete(key);
-        cached = undefined;
-      }
-      const db
-        = cached?.db
-          ?? (snapshot
-            ? await this.#open(snapshot)
-            : await createPostgresCandidate(postgresDefaultSql, defaultSeeds));
+      const cached = await this.#load(key);
+      const db = cached?.db
+        ?? await createPostgresCandidate(postgresDefaultSql, defaultSeeds);
       let changed = false;
       try {
         const result = await work(db, () => {
           changed = true;
         });
-        const bytes
-          = changed || !snapshot ? await this.#persist(key, db) : snapshot;
-        this.#openDatabases.set(key, { db, snapshot: bytes });
+        if (changed || !cached) await this.#replace(key, db);
         return result;
       }
       catch (error) {
@@ -114,10 +119,11 @@ export class PostgresSessions {
         defaultSeeds,
       );
       try {
-        await this.#persist(this.#key(session, scenario), db);
+        await this.#replace(this.#key(session, scenario), db);
       }
-      finally {
+      catch (error) {
         await db.close();
+        throw error;
       }
     });
   }
@@ -132,6 +138,7 @@ export class PostgresSessions {
   ) {
     return this.#serialize(session, async () => {
       const candidate = await createPostgresCandidate(sql, seeds);
+      let retained = false;
       try {
         const model = await introspectPostgres(candidate);
         const users = await candidate.query<Identity>(
@@ -150,50 +157,45 @@ export class PostgresSessions {
           throw new Error(
             "Provide at least one User with usable id, name, role, and tenantId.",
           );
-        const snapshot = await this.snapshots.read(
-          this.#key(session, scenario),
-        );
-        if (snapshot) {
-          const previous = await this.#open(snapshot);
-          try {
-            const source = (
-              await previous.query<{ source: string }>(
-                "SELECT source FROM playground_policy WHERE id = 1",
-              )
-            ).rows[0]?.source;
-            if (source) {
-              try {
-                await validatePolicyForUsers(
-                  source,
-                  scenario.id,
-                  users.rows,
-                  model,
-                  candidate,
-                  evaluate,
-                );
-              }
-              catch (error) {
-                if (error instanceof EvaluationError) throw error;
-                throw new Error(
-                  `Saved authorization policy is incompatible: ${error instanceof Error ? error.message : String(error)}`,
-                  { cause: error },
-                );
-              }
-              await candidate.query(
-                "INSERT INTO playground_policy VALUES (1, $1)",
-                [source],
+        const previous = await this.#load(this.#key(session, scenario));
+        if (previous) {
+          const source = (
+            await previous.db.query<{ source: string }>(
+              "SELECT source FROM playground_policy WHERE id = 1",
+            )
+          ).rows[0]?.source;
+          if (source) {
+            try {
+              await validatePolicyForUsers(
+                source,
+                scenario.id,
+                users.rows,
+                model,
+                candidate,
+                evaluate,
               );
             }
-          }
-          finally {
-            await previous.close();
+            catch (error) {
+              if (error instanceof EvaluationError) throw error;
+              throw new Error(
+                `Saved authorization policy is incompatible: ${error instanceof Error ? error.message : String(error)}`,
+                { cause: error },
+              );
+            }
+            await candidate.query(
+              "INSERT INTO playground_policy VALUES (1, $1)",
+              [source],
+            );
           }
         }
-        if (save) await this.#persist(this.#key(session, scenario), candidate);
+        if (save) {
+          await this.#replace(this.#key(session, scenario), candidate);
+          retained = true;
+        }
         return model;
       }
       finally {
-        await candidate.close();
+        if (!retained) await candidate.close();
       }
     });
   }
@@ -222,6 +224,15 @@ export class PostgresSessions {
   }
 
   resetAll(session: string) {
-    return this.#serialize(session, () => this.snapshots.clear(`${session}/`));
+    return this.#serialize(session, async () => {
+      const prefix = `${session}/`;
+      await this.snapshots.clear(prefix);
+      for (const [key, cached] of this.#openDatabases) {
+        if (key.startsWith(prefix)) {
+          this.#openDatabases.delete(key);
+          await cached.db.close();
+        }
+      }
+    });
   }
 }
