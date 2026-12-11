@@ -3,7 +3,8 @@ import { HTTPException } from "hono/http-exception";
 import type { Api } from "../context";
 import type { UseSession } from "../session";
 import { body } from "../validation";
-import { keySchema } from "../services/relation-keys";
+
+const keySchema = z.record(z.string(), z.union([z.string(), z.number(), z.null()]));
 
 const entityBody = z.record(
   z.string(),
@@ -11,9 +12,18 @@ const entityBody = z.record(
     z.string(),
     z.number(),
     z.null(),
-    z.array(z.unknown()),
   ]),
 );
+const recordDraft: z.ZodType<import("../services/embedded-save").RecordDraft> = z.lazy(() => z.strictObject({
+  action: z.enum(["create", "update", "delete"]),
+  key: keySchema.optional(),
+  data: entityBody.optional(),
+  children: z.array(z.strictObject({
+    field: z.string(),
+    foreignKey: z.number().int(),
+    operations: z.array(recordDraft),
+  })).optional(),
+}));
 const key = (raw: string) => {
   try {
     return keySchema.parse(JSON.parse(raw));
@@ -24,6 +34,10 @@ const key = (raw: string) => {
 };
 
 export function registerEntities(app: Api, use: UseSession) {
+  app.post("/entities/:entity/save", async (c) => {
+    const draft = await body(c, recordDraft);
+    return c.json(await use(c, ({ entities }) => entities.saveEmbedded(c.req.param("entity"), draft)));
+  });
   app.get("/entities/:entity", async c =>
     c.json(await use(c, ({ entities }) => entities.list(c.req.param("entity")))));
   app.get("/entities/:entity/:key", async c =>

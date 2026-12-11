@@ -200,11 +200,13 @@ export async function createPostgresCandidate(
 export const postgresDefaultSql = `
 CREATE TYPE role AS ENUM ('viewer', 'projectAdmin', 'workspaceAdmin');
 CREATE TYPE tenant AS ENUM ('tenant-1', 'tenant-2');
+
 CREATE TABLE workspaces (
   id TEXT PRIMARY KEY NOT NULL DEFAULT gen_random_uuid()::text,
   name TEXT NOT NULL,
   "tenantId" tenant NOT NULL
 );
+
 CREATE TABLE projects (
   id TEXT PRIMARY KEY NOT NULL DEFAULT gen_random_uuid()::text,
   name TEXT NOT NULL,
@@ -212,17 +214,19 @@ CREATE TABLE projects (
   "workspaceId" TEXT NOT NULL REFERENCES workspaces(id),
   status TEXT NOT NULL CHECK (status IN ('active', 'planning', 'archived'))
 );
+COMMENT ON TABLE projects IS '@embed(project_memberships as members)';
+COMMENT ON TABLE users IS '@embed(project_memberships as memberships)';
+
 CREATE TABLE project_memberships (
   "projectId" TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
   "userId" TEXT NOT NULL REFERENCES users(id),
   role role NOT NULL DEFAULT 'projectAdmin',
   PRIMARY KEY ("projectId", "userId")
 );
+
 CREATE TABLE workspace_memberships (
   "workspaceId" TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
   "userId" TEXT NOT NULL REFERENCES users(id),
   PRIMARY KEY ("workspaceId", "userId")
 );
--- @relation projects.members -> users via project_memberships(projectId, userId)
--- @relation workspaces.members -> users via workspace_memberships(workspaceId, userId)
 `;

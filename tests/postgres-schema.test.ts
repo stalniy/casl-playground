@@ -187,7 +187,7 @@ it("stores committed sessions independently and leaves the previous snapshot on 
   expect(name).toBe("Saved");
 });
 
-it("rejects invalid ID defaults and relation declarations without replacing data", async () => {
+it("rejects invalid ID defaults without replacing data", async () => {
   const { PostgresSessions } = await import("../src/api/db/postgres-sessions");
   const { findScenario } = await import("../src/scenarios");
   const values = new Map<string, Uint8Array>();
@@ -223,14 +223,6 @@ it("rejects invalid ID defaults and relation declarations without replacing data
     ),
   ).rejects.toThrow("UUID-generating default");
   await expect(
-    sessions.apply(
-      "test",
-      scenario,
-      "CREATE TABLE teams (id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text);\n-- @relation teams.members -> users via missing(team_id, user_id)",
-      { users: defaultSeeds.users },
-    ),
-  ).rejects.toThrow("relation");
-  await expect(
     sessions.apply("test", scenario, "CREATE TYPE role AS ENUM ('viewer', );", {
       users: defaultSeeds.users,
     }),
@@ -238,12 +230,11 @@ it("rejects invalid ID defaults and relation declarations without replacing data
   expect(values.get("test/postgres-v1/abac")).toEqual(snapshot);
 }, 30000);
 
-it("exposes composite foreign key mappings in declared relations", async () => {
+it("introspects composite foreign key mappings", async () => {
   const sql = `CREATE TABLE groups (id text primary key default gen_random_uuid()::text);
 CREATE TABLE labels (category text, code text, primary key(category, code));
 CREATE TABLE group_labels (group_id text references groups(id), category text, code text,
-  primary key(group_id, category, code), foreign key(category, code) references labels(category, code));
--- @relation groups.labels -> labels via group_labels(group_id, category+code)`;
+  primary key(group_id, category, code), foreign key(category, code) references labels(category, code));`;
   const db = await createPostgresCandidate(sql, {
     users: defaultSeeds.users,
     groups: [{ id: "named" }],
@@ -253,15 +244,15 @@ CREATE TABLE group_labels (group_id text references groups(id), category text, c
   try {
     const model = await introspectPostgres(db);
     expect(
-      model.entities.find(entity => entity.table === "groups")
-        ?.arrayRelations,
-    ).toEqual([
+      model.entities.find(entity => entity.table === "group_labels")
+        ?.foreignKeys,
+    ).toEqual(expect.arrayContaining([
       expect.objectContaining({
-        field: "labels",
+        columns: ["category", "code"],
         target: "labels",
-        storage: "group_labels",
+        targetColumns: ["category", "code"],
       }),
-    ]);
+    ]));
   }
   finally {
     await db.close();

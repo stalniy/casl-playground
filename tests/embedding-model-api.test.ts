@@ -1,0 +1,63 @@
+import { expect, it } from "vitest";
+import { PGlite } from "@electric-sql/pglite";
+import { createApi } from "../src/api/routes";
+import { PostgresSessions } from "../src/api/db/postgres-sessions";
+import { postgresDefaultSql } from "../src/api/db/postgres-schema";
+import { defaultSeeds } from "../src/api/db/default-data";
+import { introspectPostgres } from "../src/api/db/postgres-model";
+import type { DataModel } from "../src/api/db/model";
+
+it("validates declarations without replacing data and preserves comments through reload, export, and reset", async () => {
+  const values = new Map<string, Uint8Array>();
+  const snapshots = {
+    read: async (key: string) => values.get(key),
+    write: async (key: string, value: Uint8Array) => { values.set(key, value); },
+    clear: async () => { values.clear(); },
+  };
+  let api = createApi("/api", new PostgresSessions(snapshots));
+  const request = (path: string, method = "GET", data?: unknown) => api.fetch(new Request(`http://localhost/api${path}`, {
+    method,
+    headers: {
+      "x-playground-session": "embeddings",
+      "x-playground-scenario": "abac",
+      "x-playground-identity": "eli",
+      "content-type": "application/json",
+    },
+    ...(data ? { body: JSON.stringify(data) } : {}),
+  }), { trace: { sql: [], steps: [], authorization: [] } });
+  const model = async () => await (await request("/model")).json() as DataModel;
+  expect((await model()).entities.flatMap(entity => entity.embeddings ?? [])).toHaveLength(2);
+  const before = values.get("embeddings/postgres-v1/abac");
+  for (const [path, method] of [["/model/validate", "POST"], ["/model", "PUT"]]) {
+    const result = await request(path, method, {
+      sql: `${postgresDefaultSql}\nCOMMENT ON TABLE projects IS '@embed(missing as members)';`,
+      seeds: defaultSeeds,
+    });
+    expect(result.status).toBe(400);
+    expect(await result.text()).toMatch(/projects.*missing/);
+    expect(values.get("embeddings/postgres-v1/abac")).toBe(before);
+  }
+  const sql = `${postgresDefaultSql}
+    CREATE TABLE notes (code text primary key, project text references projects(id));
+    COMMENT ON TABLE projects IS 'Description @embed(project_memberships as members, notes as notes)';`;
+  expect((await request("/model", "PUT", { sql, seeds: defaultSeeds })).status).toBe(200);
+  api = createApi("/api", new PostgresSessions(snapshots));
+  expect((await model()).entities.find(entity => entity.table === "projects")?.embeddings?.map(item => item.field))
+    .toEqual(["members", "notes"]);
+  const exported = await (await request("/database")).text();
+  const restored = await PGlite.create();
+  try {
+    await restored.exec(exported);
+    expect((await introspectPostgres(restored)).entities.find(entity => entity.table === "projects")?.comment)
+      .toBe("Description @embed(project_memberships as members, notes as notes)");
+  }
+  finally {
+    await restored.close();
+  }
+  const unannotated = postgresDefaultSql.replace(/^COMMENT ON TABLE .*;$/gm, "");
+  expect((await request("/model", "PUT", { sql: unannotated, seeds: defaultSeeds })).status).toBe(200);
+  api = createApi("/api", new PostgresSessions(snapshots));
+  expect((await model()).entities.flatMap(entity => entity.embeddings ?? [])).toEqual([]);
+  expect((await request("/reset", "POST")).status).toBe(204);
+  expect((await model()).entities.flatMap(entity => entity.embeddings ?? [])).toHaveLength(2);
+}, 30000);
