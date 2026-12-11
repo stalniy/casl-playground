@@ -10,15 +10,28 @@ export abstract class MonacoEditor extends LitElement {
   };
 
   static styles = [unsafeCSS(monacoCSS), css`
-    :host { display: block; min-width: 0 }
+    :host {
+      display: block;
+      min-width: 0
+    }
     .mount {
       border: 1px solid var(--border);
       border-radius: 6px;
       resize: vertical;
     }
-    .feedback { margin: .4rem 0 0; color: var(--muted); font-size: .8125rem }
-    .error { color: var(--danger) }
-    pre { max-height: 22rem; overflow: auto; white-space: pre-wrap }
+    .feedback {
+      margin: .4rem 0 0;
+      color: var(--muted);
+      font-size: .8125rem
+    }
+    .error {
+      color: var(--danger)
+    }
+    pre {
+      max-height: 22rem;
+      overflow: auto;
+      white-space: pre-wrap
+    }
   `];
 
   value = "";

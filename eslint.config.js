@@ -5,6 +5,7 @@ import stylistic from '@stylistic/eslint-plugin';
 import ts from 'typescript-eslint';
 import { importX } from "eslint-plugin-import-x";
 import noComments from "eslint-plugin-no-comments";
+import cssFormat from "./eslint-rules/css-format.js";
 
 const htmlAttributeLayout = ['error', {
   maxLen: 100,
@@ -33,6 +34,7 @@ export default defineConfig(
       'no-comments': noComments,
       'import-x': importX,
       '@stylistic': stylistic,
+      local: { rules: { "css-format": cssFormat } },
     },
     settings: {
       "import-x/parsers": {
@@ -48,6 +50,7 @@ export default defineConfig(
       "import-x/external-module-folders": ["node_modules", "node_modules/@types"],
     },
     rules: {
+      'local/css-format': 'error',
       'html/attrs-newline': htmlAttributeLayout,
       'html/indent': ['error', 2],
       "no-comments/disallowComments": ["error", {

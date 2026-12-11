@@ -8,6 +8,7 @@ import "../pm-app/dynamic-app";
 import "../shared/tabs";
 import type { Entity } from "../../api/db/model";
 import "./schema-seeds";
+import "./header";
 import { SchemaDrafts } from "./schema-drafts";
 import {
   RequestInspector,
@@ -20,7 +21,7 @@ import { json } from "../shared/json";
 import { AbilityPolicy } from "./ability-policy";
 import "./authorization";
 import { type AuthorizationView } from "./authorization";
-import { header, tools, type ResetOperation, type RuntimeState, type Theme } from "./chrome";
+import { tools, type ResetOperation, type RuntimeState, type Theme } from "./chrome";
 import { confirmation, modal, syncDialog, type DialogActions, type DialogContent } from "./dialog";
 import { playgroundStyle } from "./playground-style";
 import { abilitySource } from "./source";
@@ -652,7 +653,7 @@ export class CaslPlayground extends LitElement {
     if (!(target instanceof HTMLElement)) return;
     requestAnimationFrame(() => {
       if (!target.matches(":focus-visible")) return;
-      const topbar = this.renderRoot.querySelector(".topbar");
+      const topbar = this.renderRoot.querySelector("casl-playground-header");
       if (
         topbar
         && target.getBoundingClientRect().top < topbar.getBoundingClientRect().bottom + 4
@@ -675,9 +676,13 @@ export class CaslPlayground extends LitElement {
     };
     return html`
       <div class="shell">
-        ${header(this._runtime, this.theme, (theme) => {
-          this.theme = theme;
-        })}
+        <casl-playground-header
+          sw-state=${this._runtime}
+          theme=${this.theme}
+          @theme-change=${(event: CustomEvent<Theme>) => {
+            this.theme = event.detail;
+          }}
+        ></casl-playground-header>
         <main class="main" @focusin=${this.#keepFocusVisible}>
           <div class="intro">
             <div>
