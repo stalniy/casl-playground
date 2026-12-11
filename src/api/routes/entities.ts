@@ -4,20 +4,11 @@ import type { Api } from "../context";
 import type { UseSession } from "../session";
 import { body } from "../validation";
 
-const keySchema = z.record(z.string(), z.union([z.string(), z.number(), z.null()]));
-
-const entityBody = z.record(
-  z.string(),
-  z.union([
-    z.string(),
-    z.number(),
-    z.null(),
-  ]),
-);
+const rowSchema = z.record(z.string(), z.union([z.string(), z.number(), z.null()]));
 const recordDraft: z.ZodType<import("../services/embedded-save").RecordDraft> = z.lazy(() => z.strictObject({
   action: z.enum(["create", "update", "delete"]),
-  key: keySchema.optional(),
-  data: entityBody.optional(),
+  key: rowSchema.optional(),
+  data: rowSchema.optional(),
   children: z.array(z.strictObject({
     field: z.string(),
     foreignKey: z.number().int(),
@@ -26,7 +17,7 @@ const recordDraft: z.ZodType<import("../services/embedded-save").RecordDraft> = 
 }));
 const key = (raw: string) => {
   try {
-    return keySchema.parse(JSON.parse(raw));
+    return rowSchema.parse(JSON.parse(raw));
   }
   catch {
     throw new HTTPException(400, { message: "Invalid record key." });
@@ -43,18 +34,18 @@ export function registerEntities(app: Api, use: UseSession) {
   app.get("/entities/:entity/:key", async c =>
     c.json(await use(c, ({ entities }) => entities.get(c.req.param("entity"), key(c.req.param("key"))))));
   app.post("/entities/:entity", async (c) => {
-    const data = await body(c, entityBody);
+    const data = await body(c, rowSchema);
     return c.json(await use(c, ({ entities }) => entities.create(c.req.param("entity"), data)), 201);
   });
   app.patch("/entities/:entity/:key", async (c) => {
-    const data = await body(c, entityBody);
+    const data = await body(c, rowSchema);
     return c.json(await use(c, ({ entities }) =>
       entities.update(c.req.param("entity"), key(c.req.param("key")), data)));
   });
   app.delete("/entities/:entity/:key", async c =>
     c.json(await use(c, ({ entities }) => entities.delete(c.req.param("entity"), key(c.req.param("key"))))));
   app.patch("/entities/:entity/:key/relations/:child/:fk", async (c) => {
-    const { selected } = await body(c, z.strictObject({ selected: z.array(keySchema) }));
+    const { selected } = await body(c, z.strictObject({ selected: z.array(rowSchema) }));
     return c.json(await use(c, ({ entities }) => entities.assign(
       c.req.param("entity"),
       key(c.req.param("key")),

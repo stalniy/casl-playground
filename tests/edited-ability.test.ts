@@ -5,7 +5,7 @@ import { scenarios } from "../src/scenarios";
 
 describe.each(scenarios.map(scenario => [scenario.id, scenario] as const))("%s editor starter", (_id, scenario) => {
   it("produces the same CASL rules as the original source for every identity", () => {
-    const edited = compileEditedAbility(abilitySource(scenario.id), scenario.id);
+    const edited = compileEditedAbility(abilitySource(scenario.id));
     for (const user of scenario.seed.identities) {
       expect(edited(user).rules).toEqual(scenario.ability(user).rules);
     }
@@ -19,27 +19,18 @@ it("applies edits to the exported Claims starter with a typed builder", () => {
     .replace("{ can, build }", "{ can, cannot, build }")
     .replace("  return build();", "  cannot('update:project');\n  return build();");
 
-  const ability = compileEditedAbility(draft, "claims")(alice);
+  const ability = compileEditedAbility(draft)(alice);
   expect(ability.can("read:project", "all")).toBe(true);
   expect(ability.can("update:project", "all")).toBe(false);
-});
-
-it("loads a saved policy with the previous scenario-specific function name", () => {
-  const draft = abilitySource("abac").replace("export function rulesFor", "function abac");
-  const abac = scenarios.find(scenario => scenario.id === "abac")!;
-  const [user] = abac.seed.identities;
-
-  expect(compileEditedAbility(draft, "abac")(user).rules)
-    .toEqual(abac.ability(user).rules);
 });
 
 it("accepts the CASL package import in editable policy source", () => {
   const source = abilitySource("abac");
   const abac = scenarios.find(scenario => scenario.id === "abac")!;
   expect(source).toContain("from '@casl/ability'");
-  expect(compileEditedAbility(source, "abac")(abac.seed.identities[0]).rules)
+  expect(compileEditedAbility(source)(abac.seed.identities[0]).rules)
     .toEqual(abac.ability(abac.seed.identities[0]).rules);
-  expect(() => compileEditedAbility(source.replace("@casl/ability", "other-package"), "abac"))
+  expect(() => compileEditedAbility(source.replace("@casl/ability", "other-package")))
     .toThrow(/Only named/);
 });
 
@@ -53,16 +44,10 @@ it("erases AppAbility definitions and annotations before evaluating rules", () =
     .replace("new AbilityBuilder(createMongoAbility)", "new AbilityBuilder<AppAbility>(createMongoAbility)")
     .replace("{ tenantId: user.tenantId }", "{ tenantId: user.tenantId } as const");
 
-  const edited = compileEditedAbility(draft, "abac");
+  const edited = compileEditedAbility(draft);
   for (const user of abac.seed.identities) {
     expect(edited(user).rules).toEqual(abac.ability(user).rules);
   }
-});
-
-it("adds the User annotation to legacy saved ability source", () => {
-  const legacy = abilitySource("abac").replace("user: User", "user");
-  expect(abilitySource("abac", legacy)).toContain("export function rulesFor(user: User)");
-  expect(abilitySource("abac", abilitySource("abac"))).toContain("export function rulesFor(user: User)");
 });
 
 it("executes helpers, loops, computed properties, and array methods", () => {
@@ -72,7 +57,7 @@ it("executes helpers, loops, computed properties, and array methods", () => {
     for (const action of actions) grant(action);
     return build();`);
   const user = scenarios.find(scenario => scenario.id === "abac")!.seed.identities[0];
-  expect(compileEditedAbility(draft, "abac")(user).rules.slice(-2)).toEqual([
+  expect(compileEditedAbility(draft)(user).rules.slice(-2)).toEqual([
     { action: "read", subject: "Project", conditions: { id: user.id } },
     { action: "update", subject: "Project", conditions: { id: user.id } },
   ]);
@@ -103,11 +88,11 @@ it.each([
 ])("blocks browser APIs during evaluation (%s)", (code) => {
   const draft = abilitySource("abac").replace("  return build();", `  ${code}\n  return build();`);
   const user = scenarios.find(scenario => scenario.id === "abac")!.seed.identities[0];
-  expect(() => compileEditedAbility(draft, "abac")(user)).toThrow(/unavailable/);
+  expect(() => compileEditedAbility(draft)(user)).toThrow(/unavailable/);
 });
 
 it("blocks browser APIs in module initialization", () => {
-  expect(() => compileEditedAbility("fetch('/probe');\n" + abilitySource("abac"), "abac"))
+  expect(() => compileEditedAbility("fetch('/probe');\n" + abilitySource("abac")))
     .toThrow(/unavailable/);
 });
 
@@ -116,7 +101,7 @@ it("provides supported package imports with aliases", () => {
     .replace("import {", "import { AbilityBuilder as Builder,")
     .replace("new AbilityBuilder(", "new Builder(");
   const scenario = scenarios.find(scenario => scenario.id === "abac")!;
-  expect(compileEditedAbility(draft, "abac")(scenario.seed.identities[0]).rules)
+  expect(compileEditedAbility(draft)(scenario.seed.identities[0]).rules)
     .toEqual(scenario.ability(scenario.seed.identities[0]).rules);
 });
 
@@ -124,6 +109,6 @@ it("isolates mutations to the simulated identity", () => {
   const draft = abilitySource("abac").replace("  return build();", "  user.id = 'changed';\n  return build();");
   const user = { ...scenarios.find(scenario => scenario.id === "abac")!.seed.identities[0] };
   const original = { ...user };
-  compileEditedAbility(draft, "abac")(user);
+  compileEditedAbility(draft)(user);
   expect(user).toEqual(original);
 });

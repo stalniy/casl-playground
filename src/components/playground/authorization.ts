@@ -26,7 +26,7 @@ export interface AuthorizationView {
   save: () => void;
   discard: () => void;
   restore: () => void;
-  inspect: (detail: "rules" | "attributes") => void;
+  inspect: (detail: "rules") => void;
   selectScenario: (id: ScenarioId) => boolean;
 }
 

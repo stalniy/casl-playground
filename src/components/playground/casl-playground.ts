@@ -1,6 +1,6 @@
 import { LitElement, html, nothing, type PropertyValues } from "lit";
 import { execute, readResponse, type RequestDraft, type Selection } from "../../app/client";
-import type { ResourceType, ScenarioId, UserDirectory } from "../../app/domain";
+import type { ScenarioId, UserDirectory } from "../../app/domain";
 import { defaultApiBase, traceMessage, type HttpTrace } from "../../runtime/protocol";
 import { connectRuntime } from "../../runtime/register";
 import { findScenario, scenarios } from "../../scenarios";
@@ -8,6 +8,7 @@ import "../pm-app/dynamic-app";
 import "../shared/tabs";
 import type { Entity } from "../../api/db/model";
 import "./schema-seeds";
+import { SchemaDrafts } from "./schema-drafts";
 import {
   RequestInspector,
   type ComposerDialog,
@@ -36,13 +37,10 @@ type Dialog =
 type Observation =
   | { action: "runtime"; outcome: "ready" | "error" }
   | { action: "scenario-change" }
-  | { action: "identity-change"; role: string }
   | { action: "area-change"; area: Area }
-  | { action: "workspace-filter"; scope: "all" | "workspace" }
-  | { action: "resource-inspect"; resourceType: ResourceType }
-  | { action: "authorization-detail"; detail: "rules" | "attributes" }
+  | { action: "authorization-detail"; detail: "rules" }
   | { action: "inspector"; interaction: InspectorObservation }
-  | { action: "dialog-open"; dialog: Exclude<Dialog["kind"], "record"> | "replay" }
+  | { action: "dialog-open"; dialog: Dialog["kind"] | "replay" }
   | ({ action: "request"; operation: RequestOperation } & (
     | { outcome: "success" | "http-error"; status: number }
     | { outcome: "error" | "invalid" }
@@ -82,9 +80,6 @@ export class CaslPlayground extends LitElement {
     _entities: { state: true },
     _records: { state: true },
     _settingsTab: { state: true },
-    _schemaError: { state: true },
-    _schemaStatus: { state: true },
-    _schemaBusy: { state: true },
     _dialog: { state: true },
     _dialogBusy: { state: true },
     _dialogError: { state: true },
@@ -107,10 +102,16 @@ export class CaslPlayground extends LitElement {
   private _settingsTab: "Authorization" | "Schema & Seeds" = "Authorization";
   private _entities: Entity[] = [];
   private _records: Record<string, Record<string, string | number | null>[]> = {};
-  private _schemaError = "";
-  private _schemaStatus = "";
-  private _schemaBusy = false;
-  readonly #schemaDrafts = new Map<string, { sql: string; seeds: string }>();
+  readonly #schema = new SchemaDrafts({
+    scope: () => this.#scopeKey,
+    request: (draft, operation) => this.#observedRequest(draft, operation),
+    applied: async (response) => {
+      this.#inspector.select(response.headers.get("x-request-id") ?? undefined);
+      await this.#refresh(true);
+    },
+    update: () => this.requestUpdate(),
+  });
+
   private _abilitySource: string | null = null;
   private _abilityDraft = "";
   private _abilityStatus = "";
@@ -474,16 +475,9 @@ export class CaslPlayground extends LitElement {
       );
       if (controller.signal.aborted || scope !== this.#scopeKey) return;
       this._records = Object.fromEntries(entries);
-      if (!this.#schemaDrafts.has(scope))
-        this.#schemaDrafts.set(scope, {
-          sql: model.sql,
-          seeds: JSON.stringify(JSON.parse(model.seeds), null, 2),
-        });
+      this.#schema.load(scope, model);
       this.#policyContext = scope;
-      this._abilitySource
-        = policyResult.policy.source === null
-          ? null
-          : abilitySource(this.#scenario.id, policyResult.policy.source);
+      this._abilitySource = policyResult.policy.source;
       const applied = this._abilitySource ?? abilitySource(this.#scenario.id);
       if (this.#draftContext !== scope || this._abilityDraft === this.#draftApplied)
         this._abilityDraft = applied;
@@ -519,8 +513,8 @@ export class CaslPlayground extends LitElement {
       }
       await readResponse(response);
       if (this.#opToken !== op || !this.isConnected) return;
-      if (operation === "reset") this.#schemaDrafts.delete(this.#scopeKey);
-      if (operation === "reset-all") this.#schemaDrafts.clear();
+      if (operation === "reset") this.#schema.reset(this.#scopeKey);
+      if (operation === "reset-all") this.#schema.reset();
       await this.#refresh();
       if (this.#opToken === op) this.#closeDialog();
     }
@@ -561,7 +555,6 @@ export class CaslPlayground extends LitElement {
     const region = this.renderRoot.querySelector<HTMLElement>(selector);
     void transitionTab(region, change, async () => {
       await this.updateComplete;
-      if (region && selector === ".authorize .body") region.scrollTop = 0;
     });
   }
 
@@ -619,75 +612,6 @@ export class CaslPlayground extends LitElement {
     this.#inspector.select(response.headers.get("x-request-id") ?? undefined);
     await readResponse(response);
     await this.#refresh();
-  }
-
-  async #generateSeeds() {
-    const draft = this.#schemaDrafts.get(this.#scopeKey);
-    if (!draft) return;
-    this._schemaBusy = true;
-    this._schemaError = "";
-    this._schemaStatus = "";
-    try {
-      const response = await this.#observedRequest(
-        { method: "POST", path: "/model/generate-seeds", body: json({ sql: draft.sql }) },
-        "generate-seeds",
-      );
-      draft.seeds = JSON.stringify(await readResponse(response), null, 2);
-      this._schemaStatus = "Sample seeds generated. Review and apply to activate.";
-      this.requestUpdate();
-    }
-    catch (error) {
-      this._schemaError = error instanceof Error ? error.message : String(error);
-    }
-    finally {
-      this._schemaBusy = false;
-    }
-  }
-
-  async #applySchema() {
-    const draft = this.#schemaDrafts.get(this.#scopeKey);
-    if (!draft) return;
-    this._schemaError = "";
-    this._schemaStatus = "";
-    let seeds: Record<string, Record<string, unknown>[]>;
-    try {
-      seeds = JSON.parse(draft.seeds);
-      if (!seeds || typeof seeds !== "object" || Array.isArray(seeds))
-        throw new Error("Seeds must be JSON collections by table.");
-    }
-    catch (error) {
-      this._schemaError = error instanceof Error ? error.message : String(error);
-      return;
-    }
-    this._schemaBusy = true;
-    try {
-      await readResponse(
-        await this.#observedRequest(
-          { method: "POST", path: "/model/validate", body: json({ sql: draft.sql, seeds }) },
-          "validate-model",
-        ),
-      );
-      if (
-        !window.confirm(
-          "Replace this scenario’s schema and records with the current SQL and seeds?",
-        )
-      )
-        return;
-      const response = await this.#observedRequest(
-        { method: "PUT", path: "/model", body: json({ sql: draft.sql, seeds }) },
-        "apply-model",
-      );
-      await readResponse(response);
-      this.#inspector.select(response.headers.get("x-request-id") ?? undefined);
-      await this.#refresh(true);
-      this._schemaStatus = "Schema and seeds applied.";
-    }
-    catch (error) {
-      this._schemaError = error instanceof Error ? error.message : String(error);
-    }
-    finally {
-      this._schemaBusy = false;
-    }
   }
 
   #dialogContent(dialog: Dialog, view: DialogActions): DialogContent {
@@ -845,7 +769,7 @@ export class CaslPlayground extends LitElement {
                       this._abilityError = "";
                     },
                     restore: () => this.#openDialog({ kind: "restore-ability" }),
-                    inspect: (detail: "rules" | "attributes") =>
+                    inspect: (detail: "rules") =>
                       this.#observe({ action: "authorization-detail", detail }),
                     selectScenario: (id: ScenarioId) => {
                       if (this.#scenario.id === id) return true;
@@ -860,27 +784,7 @@ export class CaslPlayground extends LitElement {
                   } satisfies AuthorizationView}
                 ></casl-authorization>
                 <casl-schema-seeds
-                  .view=${{
-                    active: this._settingsTab === "Schema & Seeds",
-                    sql: this.#schemaDrafts.get(this.#scopeKey)?.sql ?? "",
-                    seeds: this.#schemaDrafts.get(this.#scopeKey)?.seeds ?? "",
-                    theme: this.theme,
-                    busy: this._schemaBusy,
-                    error: this._schemaError,
-                    status: this._schemaStatus,
-                    updateSql: (value: string) => {
-                      const draft = this.#schemaDrafts.get(this.#scopeKey);
-                      if (draft) draft.sql = value;
-                      this._schemaError = "";
-                    },
-                    updateSeeds: (value: string) => {
-                      const draft = this.#schemaDrafts.get(this.#scopeKey);
-                      if (draft) draft.seeds = value;
-                      this._schemaError = "";
-                    },
-                    generate: () => void this.#generateSeeds(),
-                    apply: () => void this.#applySchema(),
-                  }}
+                  .view=${this.#schema.view(this._settingsTab === "Schema & Seeds", this.theme)}
                 ></casl-schema-seeds>
               </casl-tabs>
             </div>

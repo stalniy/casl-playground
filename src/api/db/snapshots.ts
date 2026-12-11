@@ -13,13 +13,7 @@ export function indexedDbSnapshots(): Snapshots {
       request.onupgradeneeded = () => {
         const db = request.result;
         if (!db.objectStoreNames.contains("snapshots")) db.createObjectStore("snapshots");
-        const revisions = db.createObjectStore("revisions");
-        const cursor = request.transaction!.objectStore("snapshots").openKeyCursor();
-        cursor.onsuccess = () => {
-          if (!cursor.result) return;
-          revisions.put(crypto.randomUUID(), cursor.result.key);
-          cursor.result.continue();
-        };
+        db.createObjectStore("revisions");
       };
       request.onerror = () => reject(request.error);
       request.onsuccess = () => {

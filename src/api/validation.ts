@@ -3,8 +3,6 @@ import { z } from "zod";
 import type { ApiContext } from "./context";
 
 export const identifier = z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/);
-export const name = z.string().trim().min(1).max(80);
-export const workspaceUpdate = z.strictObject({ name });
 
 export function validate<T>(schema: z.ZodType<T>, value: unknown): T {
   const result = schema.safeParse(value);

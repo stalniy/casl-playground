@@ -108,32 +108,30 @@ function workerLock() {
 }
 
 it("reuses the live database and reads only revisions until another worker changes it", async () => {
-  const { snapshots, revisions } = memorySnapshots();
+  const { snapshots } = memorySnapshots();
   const lock = workerLock();
   const first = new PostgresSessions(snapshots, lock);
   const second = new PostgresSessions(snapshots, lock);
   await first.use("test", scenario, async () => undefined);
-  revisions.clear();
-  const legacy = new PostgresSessions(snapshots, lock);
-  const db = await legacy.use("test", scenario, async (db) => {
+  const db = await first.use("test", scenario, async (db) => {
     await db.exec("CREATE TEMP TABLE live_only (id integer)");
     return db;
   });
   vi.mocked(snapshots.read).mockClear();
   vi.mocked(snapshots.write).mockClear();
-  await legacy.use("test", scenario, async (live) => {
+  await first.use("test", scenario, async (live) => {
     expect(live).toBe(db);
     expect((await live.query("SELECT * FROM live_only")).rows).toEqual([]);
   });
   expect(snapshots.read).not.toHaveBeenCalled();
   expect(snapshots.write).not.toHaveBeenCalled();
-  await legacy.use("test", scenario, async (live, commit) => {
+  await first.use("test", scenario, async (live, commit) => {
     expect(live).toBe(db);
     await live.query("UPDATE projects SET name = 'Saved' WHERE id = 'atlas'");
     commit();
   });
   expect(snapshots.write).toHaveBeenCalledTimes(1);
-  await legacy.use("test", scenario, async (live) => {
+  await first.use("test", scenario, async (live) => {
     expect(live).toBe(db);
   });
   expect(snapshots.read).not.toHaveBeenCalled();
@@ -146,7 +144,7 @@ it("reuses the live database and reads only revisions until another worker chang
     commit();
   });
   vi.mocked(snapshots.read).mockClear();
-  await legacy.use("test", scenario, async (live) => {
+  await first.use("test", scenario, async (live) => {
     expect(live).not.toBe(db);
     expect((await live.query("SELECT name FROM projects WHERE id = 'atlas'")).rows)
       .toEqual([{ name: "External" }]);

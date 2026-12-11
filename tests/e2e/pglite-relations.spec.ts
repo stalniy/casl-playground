@@ -16,21 +16,7 @@ test("downloads the active PostgreSQL dump from the worker", async ({ actor }) =
   );
 });
 
-test("migrates stored snapshots and updates revisions only on writes", async ({ actor, page }) => {
-  await page.goto("/host/");
-  await page.evaluate(async () => {
-    await new Promise<void>((resolve, reject) => {
-      const request = indexedDB.open("casl-playground", 1);
-      request.onupgradeneeded = () => {
-        request.result.createObjectStore("snapshots").put(new Uint8Array([1, 2, 3]), "legacy/postgres-v1/abac");
-      };
-      request.onerror = () => reject(request.error);
-      request.onsuccess = () => {
-        request.result.close();
-        resolve();
-      };
-    });
-  });
+test("updates snapshot revisions only on writes and preserves saved records", async ({ actor, page }) => {
   await actor.attemptsTo(playground.open());
   const headers = await actor.answer(sessionHeaders());
   const stored = () => page.evaluate(async (key) => {
@@ -39,29 +25,17 @@ test("migrates stored snapshots and updates revisions only on writes", async ({ 
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
-    const result = await new Promise<{
-      revision: string;
-      legacyRevision: string;
-      legacy: number[];
-    }>((resolve, reject) => {
-      const tx = db.transaction(["snapshots", "revisions"]);
+    const result = await new Promise<string>((resolve, reject) => {
+      const tx = db.transaction("revisions");
       const revision = tx.objectStore("revisions").get(key);
-      const legacyRevision = tx.objectStore("revisions").get("legacy/postgres-v1/abac");
-      const legacy = tx.objectStore("snapshots").get("legacy/postgres-v1/abac");
       tx.onabort = () => reject(tx.error);
-      tx.oncomplete = () => resolve({
-        revision: revision.result,
-        legacyRevision: legacyRevision.result,
-        legacy: Array.from(legacy.result as Uint8Array),
-      });
+      tx.oncomplete = () => resolve(revision.result);
     });
     db.close();
     return result;
   }, `${headers["x-playground-session"]}/postgres-v1/${headers["x-playground-scenario"]}`);
   const initial = await stored();
-  expect(initial.revision).toEqual(expect.any(String));
-  expect(initial.legacyRevision).toEqual(expect.any(String));
-  expect(initial.legacy).toEqual([1, 2, 3]);
+  expect(initial).toEqual(expect.any(String));
   await actor.answer(apiRequest("/database"));
   expect(await stored()).toEqual(initial);
   const response = await page.evaluate(async (headers) => {
@@ -74,8 +48,7 @@ test("migrates stored snapshots and updates revisions only on writes", async ({ 
   }, headers);
   expect(response.status, response.text).toBe(201);
   const changed = await stored();
-  expect(changed.revision).not.toBe(initial.revision);
-  expect(changed.legacyRevision).toBe(initial.legacyRevision);
+  expect(changed).not.toBe(initial);
   await actor.attemptsTo(playground.open());
   const recovered = await actor.answer(apiRequest("/database"));
   expect(recovered.status).toBe(200);
