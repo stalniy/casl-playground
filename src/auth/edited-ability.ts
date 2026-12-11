@@ -1,11 +1,25 @@
 import * as casl from "@casl/ability";
+import * as ucastCore from "@ucast/core";
+import * as ucastJs from "@ucast/js";
+import * as ucastMongo from "@ucast/mongo";
+import * as ucastMongo2js from "@ucast/mongo2js";
 import { Parser } from "acorn";
 import * as ts from "typescript";
 import type { Identity, ScenarioId } from "../app/domain";
+import { abilityImportPaths } from "./ability-imports";
 import { abilityFromRules, validateRules } from "./validated-rules";
 import { EvaluationError, maxAbilitySourceLength } from "./evaluation";
 
 export { maxAbilitySourceLength } from "./evaluation";
+
+const bundledModules: Record<typeof abilityImportPaths[number], Record<string, unknown>> = {
+  "@casl/ability": { ...casl },
+  "@ucast/core": { ...ucastCore },
+  "@ucast/js": { ...ucastJs },
+  "@ucast/mongo": { ...ucastMongo },
+  "@ucast/mongo2js": { ...ucastMongo2js },
+};
+const supportedImports = `Only named imports from ${abilityImportPaths.join(", ")} are supported.`;
 
 export function compileEditedAbility(source: string, scenario: ScenarioId) {
   try {
@@ -29,27 +43,28 @@ export function compileEditedAbility(source: string, scenario: ScenarioId) {
     const program = Parser.parse(code, { ecmaVersion: "latest", sourceType: "module", locations: true });
     const edits: { start: number; end: number; text: string }[] = [];
     let entry = "";
-    const bundled = { ...casl };
     const bindings = new Map<string, unknown>();
     const nodes: unknown[] = [program];
     while (nodes.length) {
       const node = nodes.pop();
       if (!node || typeof node !== "object") continue;
       if ("type" in node && node.type === "ImportExpression")
-        throw new Error("Runtime imports are unsupported. Use named imports from @casl/ability.");
+        throw new Error(`Runtime imports are unsupported. ${supportedImports}`);
       nodes.push(...Object.values(node));
     }
     for (const statement of program.body) {
       if (statement.type === "ImportDeclaration") {
-        if (statement.source.value !== "@casl/ability"
+        const moduleName = statement.source.value;
+        if (typeof moduleName !== "string" || !Object.hasOwn(bundledModules, moduleName)
           || !statement.specifiers.length
           || statement.specifiers.some(s => s.type !== "ImportSpecifier"))
-          throw new Error("Only named imports from @casl/ability are supported.");
+          throw new Error(supportedImports);
+        const bundled = bundledModules[moduleName as typeof abilityImportPaths[number]];
         for (const s of statement.specifiers) {
           if (s.type !== "ImportSpecifier") throw new Error("Invalid import.");
           const name = s.imported.type === "Identifier" ? s.imported.name : s.imported.value;
-          if (typeof name !== "string" || !Object.hasOwn(casl, name)) throw new Error(`Unknown CASL export: ${name}.`);
-          bindings.set(s.local.name, bundled[name as keyof typeof casl]);
+          if (typeof name !== "string" || !Object.hasOwn(bundled, name)) throw new Error(`Unknown export from ${moduleName}: ${name}.`);
+          bindings.set(s.local.name, bundled[name]);
         }
         edits.push({ start: statement.start, end: statement.end, text: "" });
         continue;

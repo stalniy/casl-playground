@@ -35,6 +35,50 @@ it("accepts the CASL package import in editable policy source", () => {
     .toThrow(/Only named/);
 });
 
+it("evaluates bundled UCAST imports and aliases together with CASL", () => {
+  const source = `import { createMongoAbility } from '@casl/ability';
+    import { FieldCondition } from '@ucast/core';
+    import { interpret as matches } from '@ucast/js';
+    import { MongoQueryParser, allParsingInstructions } from '@ucast/mongo';
+    import { guard } from '@ucast/mongo2js';
+    export function rulesFor(user: User) {
+      const query = { tenantId: user.tenantId };
+      const condition = new MongoQueryParser(allParsingInstructions).parse(query);
+      if (!(condition instanceof FieldCondition) || !matches(condition, user) || !guard(query)(user))
+        throw new Error('UCAST imports failed');
+      return createMongoAbility([{ action: 'read', subject: 'Project', conditions: query }]);
+    }`;
+  const user = scenarios.find(scenario => scenario.id === "abac")!.seed.identities[0];
+  const ability = compileEditedAbility(source, "abac")(user);
+  expect(ability.can("read", subject("Project", { tenantId: user.tenantId }))).toBe(true);
+  expect(ability.can("read", subject("Project", { tenantId: "other" }))).toBe(false);
+});
+
+it.each([
+  "import { guard } from 'other-package';",
+  "import { guard } from '@ucast/sql';",
+  "import { guard } from '@ucast/mongo2js/dist/esm/index.mjs';",
+  "import { guard } from './local';",
+  "import { guard } from 'https://example.com/module.js';",
+  "import { guard } from 'toString';",
+  "import guard from '@ucast/mongo2js';",
+  "import * as mongo from '@ucast/mongo';",
+  "import '@ucast/js';",
+])("rejects imports outside the named package allowlist (%s)", (declaration) => {
+  expect(() => compileEditedAbility(`${declaration}\nexport function rulesFor() {}`, "abac"))
+    .toThrow(/Only named imports/);
+});
+
+it.each(["@casl/ability", "@ucast/core", "@ucast/js", "@ucast/mongo", "@ucast/mongo2js"])(
+  "rejects missing exports and runtime imports from %s",
+  (name) => {
+    expect(() => compileEditedAbility(`import { missing } from '${name}';\nexport function rulesFor() {}`, "abac"))
+      .toThrow(`Unknown export from ${name}: missing.`);
+    expect(() => compileEditedAbility(`export function rulesFor() { return import('${name}'); }`, "abac"))
+      .toThrow(/Runtime imports are unsupported/);
+  },
+);
+
 it("erases AppAbility definitions and annotations before evaluating rules", () => {
   const abac = scenarios.find(scenario => scenario.id === "abac")!;
   const draft = abilitySource("abac")

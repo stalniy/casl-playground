@@ -1,4 +1,5 @@
-import { editor } from "monaco-editor/editor/editor.api.js";
+import { editor, languages } from "monaco-editor/editor/editor.api.js";
+import { abilityImportPaths } from "../../auth/ability-imports";
 import { getTypeScriptWorker, typescriptDefaults, ScriptTarget, ModuleKind, ModuleResolutionKind } from "monaco-editor/languages/features/typescript/register.js";
 import "monaco-editor/languages/definitions/typescript/register.js";
 import TypeScriptWorker from "monaco-editor/language/typescript/ts.worker.js?worker";
@@ -15,6 +16,37 @@ typescriptDefaults.setCompilerOptions({
 });
 typescriptDefaults.setModeConfiguration({ completionItems: true, diagnostics: true, hovers: true });
 
+languages.registerCompletionItemProvider("typescript", {
+  triggerCharacters: ["'", "\"", "@", "/"],
+  provideCompletionItems(model, position) {
+    const prefix = model.getValueInRange({
+      startLineNumber: 1,
+      startColumn: 1,
+      endLineNumber: position.lineNumber,
+      endColumn: position.column,
+    });
+    const match = /\bimport\s+(?:type\s+)?\{[^}]*\}\s+from\s*["']([^"'\r\n]*)$/.exec(prefix);
+    if (!match) return { suggestions: [] };
+    const path = match[1];
+    const suffix = model.getLineContent(position.lineNumber).slice(position.column - 1)
+      .match(/^[\w@./-]*/)![0];
+    const range = {
+      startLineNumber: position.lineNumber,
+      startColumn: position.column - path.length,
+      endLineNumber: position.lineNumber,
+      endColumn: position.column + suffix.length,
+    };
+    return {
+      suggestions: abilityImportPaths.filter(name => name.startsWith(path)).map(name => ({
+        label: name,
+        kind: languages.CompletionItemKind.Module,
+        insertText: name,
+        range,
+      })),
+    };
+  },
+});
+
 const declarations = import.meta.glob("../../../node_modules/@{casl/ability,ucast/core,ucast/js,ucast/mongo,ucast/mongo2js}/dist/types/**/*.d.ts", {
   query: "?raw",
   eager: true,
@@ -24,8 +56,8 @@ for (const [path, content] of Object.entries(declarations)) {
   const packagePath = path.slice(path.indexOf("node_modules/"));
   typescriptDefaults.addExtraLib(content, `file:///${packagePath}`);
 }
-for (const name of ["casl/ability", "ucast/core", "ucast/js", "ucast/mongo", "ucast/mongo2js"]) {
-  typescriptDefaults.addExtraLib("export * from './dist/types/index';", `file:///node_modules/@${name}/index.d.ts`);
+for (const name of abilityImportPaths) {
+  typescriptDefaults.addExtraLib("export * from './dist/types/index';", `file:///node_modules/${name}/index.d.ts`);
 }
 typescriptDefaults.addExtraLib(`
   type UserRole = 'viewer' | 'projectAdmin' | 'workspaceAdmin';
