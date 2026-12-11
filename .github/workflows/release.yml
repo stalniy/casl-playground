@@ -26,7 +26,7 @@ jobs:
           manifest-file: .release-please-manifest.json
 
   build:
-    name: Build npm package
+    name: Build site
     runs-on: ubuntu-latest
     needs: release
     if: needs.release.outputs.release_created == 'true'
@@ -42,33 +42,31 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build
-      - name: Pack npm package
-        run: |
-          mkdir -p release-package
-          npm pack --pack-destination release-package
-      - name: Upload npm package
+      - name: Upload site
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: release-package
-          path: release-package/*.tgz
+          name: playground-site
+          path: dist
           if-no-files-found: error
 
-  publish:
-    name: Publish to npm
+  cloudflare_pages:
+    name: Deploy to Cloudflare Pages
     runs-on: ubuntu-latest
     needs: build
-    permissions:
-      contents: read
-      id-token: write
+    environment:
+      name: cloudflare-pages
     steps:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
-          registry-url: https://registry.npmjs.org
           package-manager-cache: false
-      - name: Download npm package
+      - name: Download site
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
-          name: release-package
-          path: release-package
-      - run: npm publish ./release-package/*.tgz
+          name: playground-site
+          path: dist
+      - name: Deploy to Cloudflare Pages
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4.173.1 pages deploy dist --project-name=casl-playground --branch=main
