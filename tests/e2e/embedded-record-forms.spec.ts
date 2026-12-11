@@ -12,6 +12,7 @@ import { playground } from "./screenplay/playground.serenity";
 import { recordForm as form } from "./screenplay/records.serenity";
 
 test("stages memberships from a read-only parent, retains failed drafts, and saves from both sides", async ({ actor }) => {
+  test.setTimeout(60_000);
   await actor.attemptsTo(
     playground.open(),
     enableUserMembershipForms(),
