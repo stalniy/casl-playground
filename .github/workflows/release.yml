@@ -35,12 +35,13 @@ jobs:
         with:
           ref: refs/tags/${{ needs.release.outputs.tag_name }}
           persist-credentials: false
+      - uses: pnpm/action-setup@a15d269cd4658e1107c09f1fabf4cbd7bd1f308a # v4.4.0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
-          package-manager-cache: false
-      - run: npm ci
-      - run: npm run build
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build
       - name: Pack npm package
         run: |
           mkdir -p release-package
