@@ -1,13 +1,13 @@
-import type { AnyAbility } from '@casl/ability';
-import { LitElement, html, css, nothing } from 'lit';
-import type { ScenarioId } from '../../app/domain';
-import type { Scenario } from '../../scenarios';
-import { highlighted } from '../shared/code';
-import { docsLink } from '../shared/docs-link';
-import { json } from '../shared/json';
-import type { Theme } from './chrome';
-import './ability-editor';
-import './scenario-picker';
+import type { AnyAbility } from "@casl/ability";
+import { LitElement, html, css, nothing } from "lit";
+import type { ScenarioId } from "../../app/domain";
+import type { Scenario } from "../../scenarios";
+import { highlighted } from "../shared/code";
+import { docsLink } from "../shared/docs-link";
+import { json } from "../shared/json";
+import type { Theme } from "./chrome";
+import "./ability-editor";
+import "./scenario-picker";
 
 export interface AuthorizationView {
   active: boolean;
@@ -26,7 +26,7 @@ export interface AuthorizationView {
   save: () => void;
   discard: () => void;
   restore: () => void;
-  inspect: (detail: 'rules' | 'attributes') => void;
+  inspect: (detail: "rules" | "attributes") => void;
   selectScenario: (id: ScenarioId) => boolean;
 }
 
@@ -52,7 +52,7 @@ export class Authorization extends LitElement {
             <span aria-hidden="true">{ }</span> Authorization
           </h2>
           <div class="group">
-            ${docsLink('guide/define-rules/#ability-builder-class', 'Define ability rules')}
+            ${docsLink("guide/define-rules/#ability-builder-class", "Define ability rules")}
           </div>
         </div>
         <div class="body">
@@ -63,16 +63,16 @@ export class Authorization extends LitElement {
           <div class="tab-enter">
             ${permissionSource(view)}
             <details class="code-details" @toggle=${(event: Event) => {
-            if ((event.currentTarget as HTMLDetailsElement).open) view.inspect('rules');
-          }}>
+              if ((event.currentTarget as HTMLDetailsElement).open) view.inspect("rules");
+            }}>
               <summary>Resolved CASL rules</summary>
-            <pre>${highlighted(json(view.ability.rules), 'json')}</pre>
+            <pre>${highlighted(json(view.ability.rules), "json")}</pre>
             </details>
             <details class="code-details" @toggle=${(event: Event) => {
-            if ((event.currentTarget as HTMLDetailsElement).open) view.inspect('attributes');
-          }}>
-              <summary>Resource attributes${record ? ` · ${String(record.name ?? '')}` : ''}</summary>
-            <pre>${record ? highlighted(json(record), 'json') : 'Select a resource in the application.'}</pre>
+              if ((event.currentTarget as HTMLDetailsElement).open) view.inspect("attributes");
+            }}>
+              <summary>Resource attributes${record ? ` · ${String(record.name ?? "")}` : ""}</summary>
+            <pre>${record ? highlighted(json(record), "json") : "Select a resource in the application."}</pre>
             </details>
           </div>
         </div>
@@ -96,25 +96,27 @@ export const authorizationStyle = [
   @container playground (max-width: 760px) {
     .authorize .body { resize: none; height: auto; max-height: none }
   }
-`
+`,
 ];
 
-if (!customElements.get('casl-authorization')) customElements.define('casl-authorization', Authorization);
+if (!customElements.get("casl-authorization")) customElements.define("casl-authorization", Authorization);
 
 function permissionSource(view: AuthorizationView) {
   const dirty = view.draft !== view.source;
   return html`
     <div class="code-heading group">
       <div class="group">
-        ${dirty ? html`<button
-            ?disabled=${view.saving}
-            @click=${view.discard}
-          >Discard changes</button>
-          <button
-            class="primary"
-            ?disabled=${!view.ready || view.saving}
-            @click=${view.save}
-          >Save &amp; apply</button>` : nothing}
+        ${dirty
+          ? html`<button
+              ?disabled=${view.saving}
+              @click=${view.discard}
+            >Discard changes</button>
+            <button
+              class="primary"
+              ?disabled=${!view.ready || view.saving}
+              @click=${view.save}
+            >Save &amp; apply</button>`
+          : nothing}
         ${view.edited
           ? html`
             <button
@@ -128,13 +130,17 @@ function permissionSource(view: AuthorizationView) {
     <casl-ability-editor .value=${view.draft} .applied=${view.source} .theme=${view.theme}
       @ability-input=${(event: CustomEvent<string>) => view.updateDraft(event.detail)}></casl-ability-editor>
     ${view.error ? html`<p class="policy-feedback error" role="alert">${view.error}</p>` : nothing}
-    ${view.saving ? html`<p
-        class="policy-feedback meta"
-        role="status"
-      >Saving ability…</p>` : nothing}
-    ${view.status ? html`<p
-        class="policy-feedback meta"
-        role="status"
-      >${view.status}</p>` : nothing}
+    ${view.saving
+      ? html`<p
+          class="policy-feedback meta"
+          role="status"
+        >Saving ability…</p>`
+      : nothing}
+    ${view.status
+      ? html`<p
+          class="policy-feedback meta"
+          role="status"
+        >${view.status}</p>`
+      : nothing}
   `;
 }

@@ -5,7 +5,7 @@ export async function transitionTab(
   change: () => void,
   rendered: () => Promise<unknown>,
 ) {
-  if (!region || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  if (!region || matchMedia("(prefers-reduced-motion: reduce)").matches) {
     change();
     return;
   }
@@ -17,8 +17,8 @@ export async function transitionTab(
   const to = region.getBoundingClientRect().height;
   if (Math.abs(to - from) < 1) return;
   const animation = region.animate(
-    [{ height: `${from}px`, overflow: 'clip' }, { height: `${to}px`, overflow: 'clip' }],
-    { duration: 180, easing: 'cubic-bezier(.2, .75, .35, 1)' },
+    [{ height: `${from}px`, overflow: "clip" }, { height: `${to}px`, overflow: "clip" }],
+    { duration: 180, easing: "cubic-bezier(.2, .75, .35, 1)" },
   );
   active.set(region, animation);
 }

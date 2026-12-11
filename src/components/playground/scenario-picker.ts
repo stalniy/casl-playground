@@ -1,7 +1,7 @@
-import { LitElement, html, nothing } from 'lit';
-import type { ScenarioId } from '../../app/domain';
-import { scenarios, type Scenario } from '../../scenarios';
-import { scenarioDocsLink } from '../shared/docs-link';
+import { LitElement, html, nothing } from "lit";
+import type { ScenarioId } from "../../app/domain";
+import { scenarios, type Scenario } from "../../scenarios";
+import { scenarioDocsLink } from "../shared/docs-link";
 
 export class ScenarioPicker extends LitElement {
   static properties = {
@@ -40,4 +40,4 @@ export class ScenarioPicker extends LitElement {
   }
 }
 
-if (!customElements.get('casl-scenario-picker')) customElements.define('casl-scenario-picker', ScenarioPicker);
+if (!customElements.get("casl-scenario-picker")) customElements.define("casl-scenario-picker", ScenarioPicker);

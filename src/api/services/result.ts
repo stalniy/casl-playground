@@ -1,5 +1,5 @@
 type ServiceError = {
-  kind: 'invalid' | 'forbidden' | 'conflict';
+  kind: "invalid" | "forbidden" | "conflict";
   message: string;
 };
 
@@ -9,10 +9,10 @@ export function success<T>(value: T): Result<T> {
   return { ok: true, value };
 }
 
-export function failure(kind: ServiceError['kind'], message: string): Result<never> {
+export function failure(kind: ServiceError["kind"], message: string): Result<never> {
   return { ok: false, value: { kind, message } };
 }
 
 export function forbidden() {
-  return failure('forbidden', 'You are not allowed to perform this action.');
+  return failure("forbidden", "You are not allowed to perform this action.");
 }

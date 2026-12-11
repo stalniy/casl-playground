@@ -1,8 +1,8 @@
-export const roles = ['viewer', 'projectAdmin', 'workspaceAdmin'] as const;
+export const roles = ["viewer", "projectAdmin", "workspaceAdmin"] as const;
 export type Role = typeof roles[number];
 export type ResourceType = string;
-export type Action = 'read' | 'create' | 'update' | 'delete' | 'manage';
-export type ScenarioId = 'claims' | 'actions' | 'rbac' | 'abac' | 'rebac';
+export type Action = "read" | "create" | "update" | "delete" | "manage";
+export type ScenarioId = "claims" | "actions" | "rbac" | "abac" | "rebac";
 
 export interface Identity {
   id: string;
@@ -24,12 +24,12 @@ export interface Workspace {
 
 export interface Membership {
   userId: string;
-  role: 'projectAdmin';
+  role: "projectAdmin";
 }
 
 export interface Project extends Workspace {
   workspaceId: string;
-  status: 'active' | 'planning' | 'archived';
+  status: "active" | "planning" | "archived";
   memberships: Membership[];
 }
 

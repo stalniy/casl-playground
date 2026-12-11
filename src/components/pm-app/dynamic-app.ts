@@ -1,12 +1,12 @@
-import { LitElement, html, nothing } from 'lit';
-import type { AnyAbility } from '@casl/ability';
-import type { Entity, ForeignKey } from '../../api/db/model';
-import { recordKey } from '../../api/db/model';
-import type { Identity, ScenarioId } from '../../app/domain';
-import type { RequestDraft } from '../../app/client';
-import { inspectAbility } from '../../auth/enforcement';
-import { icon } from '../shared/icon';
-import { recordTitle } from './record-title';
+import { LitElement, html, nothing } from "lit";
+import type { AnyAbility } from "@casl/ability";
+import type { Entity, ForeignKey } from "../../api/db/model";
+import { recordKey } from "../../api/db/model";
+import type { Identity, ScenarioId } from "../../app/domain";
+import type { RequestDraft } from "../../app/client";
+import { inspectAbility } from "../../auth/enforcement";
+import { icon } from "../shared/icon";
+import { recordTitle } from "./record-title";
 
 type Row = Record<string, string | number | null>;
 type Mutation = { entity: Entity; row?: Row; remove?: boolean };
@@ -22,124 +22,241 @@ export interface DynamicView {
   selectIdentity: (id: string) => void;
   request: (draft: RequestDraft, operation: string) => Promise<void>;
 }
-const routeKey = (entity: Entity, row: Row) => encodeURIComponent(JSON.stringify(recordKey(entity, row)));
-const findTarget = (entities: Entity[], fk: ForeignKey) => entities.find(entity => entity.table === fk.target);
+const routeKey = (entity: Entity, row: Row) =>
+  encodeURIComponent(JSON.stringify(recordKey(entity, row)));
+const findTarget = (entities: Entity[], fk: ForeignKey) =>
+  entities.find(entity => entity.table === fk.target);
 
 export class DynamicApp extends LitElement {
-  static properties = { view: { attribute: false }, selected: { state: true }, mutation: { state: true }, inspected: { state: true }, error: { state: true }, saving: { state: true } };
+  static properties = {
+    view: { attribute: false },
+    selected: { state: true },
+    mutation: { state: true },
+    inspected: { state: true },
+    error: { state: true },
+    saving: { state: true },
+  };
+
   view?: DynamicView;
-  selected = '';
+  selected = "";
   mutation?: Mutation;
   inspected?: { entity: Entity; row: Row };
-  error = '';
+  error = "";
   saving = false;
-  // protected createRenderRoot() { return this; }
-  get entity() { return this.view?.entities.find(entity => entity.table === this.selected) ?? this.view?.entities[0]; }
-  #can(action: 'create' | 'read' | 'update' | 'delete', entity: Entity, row?: Row) {
+
+  get entity() {
+    return (
+      this.view?.entities.find(entity => entity.table === this.selected) ?? this.view?.entities[0]
+    );
+  }
+
+  #can(action: "create" | "read" | "update" | "delete", entity: Entity, row?: Row) {
     const view = this.view!;
     return inspectAbility(view.ability, view.scenario, action, entity.name, row).allowed;
   }
+
   #open(mutation?: Mutation, inspected?: { entity: Entity; row: Row }) {
-    this.error = ''; this.mutation = mutation; this.inspected = inspected;
-    void this.updateComplete.then(() => this.querySelector<HTMLDialogElement>('.dynamic-dialog')?.showModal());
+    this.error = "";
+    this.mutation = mutation;
+    this.inspected = inspected;
+    void this.updateComplete.then(() =>
+      this.querySelector<HTMLDialogElement>(".dynamic-dialog")?.showModal());
   }
-  #close() { this.querySelector<HTMLDialogElement>('.dynamic-dialog')?.close(); this.mutation = undefined; this.inspected = undefined; this.error = ''; }
+
+  #close() {
+    this.querySelector<HTMLDialogElement>(".dynamic-dialog")?.close();
+    this.mutation = undefined;
+    this.inspected = undefined;
+    this.error = "";
+  }
+
   async #send(draft: RequestDraft, operation: string, close = true) {
-    this.saving = true; this.error = '';
-    try { await this.view!.request(draft, operation); if (close) this.#close(); }
-    catch (error) { this.error = error instanceof Error ? error.message : String(error); }
-    finally { this.saving = false; }
+    this.saving = true;
+    this.error = "";
+    try {
+      await this.view!.request(draft, operation);
+      if (close) this.#close();
+    }
+    catch (error) {
+      this.error = error instanceof Error ? error.message : String(error);
+    }
+    finally {
+      this.saving = false;
+    }
   }
+
   #related(fk: ForeignKey, row: Row) {
     const view = this.view!;
     if (fk.columns.some(column => row[column] === null)) return nothing;
     const target = findTarget(view.entities, fk);
-    if (!target) return 'Restricted record';
-    const related = view.records[target.table]?.find(candidate => fk.columns.every((column, i) => candidate[fk.targetColumns[i] || target.key[i]] === row[column]));
-    if (!related) return 'Restricted record';
+    if (!target) return "Restricted record";
+    const related = view.records[target.table]?.find(candidate =>
+      fk.columns.every(
+        (column, i) => candidate[fk.targetColumns[i] || target.key[i]] === row[column],
+      ));
+    if (!related) return "Restricted record";
     return html`<a
         class="relation-link"
         href=${`#${target.table}/${routeKey(target, related)}`}
-        @click=${(event: Event) => { event.preventDefault(); this.selected = target.table; this.#open(undefined, { entity: target, row: related }); }}
-      >${recordTitle(target, related)}</a>`;
+        @click=${(event: Event) => {
+          event.preventDefault();
+          this.selected = target.table;
+          this.#open(undefined, { entity: target, row: related });
+        }}
+      >${recordTitle(target, related)}</a
+    >`;
   }
+
   #cell(entity: Entity, column: string, row: Row) {
     const fk = entity.foreignKeys.find(fk => fk.columns.includes(column));
-    return fk ? fk.columns[0] === column ? this.#related(fk, row) : nothing : String(row[column] ?? '');
+    return fk
+      ? fk.columns[0] === column
+        ? this.#related(fk, row)
+        : nothing
+      : String(row[column] ?? "");
   }
+
   #inspectAttributes(entity: Entity, row: Row) {
     const visible = { ...row } as Record<string, unknown>;
     for (const fk of entity.foreignKeys) {
       if (fk.columns.some(column => row[column] === null)) continue;
       const target = findTarget(this.view!.entities, fk);
-      const related = target && this.view!.records[target.table]?.some(candidate =>
-        fk.columns.every((column, i) => row[column] === candidate[fk.targetColumns[i] || target.key[i]]));
-      if (!related) for (const column of fk.columns) visible[column] = 'Restricted record';
+      const related
+        = target
+          && this.view!.records[target.table]?.some(candidate =>
+            fk.columns.every(
+              (column, i) => row[column] === candidate[fk.targetColumns[i] || target.key[i]],
+            ));
+      if (!related) for (const column of fk.columns) visible[column] = "Restricted record";
     }
     return visible;
   }
+
   #fields(entity: Entity, row?: Row) {
     const view = this.view!;
     const grouped = new Set(entity.foreignKeys.flatMap(fk => fk.columns));
-    return html`${entity.columns.filter(column => !grouped.has(column.name)).map(column => html`<label>${column.name}
-        <input name=${column.name} .value=${String(row?.[column.name] ?? '')}
-          ?required=${column.notNull && column.defaultValue === null && !column.primaryKey}
-          ?disabled=${!!row && (entity.key.includes(column.name) || entity.table === 'users' && column.name === 'id')}
-          inputmode=${/INT|REAL|NUM|DEC/i.test(column.type) ? 'decimal' : 'text'}>
-      </label>`)}
-      ${entity.foreignKeys.map(fk => {
-      const target = findTarget(view.entities, fk);
-      if (!target) return nothing;
-      const options = view.records[target.table] ?? [];
-      const restricted = row && fk.columns.every(field => row[field] !== null) &&
-        !options.some(candidate => fk.columns.every((field, i) => row[field] === candidate[fk.targetColumns[i] || target.key[i]]));
-      return html`<label>${fk.columns.join(', ')} → ${target.name}
-          <select
-            name=${`fk:${fk.id}`}
-            ?required=${fk.columns.some(field => entity.columns.find(column => column.name === field)?.notNull)}
-          >
-            <option value="">None</option>
-            ${restricted ? html`<option
-                value="__preserve"
-                selected
-              >Restricted record (keep current)</option>` : nothing}
-            ${options.map(candidate => html`<option
-                value=${JSON.stringify(fk.targetColumns.map((field, i) => candidate[field || target.key[i]]))}
-                ?selected=${fk.columns.every((field, i) => row?.[field] === candidate[fk.targetColumns[i] || target.key[i]])}
-              >${recordTitle(target, candidate)}</option>`)}
-          </select>
-        </label>`;
-    })}
-      ${row ? view.entities.flatMap(child => child.foreignKeys.filter(fk => fk.target === entity.table).map(fk => {
-      const children = view.records[child.table] ?? [];
-      return html`<label>${child.name} (${fk.columns.join(', ')})
-          <select
-            multiple
-            size=${Math.min(Math.max(children.length, 2), 8)}
-            name=${`inverse:${child.table}:${fk.id}`}
-          >
-            ${children.map(candidate => html`<option
-                value=${JSON.stringify(recordKey(child, candidate))}
-                ?selected=${fk.columns.every((field, i) => candidate[field] === row[fk.targetColumns[i] || entity.key[i]])}
-              >${recordTitle(child, candidate)}</option>`)}
-          </select>
-        </label>`;
-    })) : nothing}`;
+    return html`${entity.columns
+      .filter(column => !grouped.has(column.name))
+      .map(
+        column =>
+          html`<label
+            >${column.name}
+              <input
+                name=${column.name}
+                .value=${String(row?.[column.name] ?? "")}
+                ?required=${column.notNull && column.defaultValue === null && !column.primaryKey}
+                ?disabled=${!!row
+                && (entity.key.includes(column.name)
+                  || (entity.table === "users" && column.name === "id"))}
+                inputmode=${/INT|REAL|NUM|DEC/i.test(column.type) ? "decimal" : "text"}
+              />
+            </label>`,
+      )}
+      ${entity.foreignKeys.map((fk) => {
+        const target = findTarget(view.entities, fk);
+        if (!target) return nothing;
+        const options = view.records[target.table] ?? [];
+        const restricted
+          = row
+            && fk.columns.every(field => row[field] !== null)
+            && !options.some(candidate =>
+              fk.columns.every(
+                (field, i) => row[field] === candidate[fk.targetColumns[i] || target.key[i]],
+              ));
+        return html`<label
+          >${fk.columns.join(", ")} → ${target.name}
+            <select
+              name=${`fk:${fk.id}`}
+              ?required=${fk.columns.some(
+                field => entity.columns.find(column => column.name === field)?.notNull,
+              )}
+            >
+              <option value="">None</option>
+              ${restricted
+                ? html`<option
+                    value="__preserve"
+                    selected
+                  >Restricted record (keep current)</option>`
+                : nothing}
+              ${options.map(
+                candidate =>
+                  html`<option
+                      value=${JSON.stringify(
+                        fk.targetColumns.map((field, i) => candidate[field || target.key[i]]),
+                      )}
+                      ?selected=${fk.columns.every(
+                        (field, i) =>
+                          row?.[field] === candidate[fk.targetColumns[i] || target.key[i]],
+                      )}
+                    >
+                      ${recordTitle(target, candidate)}
+                    </option>`,
+              )}
+            </select>
+          </label>`;
+      })}
+      ${row
+        ? view.entities.flatMap(child =>
+            child.foreignKeys
+              .filter(fk => fk.target === entity.table)
+              .map((fk) => {
+                const children = view.records[child.table] ?? [];
+                return html`<label
+                  >${child.name} (${fk.columns.join(", ")})
+                    <select
+                      multiple
+                      size=${Math.min(Math.max(children.length, 2), 8)}
+                      name=${`inverse:${child.table}:${fk.id}`}
+                    >
+                      ${children.map(
+                        candidate =>
+                          html`<option
+                              value=${JSON.stringify(recordKey(child, candidate))}
+                              ?selected=${fk.columns.every(
+                                (field, i) =>
+                                  candidate[field] === row[fk.targetColumns[i] || entity.key[i]],
+                              )}
+                            >
+                              ${recordTitle(child, candidate)}
+                            </option>`,
+                      )}
+                    </select>
+                  </label>`;
+              }))
+        : nothing}`;
   }
+
   async #submit(event: SubmitEvent) {
     event.preventDefault();
     const mutation = this.mutation!;
     const { entity, row } = mutation;
     if (mutation.remove) {
-      await this.#send({ method: 'DELETE', path: `/entities/${entity.table}/${routeKey(entity, row!)}` }, `delete-${entity.name}`);
+      await this.#send(
+        { method: "DELETE", path: `/entities/${entity.table}/${routeKey(entity, row!)}` },
+        `delete-${entity.name}`,
+      );
       return;
     }
     const form = event.target as HTMLFormElement;
     const data = new FormData(form);
-    const assignments = row ? this.view!.entities.flatMap(child => child.foreignKeys.filter(fk => fk.target === entity.table).map(fk => {
-      const select = form.elements.namedItem(`inverse:${child.table}:${fk.id}`) as HTMLSelectElement | null;
-      return select ? { child, fk, selected: [...select.selectedOptions].map(option => JSON.parse(option.value)) } : undefined;
-    }).filter((item): item is { child: Entity; fk: ForeignKey; selected: Row[] } => !!item)) : [];
+    const assignments = row
+      ? this.view!.entities.flatMap(child =>
+          child.foreignKeys
+            .filter(fk => fk.target === entity.table)
+            .map((fk) => {
+              const select = form.elements.namedItem(
+                `inverse:${child.table}:${fk.id}`,
+              ) as HTMLSelectElement | null;
+              return select
+                ? {
+                    child,
+                    fk,
+                    selected: [...select.selectedOptions].map(option => JSON.parse(option.value)),
+                  }
+                : undefined;
+            })
+            .filter((item): item is { child: Entity; fk: ForeignKey; selected: Row[] } => !!item))
+      : [];
     const values: Row = {};
     for (const column of entity.columns) {
       if (!data.has(column.name)) continue;
@@ -149,21 +266,43 @@ export class DynamicApp extends LitElement {
       else if (raw || column.notNull) values[column.name] = raw;
     }
     for (const fk of entity.foreignKeys) {
-      const raw = String(data.get(`fk:${fk.id}`) ?? '');
-      if (raw === '__preserve') continue;
-      const selected = raw ? JSON.parse(raw) as (string | number | null)[] : fk.columns.map(() => null);
-      fk.columns.forEach((column, i) => { values[column] = selected[i]; });
+      const raw = String(data.get(`fk:${fk.id}`) ?? "");
+      if (raw === "__preserve") continue;
+      const selected = raw
+        ? (JSON.parse(raw) as (string | number | null)[])
+        : fk.columns.map(() => null);
+      fk.columns.forEach((column, i) => {
+        values[column] = selected[i];
+      });
     }
-    const method = row ? 'PATCH' : 'POST';
-    await this.#send({ method, path: row ? `/entities/${entity.table}/${routeKey(entity, row)}` : `/entities/${entity.table}`, body: JSON.stringify(values) }, `${row ? 'update' : 'create'}-${entity.name}`, !row || !assignments.length);
+    const method = row ? "PATCH" : "POST";
+    await this.#send(
+      {
+        method,
+        path: row
+          ? `/entities/${entity.table}/${routeKey(entity, row)}`
+          : `/entities/${entity.table}`,
+        body: JSON.stringify(values),
+      },
+      `${row ? "update" : "create"}-${entity.name}`,
+      !row || !assignments.length,
+    );
     if (this.error || !row) return;
     for (const { child, fk, selected } of assignments) {
-      await this.#send({ method: 'PATCH', path: `/entities/${entity.table}/${routeKey(entity, row)}/relations/${child.table}/${fk.id}`,
-        body: JSON.stringify({ selected }) }, `assign-${child.name}`, false);
+      await this.#send(
+        {
+          method: "PATCH",
+          path: `/entities/${entity.table}/${routeKey(entity, row)}/relations/${child.table}/${fk.id}`,
+          body: JSON.stringify({ selected }),
+        },
+        `assign-${child.name}`,
+        false,
+      );
       if (this.error) return;
     }
     this.#close();
   }
+
   render() {
     const view = this.view;
     if (!view) return nothing;
@@ -174,67 +313,152 @@ export class DynamicApp extends LitElement {
         data-active=${view.active}
         aria-label="Application"
       >
-        <div class="panel-head"><h2>${icon('layout')} Application</h2></div>
-        <div class="identity"><label>Acting as <select
+        <div class="panel-head"><h2>${icon("layout")} Application</h2></div>
+        <div class="identity">
+          <label
+          >Acting as
+            <select
               aria-label="Current user"
-              @change=${(event: Event) => view.selectIdentity((event.target as HTMLSelectElement).value)}
+              @change=${(event: Event) =>
+                view.selectIdentity((event.target as HTMLSelectElement).value)}
             >
-              ${view.users.map(user => html`<option
-                  value=${user.id}
-                  ?selected=${user.id === view.user.id}
-                >${user.name} (${user.role})</option>`)}</select></label></div>
-        <div class="dynamic-layout"><nav
-            class="dynamic-nav"
-            aria-label="Entities"
-          >${view.entities.map(item => html`<button
-              aria-current=${item.table === entity?.table ? 'page' : 'false'}
-              @click=${() => { this.selected = item.table; }}
-            >${item.name}
-              <small>${view.records[item.table]?.length ?? 0}</small></button>`)}</nav>
-          <div class="dynamic-content">${entity ? html`<header class="project-list-head"><div><h3>${entity.name}</h3><p class="meta">${rows.length} visible records</p></div>
-              <button
-                class="primary"
-                ?disabled=${view.busy || !this.#can('create', entity)}
-                @click=${() => this.#open({ entity })}
-              >${icon('plus')} New ${entity.name}</button></header>
-            <div class="dynamic-table-wrap"><table class="dynamic-table"><thead><tr>${entity.columns.map(column => html`<th>${column.name}</th>`)}<th>Actions</th></tr></thead>
-                <tbody>${rows.map(row => html`<tr>${entity.columns.map(column => html`<td>${this.#cell(entity, column.name, row)}</td>`)}
-                    <td class="dynamic-actions"><button
-                        aria-label="Inspect ${entity.name}"
-                        title="Resource attributes"
-                        @click=${() => this.#open(undefined, { entity, row })}
-                      >◉</button>
-                      <button
-                        aria-label="Edit ${entity.name}"
-                        ?disabled=${!this.#can('update', entity, row)}
-                        @click=${() => this.#open({ entity, row })}
-                      >${icon('edit')}</button>
-                      <button
-                        aria-label="Delete ${entity.name}"
-                        ?disabled=${entity.table === 'users' && row.id === view.user.id || !this.#can('delete', entity, row)}
-                        @click=${() => this.#open({ entity, row, remove: true })}
-                      >${icon('delete')}</button></td></tr>`)}</tbody></table></div>` : nothing}</div></div>
+              ${view.users.map(
+                user =>
+                  html`<option value=${user.id} ?selected=${user.id === view.user.id}>
+                      ${user.name} (${user.role})
+                    </option>`,
+              )}
+            </select></label
+        >
+        </div>
+        <div class="dynamic-layout">
+          <nav class="dynamic-nav" aria-label="Entities">
+            ${view.entities.map(
+              item =>
+                html`<button
+                    aria-current=${item.table === entity?.table ? "page" : "false"}
+                    @click=${() => {
+                      this.selected = item.table;
+                    }}
+                  >
+                    ${item.name} <small>${view.records[item.table]?.length ?? 0}</small>
+                  </button>`,
+            )}
+          </nav>
+          <div class="dynamic-content">
+            ${entity
+              ? html`<header class="project-list-head">
+                  <div>
+                    <h3>${entity.name}</h3>
+                    <p class="meta">${rows.length} visible records</p>
+                  </div>
+                  <button
+                    class="primary"
+                    ?disabled=${view.busy || !this.#can("create", entity)}
+                    @click=${() => this.#open({ entity })}
+                  >
+                    ${icon("plus")} New ${entity.name}
+                  </button>
+                </header>
+                <div class="dynamic-table-wrap">
+                  <table class="dynamic-table">
+                    <thead>
+                      <tr>
+                        ${entity.columns.map(column => html`<th>${column.name}</th>`)}
+                        <th>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${rows.map(
+                        row =>
+                          html`<tr>
+                              ${entity.columns.map(
+                                column => html`<td>${this.#cell(entity, column.name, row)}</td>`,
+                              )}
+                              <td class="dynamic-actions">
+                                <button
+                                  aria-label="Inspect ${entity.name}"
+                                  title="Resource attributes"
+                                  @click=${() => this.#open(undefined, { entity, row })}
+                                >
+                                  ◉
+                                </button>
+                                <button
+                                  aria-label="Edit ${entity.name}"
+                                  ?disabled=${!this.#can("update", entity, row)}
+                                  @click=${() => this.#open({ entity, row })}
+                                >
+                                  ${icon("edit")}
+                                </button>
+                                <button
+                                  aria-label="Delete ${entity.name}"
+                                  ?disabled=${(entity.table === "users" && row.id === view.user.id)
+                                  || !this.#can("delete", entity, row)}
+                                  @click=${() => this.#open({ entity, row, remove: true })}
+                                >
+                                  ${icon("delete")}
+                                </button>
+                              </td>
+                            </tr>`,
+                      )}
+                    </tbody>
+                  </table>
+                </div>`
+              : nothing}
+          </div>
+        </div>
         <dialog
           class="modal dynamic-dialog"
-          @close=${() => { this.mutation = undefined; this.inspected = undefined; }}
+          @close=${() => {
+            this.mutation = undefined;
+            this.inspected = undefined;
+          }}
         >
-        ${this.inspected ? html`<div class="dialog-head"><h2>Resource attributes · ${recordTitle(this.inspected.entity, this.#inspectAttributes(this.inspected.entity, this.inspected.row))}</h2></div>
-          <div class="dialog-body"><pre>${JSON.stringify(this.#inspectAttributes(this.inspected.entity, this.inspected.row), null, 2)}</pre><div class="dialog-actions"><button @click=${() => this.#close()}>Close</button></div></div>` : this.mutation ? html`
-            <div class="dialog-head"><h2>${this.mutation.remove ? 'Delete' : this.mutation.row ? 'Edit' : 'New'} ${this.mutation.entity.name}</h2></div>
-            <div class="dialog-body"><form @submit=${this.#submit}>
-            ${this.mutation.remove ? html`<p>Delete this record?</p>` : this.#fields(this.mutation.entity, this.mutation.row)}
-            ${this.error ? html`<p class="error" role="alert">${this.error}</p>` : nothing}
-                <div class="dialog-actions"><button
-                    type="button"
-                    @click=${() => this.#close()}
-                  >Cancel</button>
-                  <button
-                    class=${this.mutation.remove ? 'danger' : 'primary'}
-                    ?disabled=${this.saving}
-                  >${this.mutation.remove ? 'Delete' : 'Save'}</button></div>
-              </form></div>` : nothing}
+          ${this.inspected
+            ? html`<div class="dialog-head">
+                <h2>
+                  Resource attributes ·
+                  ${recordTitle(
+                    this.inspected.entity,
+                    this.#inspectAttributes(this.inspected.entity, this.inspected.row),
+                  )}
+                </h2>
+              </div>
+              <div class="dialog-body">
+                <pre>
+${JSON.stringify(this.#inspectAttributes(this.inspected.entity, this.inspected.row), null, 2)}</pre
+                >
+                <div class="dialog-actions">
+                  <button @click=${() => this.#close()}>Close</button>
+                </div>
+              </div>`
+            : this.mutation
+              ? html` <div class="dialog-head">
+                  <h2>
+                    ${this.mutation.remove ? "Delete" : this.mutation.row ? "Edit" : "New"}
+                    ${this.mutation.entity.name}
+                  </h2>
+                </div>
+                <div class="dialog-body">
+                  <form @submit=${this.#submit}>
+                    ${this.mutation.remove
+                      ? html`<p>Delete this record?</p>`
+                      : this.#fields(this.mutation.entity, this.mutation.row)}
+                    ${this.error ? html`<p class="error" role="alert">${this.error}</p>` : nothing}
+                    <div class="dialog-actions">
+                      <button type="button" @click=${() => this.#close()}>Cancel</button>
+                      <button
+                        class=${this.mutation.remove ? "danger" : "primary"}
+                        ?disabled=${this.saving}
+                      >
+                        ${this.mutation.remove ? "Delete" : "Save"}
+                      </button>
+                    </div>
+                  </form>
+                </div>`
+              : nothing}
         </dialog>
       </section>`;
   }
 }
-if (!customElements.get('casl-dynamic-app')) customElements.define('casl-dynamic-app', DynamicApp);
+if (!customElements.get("casl-dynamic-app")) customElements.define("casl-dynamic-app", DynamicApp);

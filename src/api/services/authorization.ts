@@ -1,9 +1,9 @@
-import type { AnyAbility } from '@casl/ability';
-import type { Action, ResourceType, ScenarioId } from '../../app/domain';
-import type { DataModel } from '../db/model';
-import { inspectAbility, ruleTarget } from '../../auth/enforcement';
-import { accessibleBy } from '../db/predicate';
-import type { AbilityCheck, ExecutionTrace, PredicateTrace } from '../trace';
+import type { AnyAbility } from "@casl/ability";
+import type { Action, ResourceType, ScenarioId } from "../../app/domain";
+import type { DataModel } from "../db/model";
+import { inspectAbility, ruleTarget } from "../../auth/enforcement";
+import { accessibleBy } from "../db/predicate";
+import type { AbilityCheck, ExecutionTrace, PredicateTrace } from "../trace";
 
 export function traceAuthorization(scenario: ScenarioId, trace: ExecutionTrace, model: DataModel) {
   function check(
@@ -11,12 +11,12 @@ export function traceAuthorization(scenario: ScenarioId, trace: ExecutionTrace, 
     action: Action,
     type: ResourceType,
     resource?: object,
-    resourceState?: AbilityCheck['resourceState'],
+    resourceState?: AbilityCheck["resourceState"],
   ) {
     const result = inspectAbility(ability, scenario, action, type, resource);
-    const decision: AbilityCheck = { stage: result.call.attributes ? 'object' : 'type', ...result, resourceState };
+    const decision: AbilityCheck = { stage: result.call.attributes ? "object" : "type", ...result, resourceState };
     trace.authorization.push(decision);
-    trace.steps.push({ kind: 'check', decision });
+    trace.steps.push({ kind: "check", decision });
     return result.allowed;
   }
 
@@ -27,7 +27,7 @@ export function traceAuthorization(scenario: ScenarioId, trace: ExecutionTrace, 
       const { sql, params } = accessibleBy(ability, scenario, action, type, model);
       const target = ruleTarget(scenario, action, type);
       const filter: PredicateTrace = {
-        stage: 'sql-filter',
+        stage: "sql-filter",
         scenario,
         action,
         subject: type,
@@ -36,7 +36,7 @@ export function traceAuthorization(scenario: ScenarioId, trace: ExecutionTrace, 
         relevantRules: ability.rulesFor(target.action, target.type).map(rule => rule.origin),
       };
       trace.authorization.push(filter);
-      trace.steps.push({ kind: 'predicate', filter });
+      trace.steps.push({ kind: "predicate", filter });
       return { sql, params };
     },
   };

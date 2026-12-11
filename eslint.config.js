@@ -1,7 +1,10 @@
 import js from '@eslint/js';
+import { defineConfig } from "eslint/config";
 import html from '@html-eslint/eslint-plugin';
 import stylistic from '@stylistic/eslint-plugin';
 import ts from 'typescript-eslint';
+import { importX } from "eslint-plugin-import-x";
+import noComments from "eslint-plugin-no-comments";
 
 const htmlAttributeLayout = ['error', {
   maxLen: 100,
@@ -9,15 +12,52 @@ const htmlAttributeLayout = ['error', {
   ifAttrsMoreThan: Number.MAX_SAFE_INTEGER,
 }];
 
-export default ts.config(
-  { ignores: ['dist', 'test-results', 'playwright-report', '.agents'] },
+export default defineConfig(
+  { ignores: ['dist', 'test-results', 'playwright-report', '.agents', "node_modules", "coverage"] },
   {
     files: ['**/*.ts'],
-    extends: [js.configs.recommended, ...ts.configs.recommended],
-    plugins: { html },
+    extends: [
+      js.configs.recommended,
+      ...ts.configs.recommended,
+      stylistic.configs.customize({
+        indent: 2,
+        quotes: "double",
+        semi: true,
+        jsx: false,
+
+      }),
+      importX.flatConfigs.recommended,
+    ],
+    plugins: {
+      html,
+      'no-comments': noComments,
+      'import-x': importX,
+      '@stylistic': stylistic,
+    },
+    settings: {
+      "import-x/parsers": {
+        "@typescript-eslint/parser": [".ts", ".tsx", ".d.ts"],
+      },
+      "import-x/resolver": {
+        node: {
+          extensions: [".mjs", ".js", ".ts", ".d.ts", ".json"],
+        },
+      },
+      "import-x/extensions": [".js", ".mjs", ".jsx", ".ts", ".tsx", ".d.ts"],
+      "import-x/external-module-folders": ["node_modules", "node_modules/@types"],
+    },
     rules: {
       'html/attrs-newline': htmlAttributeLayout,
       'html/indent': ['error', 2],
+      "no-comments/disallowComments": ["error", {
+        allow: ["eslint", "TODO", "FIXME"],
+      }],
+      "@stylistic/max-len": ["error", {
+        code: 100,
+        ignoreComments: true,
+        ignoreStrings: true,
+        ignoreTemplateLiterals: true,
+      }],
     },
   },
   {

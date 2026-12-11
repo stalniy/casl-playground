@@ -1,8 +1,8 @@
-import { html, nothing } from 'lit';
-import type { HttpTrace } from '../../runtime/protocol';
-import { docsLink } from '../shared/docs-link';
-import { requestDetail, type RequestDetailView } from './request-detail';
-import { requestList } from './request-list';
+import { html, nothing } from "lit";
+import type { HttpTrace } from "../../runtime/protocol";
+import { docsLink } from "../shared/docs-link";
+import { requestDetail, type RequestDetailView } from "./request-detail";
+import { requestList } from "./request-list";
 
 interface InspectorView extends RequestDetailView {
   active: boolean;
@@ -23,7 +23,7 @@ export function inspector(view: InspectorView) {
       <div class="panel-head">
         <h2 id="inspector-heading"><span aria-hidden="true">≋</span> Request inspector</h2>
         <div class="group">
-          ${docsLink('advanced/debugging-testing/#debugging', 'Debug authorization')}
+          ${docsLink("advanced/debugging-testing/#debugging", "Debug authorization")}
           <button @click=${view.clear} ?disabled=${!view.traces.length}>Clear</button>
           <button
             class="primary"

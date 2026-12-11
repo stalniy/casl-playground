@@ -1,6 +1,6 @@
-import type { Context, Hono } from 'hono';
-import type { ExecutionTrace } from './trace';
-import type { Scenario } from '../scenarios';
+import type { Context, Hono } from "hono";
+import type { ExecutionTrace } from "./trace";
+import type { Scenario } from "../scenarios";
 
 export type Environment = {
   Bindings: { trace: ExecutionTrace };
@@ -8,7 +8,7 @@ export type Environment = {
     session: string;
     scenario: Scenario;
     identity: string;
-  }
+  };
 };
 
 export type Api = Hono<Environment>;

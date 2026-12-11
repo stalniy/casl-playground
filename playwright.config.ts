@@ -1,16 +1,16 @@
-import { defineConfig, devices } from '@playwright/test';
+import { defineConfig, devices } from "@playwright/test";
 
 export default defineConfig({
   projects: [
-    { name: 'e2e', testDir: './tests/e2e', testMatch: '**/*.spec.ts' },
+    { name: "e2e", testDir: "./tests/e2e", testMatch: "**/*.spec.ts" },
   ],
   use: {
-    ...devices['Desktop Chrome'],
+    ...devices["Desktop Chrome"],
     baseURL: `http://127.0.0.1:${process.env.CASL_E2E_PORT ?? 4173}`,
-    trace: 'retain-on-failure',
+    trace: "retain-on-failure",
   },
   webServer: {
-    command: 'node tests/serve-production.mjs',
+    command: "node tests/serve-production.mjs",
     url: `http://127.0.0.1:${process.env.CASL_E2E_PORT ?? 4173}`,
     reuseExistingServer: false,
   },

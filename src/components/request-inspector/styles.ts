@@ -1,4 +1,4 @@
-import { css } from 'lit';
+import { css } from "lit";
 
 export const requestInspectorStyles = css`
   .network { grid-column: 1 / -1 }
