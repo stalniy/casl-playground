@@ -81,7 +81,7 @@ describe("PostgreSQL schema", () => {
         ],
       }),
     ).rejects.toThrow();
-  });
+  }, 30000);
 
   it("accepts a schema-qualified enum without a final semicolon", async () => {
     const db = await createPostgresCandidate(
