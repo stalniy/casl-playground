@@ -50,6 +50,7 @@ export default defineConfig(
     rules: {
       'html/attrs-newline': htmlAttributeLayout,
       'html/indent': ['error', 2],
+      "import-x/no-unresolved": ["error", { ignore: ["^virtual:"] }],
       "no-comments/disallowComments": ["error", {
         allow: ["eslint", "TODO", "FIXME"],
       }],

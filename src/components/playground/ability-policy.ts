@@ -1,27 +1,48 @@
-import type { Identity, ScenarioId } from "../../app/domain";
-import { compileEditedAbility } from "../../auth/edited-ability";
-import type { findScenario } from "../../scenarios";
+import type { AnyAbility } from "@casl/ability";
+import type { Identity } from "../../app/domain";
+import { abilityFromRules } from "../../auth/validated-rules";
+import { executeAbility } from "../../runtime/ability-execution";
+import type { Scenario } from "../../scenarios";
 
 export class AbilityPolicy {
-  #compiled?: {
-    source: string;
-    scenario: ScenarioId;
-    define: ReturnType<typeof compileEditedAbility>;
-  };
+  #key = "";
+  #ability?: AnyAbility;
+  #job?: AbortController;
+
+  clear() {
+    this.#job?.abort();
+    this.#key = "";
+    this.#ability = undefined;
+  }
 
   resolve(
-    scenario: NonNullable<ReturnType<typeof findScenario>>,
+    scenario: Scenario,
     user: Identity,
     edited: string | null,
+    apiBase: string,
+    changed: (error?: string) => void,
   ) {
-    if (!edited) return scenario.ability(user);
-    if (this.#compiled?.source !== edited || this.#compiled.scenario !== scenario.id) {
-      this.#compiled = {
-        source: edited,
-        scenario: scenario.id,
-        define: compileEditedAbility(edited, scenario.id),
-      };
+    if (edited === null) {
+      this.clear();
+      return scenario.ability(user);
     }
-    return this.#compiled.define(user);
+    const key = JSON.stringify([scenario.id, user, edited, apiBase]);
+    if (key !== this.#key) {
+      this.clear();
+      this.#key = key;
+      const job = new AbortController();
+      this.#job = job;
+      void executeAbility(edited, scenario.id, user, apiBase, job.signal).then(
+        (rules) => {
+          if (job.signal.aborted || this.#key !== key) return;
+          this.#ability = abilityFromRules(rules, scenario.id);
+          changed();
+        },
+        (error) => {
+          if (!job.signal.aborted && this.#key === key) changed(error.message);
+        },
+      );
+    }
+    return this.#ability ?? abilityFromRules([], scenario.id);
   }
 }

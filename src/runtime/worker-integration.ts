@@ -1,3 +1,6 @@
+import executionBundle from "virtual:ability-worker";
+import { executionPath } from "./ability-execution";
+import { requestEvaluator } from "./ability-bridge";
 import { Hono } from "hono";
 import { handle } from "@hono/service-worker";
 import { createApi } from "../api/routes";
@@ -63,7 +66,10 @@ export function createPlaygroundFetchHandler(
     const request = c.req.raw;
     const actual: ExecutionTrace = { steps: [], authorization: [], sql: [] };
     const original = event.clientId ? request.clone() : undefined;
-    const response = await api.fetch(request, { trace: actual });
+    const response = await api.fetch(request, {
+      trace: actual,
+      evaluate: requestEvaluator(worker, event.clientId, base, request.signal),
+    });
     response.headers.set("x-casl-playground", "1");
     response.headers.set("cache-control", "no-store");
     response.headers.set(
@@ -89,6 +95,16 @@ export function createPlaygroundFetchHandler(
     const url = new URL(event.request.url);
     if (url.origin !== origin || (url.pathname !== base && !url.pathname.startsWith(`${base}/`)))
       return false;
+    if (url.pathname === `${base}${executionPath}`) {
+      event.respondWith(new Response(executionBundle, {
+        headers: {
+          "content-type": "text/javascript; charset=utf-8",
+          "content-security-policy": "default-src 'none'; script-src 'unsafe-eval'; connect-src 'none'; worker-src 'none'",
+          "cache-control": "no-store",
+        },
+      }));
+      return true;
+    }
     dispatch(event);
     return true;
   };

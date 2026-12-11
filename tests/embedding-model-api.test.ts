@@ -26,7 +26,9 @@ it("validates declarations without replacing data and preserves comments through
     ...(data ? { body: JSON.stringify(data) } : {}),
   }), { trace: { sql: [], steps: [], authorization: [] } });
   const model = async () => await (await request("/model")).json() as DataModel;
-  expect((await model()).entities.flatMap(entity => entity.embeddings ?? [])).toHaveLength(2);
+  const initialModel = await model();
+  expect(initialModel.entities.flatMap(entity => entity.embeddings ?? [])).toHaveLength(1);
+  expect(initialModel.entities.find(entity => entity.table === "users")?.embeddings).toEqual([]);
   const before = values.get("embeddings/postgres-v1/abac");
   for (const [path, method] of [["/model/validate", "POST"], ["/model", "PUT"]]) {
     const result = await request(path, method, {
@@ -59,5 +61,7 @@ it("validates declarations without replacing data and preserves comments through
   api = createApi("/api", new PostgresSessions(snapshots));
   expect((await model()).entities.flatMap(entity => entity.embeddings ?? [])).toEqual([]);
   expect((await request("/reset", "POST")).status).toBe(204);
-  expect((await model()).entities.flatMap(entity => entity.embeddings ?? [])).toHaveLength(2);
+  const resetModel = await model();
+  expect(resetModel.entities.flatMap(entity => entity.embeddings ?? [])).toHaveLength(1);
+  expect(resetModel.entities.find(entity => entity.table === "users")?.embeddings).toEqual([]);
 }, 30000);

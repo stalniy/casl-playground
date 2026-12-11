@@ -40,7 +40,9 @@ export const editorLanguage = () => {
       monaco: typeof import("monaco-editor/editor/editor.api.js");
     }
   ).monaco;
-  return monaco.editor.getModels()[0].getLanguageId();
+  const editor = monaco.editor.getEditors().find(item =>
+    (item.getDomNode()?.getRootNode() as ShadowRoot)?.host?.localName === "casl-ability-editor");
+  return editor?.getModel()?.getLanguageId();
 };
 
 export const registerColorCompletion = () => {
