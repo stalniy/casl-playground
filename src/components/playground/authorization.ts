@@ -1,6 +1,6 @@
 import type { AnyAbility } from '@casl/ability';
 import { LitElement, html, css, nothing } from 'lit';
-import type { Project, ScenarioId, Workspace } from '../../app/domain';
+import type { ScenarioId } from '../../app/domain';
 import type { Scenario } from '../../scenarios';
 import { highlighted } from '../shared/code';
 import { docsLink } from '../shared/docs-link';
@@ -8,14 +8,13 @@ import { json } from '../shared/json';
 import type { Theme } from './chrome';
 import './ability-editor';
 import './scenario-picker';
-import { AbilityEditor } from './ability-editor';
 
 export interface AuthorizationView {
   active: boolean;
   ready: boolean;
   ability: AnyAbility;
   scenario: Scenario;
-  record?: Project | Workspace;
+  record?: Record<string, unknown>;
   source: string;
   draft: string;
   theme: Theme;
@@ -72,7 +71,7 @@ export class Authorization extends LitElement {
             <details class="code-details" @toggle=${(event: Event) => {
             if ((event.currentTarget as HTMLDetailsElement).open) view.inspect('attributes');
           }}>
-              <summary>Resource attributes${record ? ` · ${record.name}` : ''}</summary>
+              <summary>Resource attributes${record ? ` · ${String(record.name ?? '')}` : ''}</summary>
             <pre>${record ? highlighted(json(record), 'json') : 'Select a resource in the application.'}</pre>
             </details>
           </div>

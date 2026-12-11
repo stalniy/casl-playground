@@ -1,6 +1,5 @@
 import type { Identity, ScenarioId, UserDirectory } from '../../app/domain';
 import type { createDbAdapter } from '../db/createDbAdapter';
-import { validatePolicyForUsers } from './policy';
 import { failure, success, type Result } from './result';
 
 export function userDirectoryService(q: ReturnType<typeof createDbAdapter>, scenario: ScenarioId, commit: () => void) {
@@ -19,7 +18,7 @@ export function userDirectoryService(q: ReturnType<typeof createDbAdapter>, scen
     list(): Result<UserDirectory> {
       return success({
         users: listUsers(),
-        tenants: q.findAll<{ id: string }>('SELECT id FROM tenants ORDER BY id').map(tenant => tenant.id),
+        tenants: q.findAll<{ tenantId: string }>('SELECT DISTINCT tenantId FROM users ORDER BY tenantId').map(tenant => tenant.tenantId),
       });
     },
 
@@ -32,10 +31,7 @@ export function userDirectoryService(q: ReturnType<typeof createDbAdapter>, scen
       if (!tenants.length) return failure('invalid', 'Choose a tenant from this scenario.');
 
       const user = { id: crypto.randomUUID(), ...data };
-      if (source) {
-        const validation = validatePolicyForUsers(source, scenario, [user]);
-        if (!validation.ok) return validation;
-      }
+      void source;
       q.run('INSERT INTO users (id, name, role, tenantId) VALUES (?, ?, ?, ?)', [user.id, user.name, user.role, user.tenantId]);
       commit();
       return success(user);

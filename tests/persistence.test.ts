@@ -111,5 +111,5 @@ it('migrates a legacy relationship snapshot and preserves SQL memberships', asyn
     db.exec('SELECT COUNT(*) FROM playground_policy')[0].values[0][0],
   ]);
   expect(result).toEqual(['Saved project', 2, ['id', 'name', 'tenantId', 'workspaceId', 'status'], 0]);
-  expect(values.has('legacy/v2/abac')).toBe(true);
+  expect(values.has('legacy/v3/abac')).toBe(true);
 });

@@ -1,5 +1,5 @@
 import { subject, type AnyAbility } from '@casl/ability';
-import type { Action, Project, ResourceType, ScenarioId, Workspace } from '../app/domain';
+import type { Action, ResourceType, ScenarioId } from '../app/domain';
 
 export function ruleTarget(scenario: ScenarioId, action: Action, type: ResourceType) {
   if (scenario !== 'claims') return { action, type };
@@ -13,7 +13,7 @@ export function inspectAbility(
   scenario: ScenarioId,
   action: Action,
   type: ResourceType,
-  record?: Workspace | Project,
+  record?: object,
 ) {
   const target = ruleTarget(scenario, action, type);
   const attributes = record && scenario !== 'claims' ? { ...record } : undefined;
@@ -22,7 +22,7 @@ export function inspectAbility(
   return {
     action,
     subject: type,
-    resourceId: record?.id,
+    resourceId: 'id' in (record ?? {}) ? (record as { id?: unknown }).id : undefined,
     call: { ...target, attributes },
     allowed: !!matching && !matching.inverted,
     matchingRule: matching?.origin,

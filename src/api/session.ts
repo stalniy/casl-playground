@@ -4,20 +4,20 @@ import type { Identity } from '../app/domain';
 import { compileEditedAbility } from '../auth/edited-ability';
 import { createDbAdapter } from './db/createDbAdapter';
 import { exportDatabase } from './db/schema';
+import { introspect } from './db/model';
 import type { DatabaseSessions } from './db/session-store';
 import { traceAuthorization } from './services/authorization';
 import type { ApiContext } from './context';
 import { policyService } from './services/policy';
-import { projectService } from './services/project';
+import { entitiesService } from './services/entities';
 import { success, type Result } from './services/result';
 import { userDirectoryService } from './services/user-directory';
-import { workspaceService } from './services/workspace';
 
 type RequestServices = {
   ability: AnyAbility;
   user: Identity;
-  projects: ReturnType<typeof projectService>;
-  workspaces: ReturnType<typeof workspaceService>;
+  entities: ReturnType<typeof entitiesService>;
+  db: import('sql.js').Database;
   users: ReturnType<typeof userDirectoryService>;
   policy: ReturnType<typeof policyService>;
   exportSnapshot: () => Result<Uint8Array>;
@@ -36,23 +36,26 @@ export function bindSession(sessions: DatabaseSessions) {
     return sessions.use(c.get('session'), scenario, (db, commit) => {
       const trace = c.env.trace;
       const q = createDbAdapter(db, trace.sql, statement => trace.steps.push({ kind: 'sql', statement }));
+      const model = introspect(db);
       const users = userDirectoryService(q, scenario.id, commit);
       const requested = c.get('identity');
       const identity = users.findIdentity(requested);
       trace.steps.push({ kind: 'identity', requested, user: identity.ok ? identity.value : null });
-      const user = unwrap(identity);
+      const control = ['/users', '/model', '/ability'].some(path => c.req.path.endsWith(path));
+      const user = identity.ok ? identity.value : control ? users.listUsers()[0] : undefined;
+      if (!user) throw new HTTPException(400, { message: control ? 'A scenario needs at least one User.' : 'Unknown simulated identity.' });
 
-      const policy = policyService(db, q, scenario.id, commit, users.listUsers);
+      const policy = policyService(db, q, scenario.id, commit, users.listUsers, model);
       const defineAbility = policy.source ? compileEditedAbility(policy.source, scenario.id) : scenario.ability;
       const ability = defineAbility(user);
-      const authorization = traceAuthorization(scenario.id, trace);
+      const authorization = traceAuthorization(scenario.id, trace, model);
 
       // Map failures before the database session can persist a snapshot.
       return unwrap(work({
         ability,
         user,
-        projects: projectService(q, authorization, commit),
-        workspaces: workspaceService(q, authorization, commit, users),
+        entities: entitiesService(db, q, model, authorization, ability, user, commit),
+        db,
         users,
         policy,
         exportSnapshot: () => success(exportDatabase(db)),

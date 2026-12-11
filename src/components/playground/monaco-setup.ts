@@ -64,7 +64,7 @@ export interface MonacoHandle {
   dispose(): void;
 }
 
-export function mountMonaco(container: HTMLElement, value: string, theme: 'light' | 'dark', onInput: (value: string) => void, onLanguageError: (message: string) => void): MonacoHandle {
+export function mountMonaco(container: HTMLElement, value: string, theme: 'light' | 'dark', onInput: (value: string) => void, onLanguageError: (message: string) => void, language = 'typescript'): MonacoHandle {
   editor.setTheme(`casl-${theme}`);
   const overflow = document.createElement('div');
   overflow.className = `monaco-editor casl-monaco-overflow ${theme === 'dark' ? 'vs-dark' : 'vs'}`;
@@ -75,7 +75,7 @@ export function mountMonaco(container: HTMLElement, value: string, theme: 'light
   const popupColors = document.createElement('style');
   overflow.append(popupStyles, popupColors);
   document.body.append(overflow);
-  const model = editor.createModel(value, 'plaintext', Uri.parse(`file:///casl-playground/ability-${crypto.randomUUID()}.ts`));
+  const model = editor.createModel(value, language === 'typescript' ? 'plaintext' : language, Uri.parse(`file:///casl-playground/editor-${crypto.randomUUID()}.${language === 'sql' ? 'sql' : language === 'json' ? 'json' : 'ts'}`));
   const instance = editor.create(container, {
     model,
     automaticLayout: true,
@@ -147,7 +147,7 @@ export function mountMonaco(container: HTMLElement, value: string, theme: 'light
   });
   let disposed = false;
   // The editor is already usable. Language registration and its worker begin after the first paint.
-  requestAnimationFrame(() => {
+  if (language === 'typescript') requestAnimationFrame(() => {
     if (disposed) return;
     void import('./monaco-typescript').then(async module => {
       if (disposed) return;

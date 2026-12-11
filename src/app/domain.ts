@@ -1,13 +1,13 @@
 export const roles = ['viewer', 'projectAdmin', 'workspaceAdmin'] as const;
 export type Role = typeof roles[number];
-export type ResourceType = 'Project' | 'Workspace';
+export type ResourceType = string;
 export type Action = 'read' | 'create' | 'update' | 'delete' | 'manage';
 export type ScenarioId = 'claims' | 'actions' | 'rbac' | 'abac' | 'rebac';
 
 export interface Identity {
   id: string;
   name: string;
-  role: Role;
+  role: string;
   tenantId: string;
 }
 

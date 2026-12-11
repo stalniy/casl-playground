@@ -84,9 +84,9 @@ export class AbilityEditor extends LitElement {
       <div class="mount" aria-label="Ability definition editor"></div>
       ${this.#error
           ? html`
-              <p class="feedback error" role="alert">Editor failed to load: ${this.#error}</p>
+            <p class="feedback error" role="alert">Editor failed to load: ${this.#error}</p>
               <pre><code>${this.applied}</code></pre>
-              <button type="button" @click=${() => void this.#mount()}>Retry editor</button>
+            <button type="button" @click=${() => void this.#mount()}>Retry editor</button>
             `
           : nothing
       }

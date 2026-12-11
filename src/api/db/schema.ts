@@ -2,7 +2,7 @@ import type { Database } from 'sql.js';
 import type { Identity, ScenarioId, Seed } from '../../app/domain';
 import { compileEditedAbility } from '../../auth/edited-ability';
 
-export const schemaVersion = 2;
+export const schemaVersion = 3;
 
 export function initializeDatabase(db: Database, seed: Seed) {
   db.exec(`
