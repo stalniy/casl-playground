@@ -13,7 +13,7 @@ export async function validatePolicyForUsers(
   model: DataModel,
   db: PGlite,
 ) {
-  const define = compileEditedAbility(source, scenario);
+  const define = compileEditedAbility(source);
   for (const user of users) {
     const ability = define(user);
     for (const entity of model.entities) {

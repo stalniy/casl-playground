@@ -37,7 +37,7 @@ async function requestServices(
   const ability = control
     ? (scenario.id === "claims" ? new Ability<string>() : createMongoAbility())
     : await cache.ability(user, () => policy.source !== null
-        ? compileEditedAbility(policy.source, scenario.id)(user)
+        ? compileEditedAbility(policy.source)(user)
         : scenario.ability(user));
   const auth = traceAuthorization(scenario.id, trace, model);
   return {

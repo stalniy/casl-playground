@@ -51,7 +51,7 @@ function traceStep(step: ExecutionStep, trace: HttpTrace) {
       const subject = call.attributes ? `subject(${JSON.stringify(call.type)}, resource)` : JSON.stringify(call.type);
       const source = `ability.can(${JSON.stringify(call.action)}, ${subject}) // ${decision.allowed}`;
       const uiPermission = decision.purpose === "ui-permission";
-      const title = uiPermission ? "CASL · UI permission" : decision.stage === "type" ? "CASL · Type check" : `CASL · ${decision.resourceState ?? "Record check"}`;
+      const title = uiPermission ? "CASL · UI permission" : decision.stage === "type" ? "CASL · Type check" : "CASL · Record check";
       return html`
         <div class="trace-step-head"><h3>${title}</h3>
           <span class=${uiPermission ? "pill" : `pill ${decision.allowed ? "good" : "bad"}`}>${uiPermission ? (decision.allowed ? "Enabled" : "Disabled") : (decision.allowed ? "Allowed" : "Denied")}</span>

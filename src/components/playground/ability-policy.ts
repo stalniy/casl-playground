@@ -1,11 +1,10 @@
-import type { Identity, ScenarioId } from "../../app/domain";
+import type { Identity } from "../../app/domain";
 import { compileEditedAbility } from "../../auth/edited-ability";
 import type { findScenario } from "../../scenarios";
 
 export class AbilityPolicy {
   #compiled?: {
     source: string;
-    scenario: ScenarioId;
     define: ReturnType<typeof compileEditedAbility>;
   };
 
@@ -15,11 +14,10 @@ export class AbilityPolicy {
     edited: string | null,
   ) {
     if (!edited) return scenario.ability(user);
-    if (this.#compiled?.source !== edited || this.#compiled.scenario !== scenario.id) {
+    if (this.#compiled?.source !== edited) {
       this.#compiled = {
         source: edited,
-        scenario: scenario.id,
-        define: compileEditedAbility(edited, scenario.id),
+        define: compileEditedAbility(edited),
       };
     }
     return this.#compiled.define(user);

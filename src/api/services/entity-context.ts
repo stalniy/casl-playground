@@ -57,7 +57,7 @@ export function entityContext(
       hydrated[child.table] = rows;
       if (short) hydrated[short] = rows;
     }
-    return auth.check(ability, action, entity.name, hydrated, undefined, row, purpose);
+    return auth.check(ability, action, entity.name, hydrated, row, purpose);
   };
   const permitUpdate = async (entity: Entity, current: Row, proposed: Row, message: string) => {
     if (!await permit("update", entity, current) || !await permit("update", entity, proposed))

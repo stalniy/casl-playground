@@ -5,7 +5,7 @@ import * as ucastJs from "@ucast/js";
 import * as ucastMongo from "@ucast/mongo";
 import * as ucastMongo2js from "@ucast/mongo2js";
 import { typescript as ts } from "monaco-editor/languages/features/typescript/lib/typescriptServices.js";
-import type { Identity, ScenarioId } from "../app/domain";
+import type { Identity } from "../app/domain";
 
 export const maxAbilitySourceLength = 12_000;
 export type EditedAbility = (identity: Identity) => AnyAbility;
@@ -73,7 +73,7 @@ function blockedGlobal(name: string) {
   });
 }
 
-export function compileEditedAbility(source: string, scenario: ScenarioId): EditedAbility {
+export function compileEditedAbility(source: string): EditedAbility {
   if (source.length > maxAbilitySourceLength)
     throw new Error("The ability definition exceeds the editor limit.");
   const transpiled = ts.transpileModule(source, {
@@ -102,8 +102,7 @@ export function compileEditedAbility(source: string, scenario: ScenarioId): Edit
   const define = new Function(...bindings.keys(), `return (function () {
     "use strict";
     ${transpiled.outputText}
-    return typeof rulesFor === "function" ? rulesFor
-      : typeof ${scenario} === "function" ? ${scenario} : undefined;
+    return typeof rulesFor === "function" ? rulesFor : undefined;
   })();`)(...bindings.values()) as EditedAbility | undefined;
   if (typeof define !== "function")
     throw new Error("Keep the exported function named rulesFor.");

@@ -1,8 +1,7 @@
 import { LitElement, html, css, nothing } from "lit";
 import { repeat } from "lit/directives/repeat.js";
-import type { RecordDraft } from "../../api/services/embedded-save";
 import type { AnyAbility } from "@casl/ability";
-import type { Entity, ForeignKey } from "../../api/db/model";
+import type { Entity, ForeignKey, Row } from "../../api/db/model";
 import { recordKey } from "../../api/db/model";
 import type { Identity, ScenarioId } from "../../app/domain";
 import type { RequestDraft } from "../../app/client";
@@ -10,18 +9,9 @@ import { inspectAbility } from "../../auth/enforcement";
 import { sharedStyles, panelStyles, dialogStyles } from "../shared/styles";
 import { icon } from "../shared/icon";
 import { recordTitle } from "./record-title";
+import { RecordForm, fieldName, type FormNode } from "./record-form";
+import { matchesReference } from "./references";
 
-type Row = Record<string, string | number | null>;
-type FormNode = {
-  id: number;
-  entity: Entity;
-  row?: Row;
-  bound?: ForeignKey;
-  parent?: FormNode;
-  removed?: boolean;
-  sections: { field: string; child: Entity; fk: ForeignKey; nodes: FormNode[] }[];
-};
-const fieldName = (node: FormNode, field: string) => node.bound ? `${node.id}:${field}` : field;
 type Mutation = { entity: Entity; row?: Row; remove?: boolean };
 export interface DynamicView {
   active: boolean;
@@ -89,8 +79,7 @@ export class DynamicApp extends LitElement {
   inspected?: { entity: Entity; row: Row };
   error = "";
   saving = false;
-  #form?: FormNode;
-  #nextId = 0;
+  #form?: RecordForm;
 
   get entity() {
     return (
@@ -109,7 +98,12 @@ export class DynamicApp extends LitElement {
   #open(mutation?: Mutation, inspected?: { entity: Entity; row: Row }) {
     this.error = "";
     this.mutation = mutation;
-    this.#form = mutation && this.#node(mutation.entity, mutation.row);
+    this.#form = mutation && new RecordForm(
+      this.view!.entities,
+      this.view!.records,
+      mutation.entity,
+      mutation.row,
+    );
     this.inspected = inspected;
     void this.updateComplete.then(() =>
       this.renderRoot.querySelector<HTMLDialogElement>(".dynamic-dialog")?.showModal());
@@ -122,12 +116,12 @@ export class DynamicApp extends LitElement {
     this.error = "";
   }
 
-  async #send(draft: RequestDraft, operation: string, close = true) {
+  async #send(draft: RequestDraft, operation: string) {
     this.saving = true;
     this.error = "";
     try {
       await this.view!.request(draft, operation);
-      if (close) this.#close();
+      this.#close();
     }
     catch (error) {
       this.error = error instanceof Error ? error.message : String(error);
@@ -143,9 +137,7 @@ export class DynamicApp extends LitElement {
     const target = findTarget(view.entities, fk);
     if (!target) return "Restricted record";
     const related = view.records[target.table]?.find(candidate =>
-      fk.columns.every(
-        (column, i) => candidate[fk.targetColumns[i] || target.key[i]] === row[column],
-      ));
+      matchesReference(fk, row, target, candidate));
     if (!related) return "Restricted record";
     return html`<a
         class="relation-link"
@@ -177,9 +169,7 @@ export class DynamicApp extends LitElement {
       const related
         = target
           && this.view!.records[target.table]?.some(candidate =>
-            fk.columns.every(
-              (column, i) => row[column] === candidate[fk.targetColumns[i] || target.key[i]],
-            ));
+            matchesReference(fk, row, target, candidate));
       if (!related) for (const column of fk.columns) visible[column] = "Restricted record";
     }
     return visible;
@@ -242,9 +232,7 @@ export class DynamicApp extends LitElement {
             = row
               && fk.columns.every(field => row[field] !== null)
               && !options.some(candidate =>
-                fk.columns.every(
-                  (field, i) => row[field] === candidate[fk.targetColumns[i] || target.key[i]],
-                ));
+                matchesReference(fk, row, target, candidate));
           return html`<label
             >${fk.columns.join(", ")} → ${target.name}${fk.id === node.bound?.id ? " (enclosing parent)" : ""}
               <select
@@ -281,36 +269,7 @@ export class DynamicApp extends LitElement {
       </fieldset>`;
   }
 
-  #node(
-    entity: Entity,
-    row?: Row,
-    path: string[] = [],
-    bound?: ForeignKey,
-    parent?: FormNode,
-  ): FormNode {
-    const nextPath = [...path, entity.table];
-    const node: FormNode = { id: ++this.#nextId, entity, row, bound, parent, sections: [] };
-    for (const embedding of entity.embeddings ?? []) {
-      const child = this.view!.entities.find(item => item.table === embedding.table)!;
-      if (nextPath.includes(child.table)) continue;
-      for (const fk of child.foreignKeys.filter(item => embedding.foreignKeys.includes(item.id))) {
-        const records = row
-          ? (this.view!.records[child.table] ?? []).filter(candidate =>
-              fk.columns.every((field, i) => candidate[field] === row[fk.targetColumns[i]]))
-          : [];
-        node.sections.push({
-          field: embedding.field,
-          child,
-          fk,
-          nodes: records.map(record => this.#node(child, record, nextPath, fk, node)),
-        });
-      }
-    }
-    return node;
-  }
-
-  #formFields(node: FormNode, path: string[] = []): unknown {
-    const nextPath = [...path, node.entity.table];
+  #formFields(node: FormNode): unknown {
     return html`${this.#fields(node)}${node.sections.map(section => html`
       <fieldset class="embedded-section">
         <legend>${section.field}${node.sections.filter(item => item.field === section.field).length > 1 ? ` (${section.fk.columns.join(", ")})` : ""}</legend>
@@ -319,7 +278,7 @@ export class DynamicApp extends LitElement {
           : html`
             <fieldset class="embedded-record">
               <legend>${child.row ? child.entity.name : `New ${child.entity.name}`}</legend>
-              ${this.#formFields(child, nextPath)}
+              ${this.#formFields(child)}
               <button
                 type="button"
                 ?disabled=${!!child.row && !this.#can("delete", child.entity, child.row)}
@@ -331,52 +290,11 @@ export class DynamicApp extends LitElement {
             </fieldset>
         `)}
         <button type="button" ?disabled=${!this.#can("create", section.child)} @click=${() => {
-          section.nodes.push(this.#node(section.child, undefined, nextPath, section.fk, node));
+          this.#form!.add(node, section);
           this.requestUpdate();
         }}>Add ${section.child.name}</button>
       </fieldset>
     `)}`;
-  }
-
-  #draft(node: FormNode, data: FormData): RecordDraft {
-    const { entity, row } = node;
-    if (node.removed) return { action: "delete", key: recordKey(entity, row!) as Row };
-    const values: Row = {};
-    for (const column of entity.columns) {
-      const name = fieldName(node, column.name);
-      if (!data.has(name)) continue;
-      const raw = String(data.get(name));
-      if (!raw && column.defaultValue !== null && !row) continue;
-      if (!raw && !column.notNull) values[column.name] = null;
-      else if (/INT|REAL|NUM|DEC/i.test(column.type) && raw) values[column.name] = Number(raw);
-      else values[column.name] = raw;
-    }
-    for (const fk of entity.foreignKeys) {
-      const name = fieldName(node, `fk:${fk.id}`);
-      if (!data.has(name)) continue;
-      const raw = String(data.get(name));
-      if (raw === "__preserve") continue;
-      const selected = raw
-        ? JSON.parse(raw) as (string | number | null)[]
-        : fk.columns.map(() => null);
-      fk.columns.forEach((column, i) => {
-        values[column] = selected[i];
-      });
-    }
-    const changed = Object.fromEntries(Object.entries(values)
-      .filter(([field, value]) => !row || row[field] !== value));
-    return {
-      action: row ? "update" : "create",
-      ...(row ? { key: recordKey(entity, row) as Row } : {}),
-      ...(Object.keys(changed).length ? { data: changed } : {}),
-      children: node.sections.map(section => ({
-        field: section.field,
-        foreignKey: section.fk.id,
-        operations: section.nodes.filter(child => !child.removed || child.row)
-          .map(child => this.#draft(child, data))
-          .filter(op => op.action !== "update" || op.data || op.children?.some(section => section.operations.length)),
-      })).filter(section => section.operations.length),
-    };
   }
 
   async #submit(event: SubmitEvent) {
@@ -394,7 +312,7 @@ export class DynamicApp extends LitElement {
     await this.#send({
       method: "POST",
       path: `/entities/${entity.table}/save`,
-      body: JSON.stringify(this.#draft(this.#form!, new FormData(form))),
+      body: JSON.stringify(this.#form!.draft(new FormData(form))),
     }, `save-${entity.name}`);
   }
 
@@ -541,7 +459,7 @@ ${JSON.stringify(this.#inspectAttributes(this.inspected.entity, this.inspected.r
                   >
                     ${this.mutation.remove
                       ? html`<p>Delete this record?</p>`
-                      : this.#formFields(this.#form!)}
+                      : this.#formFields(this.#form!.root)}
                     ${this.error
                       ? html`<p
                           id="form-error"

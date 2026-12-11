@@ -1,4 +1,4 @@
-import { editor, languages, Uri } from "monaco-editor/editor/editor.api.js";
+import { editor, languages } from "monaco-editor/editor/editor.api.js";
 import { abilityImportPaths } from "../../auth/ability-imports";
 import { getTypeScriptWorker, typescriptDefaults, ScriptTarget, ModuleKind, ModuleResolutionKind } from "monaco-editor/languages/features/typescript/register.js";
 import "monaco-editor/languages/definitions/typescript/register.js";
@@ -81,35 +81,5 @@ export async function enableTypeScript(model: editor.ITextModel) {
       if (error !== "TypeScript not registered!" || attempt === 99) throw error;
       await new Promise(resolve => setTimeout(resolve, 50));
     }
-  }
-}
-
-export async function transpileTypeScript(source: string) {
-  const model = editor.createModel(source, "plaintext", Uri.parse(
-    `file:///casl-playground/transpile-${crypto.randomUUID()}.ts`,
-  ));
-  try {
-    await enableTypeScript(model);
-    const worker = await getTypeScriptWorker();
-    const service = await worker(model.uri);
-    const file = model.uri.toString();
-    const diagnostics = await service.getSyntacticDiagnostics(file);
-    const diagnostic = diagnostics.find(item => item.category === 1);
-    if (diagnostic) {
-      const position = model.getPositionAt(diagnostic.start ?? 0);
-      const message = (value: string | { messageText: string; next?: unknown[] }): string => {
-        if (typeof value === "string") return value;
-        return [value.messageText, ...(value.next ?? []).map(item =>
-          message(item as Parameters<typeof message>[0]))].join("\n");
-      };
-      throw new Error(`${message(diagnostic.messageText)} (${position.lineNumber}:${position.column})`);
-    }
-    const output = await service.getEmitOutput(file);
-    const javascript = output.outputFiles.find(file => file.name.endsWith(".js"));
-    if (output.emitSkipped || !javascript) throw new Error("Ability transpilation produced no JavaScript.");
-    return javascript.text;
-  }
-  finally {
-    model.dispose();
   }
 }

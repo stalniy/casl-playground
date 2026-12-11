@@ -6,7 +6,6 @@ export type AbilityDecision = ReturnType<typeof inspectAbility>;
 export type AbilityCheck = AbilityDecision & {
   stage: "type" | "object";
   purpose?: "ui-permission";
-  resourceState?: "Current record" | "Proposed record";
 };
 
 export interface PredicateTrace {
