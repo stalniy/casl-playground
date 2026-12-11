@@ -1,6 +1,7 @@
 import { html } from "lit";
 import { keyed } from "lit/directives/keyed.js";
 import type { HttpTrace } from "../../runtime/protocol";
+import "../shared/tabs";
 import { executionTimeline, statusPill } from "./execution-timeline";
 import { headersAndBody } from "./payload";
 
@@ -29,20 +30,21 @@ export function requestDetail(view: RequestDetailView) {
               @click=${() => view.replay(selected)}
             >Replay</button>
           </div>
-          <div class="tabs" aria-label="Request details">
-            ${details.map(item => html`<button
-                aria-pressed=${view.detail === item}
-                @click=${() => view.selectDetail(item)}
-              >${item}</button>`)}
-          </div>
-          <div class="body request-content">
-            <div class="group result">
-              ${statusPill(selected.status)}
-              <span class="pill">${selected.scenario} · ${selected.identity}</span>
-              <span class="pill" title=${selected.id}>${selected.id.slice(0, 8)}</span>
-            </div>
+          <casl-tabs
+            .items=${details}
+            .selected=${view.detail}
+            label="Request details"
+            @tab-change=${(event: CustomEvent<RequestDetail>) => view.selectDetail(event.detail)}
+          >
+            <div class="body request-content">
+              <div class="group result">
+                ${statusPill(selected.status)}
+                <span class="pill">${selected.scenario} · ${selected.identity}</span>
+                <span class="pill" title=${selected.id}>${selected.id.slice(0, 8)}</span>
+              </div>
             ${keyed(view.detail, html`<div class="tab-enter">${view.detail === "Trace" ? executionTimeline(selected) : headersAndBody(selected)}</div>`)}
-          </div>`
+            </div>
+          </casl-tabs>`
         : html`<p class="empty">Select a request to inspect its execution.</p>`}
     </div>`;
 }
