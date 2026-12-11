@@ -1,13 +1,21 @@
 import { HTTPException } from "hono/http-exception";
 import type { Identity } from "../../app/domain";
 import { databaseMutation } from "../db/createDbAdapter";
-import { quote, type Row } from "../db/model";
+import { quote, type Entity, type Row } from "../db/model";
 import type { EntityContext } from "./entity-context";
-import { relationsService } from "./relations";
+import { saveEmbedded, type RecordDraft } from "./embedded-save";
 import { assignChildren } from "./relation-assignment";
 
 export function entitiesService(ctx: EntityContext, user: Identity, commit: () => void) {
-  const relations = relationsService(ctx);
+  async function decorate(entity: Entity, row: Row): Promise<Record<string, unknown>> {
+    return {
+      ...row,
+      $permissions: {
+        update: await ctx.permit("update", entity, row),
+        delete: await ctx.permit("delete", entity, row),
+      },
+    };
+  }
   async function getRecord(name: string, key: Row) {
     const entity = ctx.entityFor(name);
     const row = await ctx.find(entity, key);
@@ -16,8 +24,7 @@ export function entitiesService(ctx: EntityContext, user: Identity, commit: () =
   }
   async function save(name: string, data: Record<string, unknown>, key?: Row) {
     const entity = ctx.entityFor(name);
-    const relationFields = new Set((entity.arrayRelations ?? []).map(item => item.field));
-    const fields = Object.keys(data).filter(field => !relationFields.has(field));
+    const fields = Object.keys(data);
     if (fields.some(field => !entity.columns.some(column => column.name === field)
       || Array.isArray(data[field])))
       throw new HTTPException(400, { message: "Unknown or protected column." });
@@ -35,13 +42,17 @@ export function entitiesService(ctx: EntityContext, user: Identity, commit: () =
       const row = current
         ? await ctx.update(entity, current, values)
         : await ctx.insert(entity, values);
-      await relations.change(entity, row, data);
       return row;
     }));
     commit();
-    return relations.decorate(entity, row);
+    return decorate(entity, row);
   }
   return {
+    async saveEmbedded(name: string, draft: RecordDraft) {
+      const row = await saveEmbedded(ctx, name, draft, user.id);
+      commit();
+      return decorate(ctx.entityFor(name), row);
+    },
     async list(name: string) {
       const entity = ctx.entityFor(name);
       const filter = ctx.auth.predicate(ctx.ability, "read", entity.name);
@@ -49,13 +60,13 @@ export function entitiesService(ctx: EntityContext, user: Identity, commit: () =
         `SELECT * FROM ${quote(entity.table)} WHERE ${filter.sql} ORDER BY ${entity.key.map(quote).join(", ")}`,
         filter.params,
       )).rows;
-      return Promise.all(rows.map(row => relations.decorate(entity, row)));
+      return Promise.all(rows.map(row => decorate(entity, row)));
     },
     async get(name: string, key: Row) {
       const { entity, row } = await getRecord(name, key);
       if (!await ctx.permit("read", entity, row))
         throw new HTTPException(403, { message: "Read denied." });
-      return relations.decorate(entity, row);
+      return decorate(entity, row);
     },
     create: (name: string, data: Record<string, unknown>) => save(name, data),
     update: (name: string, key: Row, data: Record<string, unknown>) => save(name, data, key),

@@ -20,7 +20,14 @@ Open the local Vite URL. Use `npm run build`, `npm test`, `npm run typecheck`, a
 
 The default model includes Project, Workspace, User, ProjectMembership, and WorkspaceMembership. The built-in User table has `id`, `name`, `role`, and `tenantId`. Editable `role` and `tenant` enum types determine the available labels. Each table needs a primary key. A table with a single `id` primary key must declare a text UUID-generating default, for example `id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text`. Composite primary keys are supplied by the author. Seeds may use explicit IDs.
 
-Foreign-key columns show links to readable related records. Restricted targets show “Restricted record.” Record forms offer selects for readable foreign-key targets and multi-selects for inverse collections. Declare an array field with a comment such as `-- @relation projects.members -> users via project_memberships(projectId, userId)`. The two join columns must be foreign keys to the owner and target keys and have a unique constraint together. For child-foreign-key storage, use `-- @relation teams.tasks -> tasks via tasks(team_id)`. Separate composite foreign-key columns with `+`. Array values contain target key objects; omission preserves assignments and an empty array clears them. Restricted assignments disable that field so saving other changes preserves them.
+Foreign-key columns show links to readable related records. Restricted targets show “Restricted record.” Record forms offer selects for readable foreign-key targets. Declare embedded child collections on a parent table with a PostgreSQL comment, for example:
+
+```sql
+COMMENT ON TABLE projects IS '@embed(project_memberships as members)';
+COMMENT ON TABLE users IS '@embed(project_memberships as memberships)';
+```
+
+Only declared collections appear as embedded forms. Each child uses its own permissions; readable parents can manage permitted children without parent update access. Additions, edits, and removals are staged until Save and commit atomically. Cancel discards the draft. Existing child keys and the enclosing parent reference are fixed; replace a membership with Remove and Add to change its referenced user or project. Nested declarations expand until an entity repeats on the form path.
 
 ## API
 
@@ -35,6 +42,7 @@ The default API base is `/api/casl-playground`. Requests carry `x-playground-ses
 | GET | `/entities/:entity` | Authorized list with a SQL ability predicate |
 | GET, PATCH, DELETE | `/entities/:entity/:key` | Read or mutate one record |
 | POST | `/entities/:entity` | Create one record |
+| POST | `/entities/:entity/save` | Atomically save a parent and explicit embedded operations |
 | PATCH | `/entities/:entity/:key/relations/:child/:fk` | Atomically assign inverse children |
 | GET | `/users` | Acting identity directory |
 | GET, PUT, DELETE | `/ability` | Read, save, or restore a policy |
@@ -42,6 +50,8 @@ The default API base is `/api/casl-playground`. Requests carry `x-playground-ses
 | GET | `/database` | Download a PostgreSQL SQL dump |
 
 A record key is a URL-encoded JSON object, such as `%7B%22id%22%3A%22atlas%22%7D`. Composite keys include every primary-key field.
+
+The atomic save body uses `action` (`create` or `update`), an existing record `key` for updates, optional changed scalar `data`, and optional `children`. Each child section supplies the declared `field` alias, a `foreignKey` ID from model metadata, and explicit `operations` with `action` (`create`, `update`, or `delete`), `key`, `data`, and further `children`. Omitted children are preserved. Authorization uses the database state at the beginning of the save, including effective defaults and bound parent keys.
 
 ## Architecture
 

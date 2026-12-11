@@ -2,19 +2,6 @@ import { HTTPException } from "hono/http-exception";
 import { keyId, quote, type Entity, type Row } from "../db/model";
 import type { EntityContext } from "./entity-context";
 
-export async function updateRelated(
-  ctx: EntityContext,
-  entity: Entity,
-  row: Row,
-  fields: string[],
-  values: Row[string][],
-  message = "Related update denied.",
-) {
-  const data = Object.fromEntries(fields.map((field, i) => [field, values[i]]));
-  await ctx.permitUpdate(entity, row, { ...row, ...data }, message);
-  return ctx.update(entity, row, data);
-}
-
 export async function assignChildren(
   ctx: EntityContext,
   parent: Entity,

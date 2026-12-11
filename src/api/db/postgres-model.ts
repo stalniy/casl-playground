@@ -1,7 +1,10 @@
 import type { PGlite } from "@electric-sql/pglite";
 import type { Column, DataModel, Entity, ForeignKey } from "./model";
 
+import { resolveEmbeddings } from "./embeddings";
+
 interface TableRow {
+  comment: string | null;
   name: string;
 }
 interface ColumnRow {
@@ -36,11 +39,11 @@ function subjectName(table: string) {
 
 export async function introspectPostgres(db: PGlite): Promise<DataModel> {
   const tables
-    = await db.query<TableRow>(`SELECT c.relname AS name FROM pg_class c
+    = await db.query<TableRow>(`SELECT c.relname AS name, obj_description(c.oid, 'pg_class') AS comment FROM pg_class c
     JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public'
     AND c.relkind IN ('r', 'p') AND c.relname NOT LIKE 'playground\\_%' ESCAPE '\\' ORDER BY c.relname`);
   const entities: Entity[] = [];
-  for (const { name } of tables.rows) {
+  for (const { name, comment } of tables.rows) {
     const result = await db.query<ColumnRow>(
       `SELECT a.attname AS name, format_type(a.atttypid, a.atttypmod) AS type,
       a.attnotnull AS not_null, COALESCE(array_position(pk.conkey, a.attnum), 0)::int AS primary_key,
@@ -96,6 +99,7 @@ export async function introspectPostgres(db: PGlite): Promise<DataModel> {
     if (!key.length) throw new Error(`Table ${name} requires a primary key.`);
     entities.push({
       name: subjectName(name),
+      comment,
       table: name,
       columns,
       key,
@@ -127,86 +131,6 @@ export async function introspectPostgres(db: PGlite): Promise<DataModel> {
     throw new Error(
       "The built-in users table must retain its role and tenant enum types.",
     );
-  const source
-    = (
-      await db.query<{ sql: string }>(
-        "SELECT sql FROM playground_model WHERE id = 1",
-      )
-    ).rows[0]?.sql ?? "";
-  for (const line of source
-    .split(/\r?\n/)
-    .filter(value => /^\s*--\s*@relation\b/i.test(value))) {
-    const declaration = line.match(
-      new RegExp(String.raw`^\s*--\s*@relation\s+(\w+)\.(\w+)\s*->\s*(\w+)\s+via\s+`
-        + String.raw`(\w+)\s*\(\s*([\w+]+)\s*(?:,\s*([\w+]+)\s*)?\)\s*$`, "i"),
-    );
-    if (!declaration)
-      throw new Error(`Invalid relation declaration: ${line.trim()}`);
-    const [
-      ,
-      ownerName,
-      field,
-      targetName,
-      storageName,
-      ownerColumn,
-      targetColumn,
-    ] = declaration;
-    const owner = entities.find(entity => entity.table === ownerName);
-    const target = entities.find(entity => entity.table === targetName);
-    const storage = entities.find(entity => entity.table === storageName);
-    if (
-      !owner
-      || !target
-      || !storage
-      || owner.columns.some(column => column.name === field)
-      || owner.arrayRelations?.some(relation => relation.field === field)
-    )
-      throw new Error(`Invalid or ambiguous relation ${ownerName}.${field}.`);
-    const matches = (columns: string[], expected: string[]) =>
-      columns.length === expected.length
-      && columns.every((column, index) => column === expected[index]);
-    const ownerLinks = storage.foreignKeys.filter(
-      fk =>
-        fk.target === ownerName
-        && matches(fk.columns, ownerColumn.split("+"))
-        && matches(fk.targetColumns, owner.key),
-    );
-    const targetLinks = targetColumn
-      ? storage.foreignKeys.filter(
-          fk =>
-            fk.target === targetName
-            && matches(fk.columns, targetColumn.split("+"))
-            && matches(fk.targetColumns, target.key),
-        )
-      : [];
-    if (
-      ownerLinks.length !== 1
-      || (targetColumn ? targetLinks.length !== 1 : storage !== target)
-    )
-      throw new Error(
-        `Invalid or ambiguous relation mapping for ${ownerName}.${field}.`,
-      );
-    if (targetColumn) {
-      const fields = [...ownerColumn.split("+"), ...targetColumn.split("+")];
-      if (
-        new Set(fields).size !== fields.length
-          || !storage.unique?.some(
-            set =>
-              set.length === fields.length
-              && set.every(column => fields.includes(column)),
-          )
-      )
-        throw new Error(
-          `Relation ${ownerName}.${field} requires a unique join key.`,
-        );
-    }
-    (owner.arrayRelations ??= []).push({
-      field,
-      target: targetName,
-      storage: storageName,
-      ownerForeignKey: ownerLinks[0].id,
-      ...(targetColumn ? { targetForeignKey: targetLinks[0].id } : {}),
-    });
-  }
+  resolveEmbeddings(entities);
   return { entities };
 }

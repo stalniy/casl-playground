@@ -13,14 +13,14 @@ export interface ForeignKey {
   targetColumns: string[];
   unique: boolean;
 }
-export interface ArrayRelation {
+export interface Embedding {
   field: string;
-  target: string;
-  storage: string;
-  ownerForeignKey: number;
-  targetForeignKey?: number;
+  table: string;
+  foreignKeys: number[];
 }
 export interface Entity {
+  comment?: string | null;
+  embeddings?: Embedding[];
   name: string;
   table: string;
   columns: Column[];
@@ -28,7 +28,6 @@ export interface Entity {
   unique?: string[][];
   checks?: string[];
   foreignKeys: ForeignKey[];
-  arrayRelations?: ArrayRelation[];
 }
 export interface DataModel {
   entities: Entity[];
@@ -47,9 +46,11 @@ export function keyId(entity: Entity, record: Record<string, unknown>) {
   return JSON.stringify(entity.key.map(field => record[field]));
 }
 
-export const userSql = `CREATE TABLE users (
+export const userSql = `
+CREATE TABLE users (
   id TEXT PRIMARY KEY NOT NULL DEFAULT gen_random_uuid()::text,
   name TEXT NOT NULL,
   role role NOT NULL,
   "tenantId" tenant NOT NULL
-);`;
+);
+`.trim();
