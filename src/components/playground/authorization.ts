@@ -39,16 +39,44 @@ export class Authorization extends LitElement {
     sharedStyles,
     panelStyles,
     css`
-      :host { display: block; min-width: 0 }
-      .authorize[data-active=false] { display: none }
-      .docs-link { color: var(--accent); font-size: .875rem; text-underline-offset: .18em }
-      .docs-link:hover { color: var(--text) }
-      .authorize .body { padding-bottom: .9rem; min-height: 13rem; }
-      .code-heading { justify-content: space-between; margin-bottom: .5rem }
-      .code-heading .group { justify-content: flex-end }
-      .policy-feedback { margin-top: .5rem; overflow-wrap: anywhere }
-      .code-details { margin-top: .65rem }
-      summary { cursor: pointer; font-size: .88rem; font-weight: 600 }
+      :host {
+        display: block;
+        min-width: 0
+      }
+      .authorize[data-active=false] {
+        display: none
+      }
+      .docs-link {
+        color: var(--accent);
+        font-size: .875rem;
+        text-underline-offset: .18em
+      }
+      .docs-link:hover {
+        color: var(--text)
+      }
+      .authorize .body {
+        padding-bottom: .9rem;
+        min-height: 13rem;
+      }
+      .code-heading {
+        justify-content: space-between;
+        margin-bottom: .5rem
+      }
+      .code-heading .group {
+        justify-content: flex-end
+      }
+      .policy-feedback {
+        margin-top: .5rem;
+        overflow-wrap: anywhere
+      }
+      .code-details {
+        margin-top: .65rem
+      }
+      summary {
+        cursor: pointer;
+        font-size: .88rem;
+        font-weight: 600
+      }
     `,
   ];
 

@@ -22,12 +22,30 @@ export class SchemaSeeds extends LitElement {
     sharedStyles,
     panelStyles,
     css`
-      :host { display: block; min-width: 0 }
-      .schema-seeds[data-active=false] { display: none }
-      .schema-seeds .body { display: grid; gap: .55rem; }
-      .schema-label { font-weight: 600; font-size: .84rem }
-      .schema-heading, .schema-actions { display: flex; justify-content: space-between; align-items: center; gap: .5rem }
-      .schema-actions { justify-content: flex-end }
+      :host {
+        display: block;
+        min-width: 0
+      }
+      .schema-seeds[data-active=false] {
+        display: none
+      }
+      .schema-seeds .body {
+        display: grid;
+        gap: .55rem;
+      }
+      .schema-label {
+        font-weight: 600;
+        font-size: .84rem
+      }
+      .schema-heading, .schema-actions {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: .5rem
+      }
+      .schema-actions {
+        justify-content: flex-end
+      }
     `,
   ];
 

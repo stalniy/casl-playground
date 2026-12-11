@@ -7,7 +7,10 @@ const sqlPrefix = `-- built-in users table is read-only.\n${userSql}\n-- end of 
 export class SchemaEditor extends MonacoEditor {
   static properties = { ...MonacoEditor.properties, language: { type: String } };
   static styles = [...MonacoEditor.styles, css`
-    .mount { height: 16rem; overflow: hidden }
+    .mount {
+      height: 16rem;
+      overflow: hidden
+    }
   `];
 
   language = "sql";
