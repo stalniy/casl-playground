@@ -42,6 +42,9 @@ it("runs PostgreSQL requests and restores the exported SQL", async () => {
   expect(await list.json()).toEqual(
     expect.arrayContaining([expect.objectContaining({ id: "atlas" })]),
   );
+  const users = await (await request("/entities/User")).json();
+  expect(users).toEqual(expect.arrayContaining([expect.objectContaining({ id: "alice" })]));
+  expect(await (await request("/entities/users")).json()).toEqual(users);
   const created = await request("/entities/Workspace", "POST", {
     name: "New",
     tenantId: "tenant-1",
