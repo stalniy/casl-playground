@@ -6,6 +6,8 @@ import "monaco-editor/editor/contrib/clipboard/browser/clipboard.js";
 import "monaco-editor/editor/contrib/find/browser/findController.js";
 import "monaco-editor/editor/contrib/gotoError/browser/gotoError.js";
 import "monaco-editor/editor/contrib/comment/browser/comment.js";
+import "monaco-editor/languages/definitions/sql/register.js";
+import "monaco-editor/languages/features/json/register.js";
 import EditorWorker from "monaco-editor/editor/editor.worker.js?worker";
 import monacoCSS from "../../../node_modules/monaco-editor/min/vs/editor/editor.main.css?inline";
 

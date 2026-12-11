@@ -2,13 +2,34 @@ import type { Database } from "sql.js";
 import { seed } from "../../scenarios/seed";
 import { userSql } from "./model";
 
-export const defaultSql = `CREATE TABLE workspaces (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, tenantId TEXT NOT NULL);
-CREATE TABLE projects (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, tenantId TEXT NOT NULL,
-  workspaceId TEXT NOT NULL REFERENCES workspaces(id), status TEXT NOT NULL CHECK (status IN ('active', 'planning', 'archived')));
-CREATE TABLE project_memberships (projectId TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-  userId TEXT NOT NULL REFERENCES users(id), role TEXT NOT NULL DEFAULT 'projectAdmin', PRIMARY KEY (projectId, userId));
-CREATE TABLE workspace_memberships (workspaceId TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-  userId TEXT NOT NULL REFERENCES users(id), PRIMARY KEY (workspaceId, userId));`;
+export const defaultSql = `
+CREATE TABLE workspaces (
+  id TEXT PRIMARY KEY NOT NULL,
+  name TEXT NOT NULL,
+  tenantId TEXT NOT NULL
+);
+
+CREATE TABLE projects (
+  id TEXT PRIMARY KEY NOT NULL,
+  name TEXT NOT NULL,
+  tenantId TEXT NOT NULL,
+  workspaceId TEXT NOT NULL REFERENCES workspaces(id),
+  status TEXT NOT NULL CHECK (status IN ('active', 'planning', 'archived'))
+);
+
+CREATE TABLE project_memberships (
+  projectId TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  userId TEXT NOT NULL REFERENCES users(id),
+  role TEXT NOT NULL DEFAULT 'projectAdmin',
+  PRIMARY KEY (projectId, userId)
+);
+
+CREATE TABLE workspace_memberships (
+  workspaceId TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  userId TEXT NOT NULL REFERENCES users(id),
+  PRIMARY KEY (workspaceId, userId)
+);
+`;
 
 export const defaultSeeds: Record<string, Record<string, unknown>[]> = {
   users: seed.identities.map(user => ({ ...user })),
