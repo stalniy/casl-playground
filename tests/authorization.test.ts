@@ -11,144 +11,146 @@ import { defaultSeeds } from "../src/api/db/default-data";
 import { findScenario, scenarios } from "../src/scenarios";
 import { seed } from "../src/scenarios/seed";
 
-let db: PGlite;
-let model: DataModel;
-beforeAll(async () => {
-  db = await createPostgresCandidate(postgresDefaultSql, defaultSeeds);
-  model = await introspectPostgres(db);
-});
-afterAll(() => db.close());
+describe("Authorization", () => {
+  let db: PGlite;
+  let model: DataModel;
+  beforeAll(async () => {
+    db = await createPostgresCandidate(postgresDefaultSql, defaultSeeds);
+    model = await introspectPostgres(db);
+  });
+  afterAll(() => db.close());
 
-const expectedUpdates: Record<ScenarioId, string[][]> = {
-  claims: [
-    ["atlas", "studio", "beacon", "orbit-launch"],
-    ["atlas", "studio", "beacon", "orbit-launch"],
-    [],
-    [],
-  ],
-  actions: [
-    ["atlas", "studio", "beacon", "orbit-launch"],
-    ["atlas", "studio", "beacon", "orbit-launch"],
-    [],
-    [],
-  ],
-  rbac: [
-    ["atlas", "studio", "beacon", "orbit-launch"],
-    ["atlas", "studio", "beacon", "orbit-launch"],
-    [],
-    ["atlas", "studio", "beacon", "orbit-launch"],
-  ],
-  abac: [["atlas", "studio", "beacon"], ["orbit-launch"], [], ["atlas", "studio", "beacon"]],
-  rebac: [["atlas", "studio"], ["orbit-launch"], ["beacon"], ["atlas", "studio", "beacon"]],
-};
-const actions: Action[] = ["read", "create", "update", "delete", "manage"];
-const subjects: ResourceType[] = ["Project", "Workspace"];
+  const expectedUpdates: Record<ScenarioId, string[][]> = {
+    claims: [
+      ["atlas", "studio", "beacon", "orbit-launch"],
+      ["atlas", "studio", "beacon", "orbit-launch"],
+      [],
+      [],
+    ],
+    actions: [
+      ["atlas", "studio", "beacon", "orbit-launch"],
+      ["atlas", "studio", "beacon", "orbit-launch"],
+      [],
+      [],
+    ],
+    rbac: [
+      ["atlas", "studio", "beacon", "orbit-launch"],
+      ["atlas", "studio", "beacon", "orbit-launch"],
+      [],
+      ["atlas", "studio", "beacon", "orbit-launch"],
+    ],
+    abac: [["atlas", "studio", "beacon"], ["orbit-launch"], [], ["atlas", "studio", "beacon"]],
+    rebac: [["atlas", "studio"], ["orbit-launch"], ["beacon"], ["atlas", "studio", "beacon"]],
+  };
+  const actions: Action[] = ["read", "create", "update", "delete", "manage"];
+  const subjects: ResourceType[] = ["Project", "Workspace"];
 
-describe.each(scenarios.map(scenario => [scenario.id, scenario] as const))(
-  "%s",
-  (_id, scenario) => {
-    it.each(scenario.seed.identities)("applies the expected grants to $name", (user) => {
-      const index = scenario.seed.identities.indexOf(user);
-      const ability = scenario.ability(user);
-      const accessible = (action: Action, type: ResourceType) =>
-        (type === "Project" ? seed.projects : seed.workspaces)
-          .filter(record => inspectAbility(ability, scenario.id, action, type, record).allowed)
-          .map(record => record.id);
-      expect(accessible("update", "Project")).toEqual(expectedUpdates[scenario.id][index]);
-      const restricted = scenario.id === "abac" || scenario.id === "rebac";
-      expect(accessible("read", "Project")).toEqual(
-        seed.projects
-          .filter(project => !restricted || project.tenantId === user.tenantId)
-          .map(project => project.id),
-      );
-      const usesIdentity = scenario.id === "claims" || scenario.id === "actions";
-      const workspaceAdmin = usesIdentity
-        ? ["alice", "noah"].includes(user.id)
-        : user.role === "workspaceAdmin";
-      const workspaces = workspaceAdmin
-        ? seed.workspaces
-            .filter(workspace => !restricted || workspace.tenantId === user.tenantId)
-            .map(workspace => workspace.id)
-        : [];
-      for (const action of actions) {
-        expect(accessible(action, "Workspace")).toEqual(workspaces);
-      }
-      const managedProjects
-        = !usesIdentity && workspaceAdmin ? expectedUpdates[scenario.id][index] : [];
-      for (const action of ["create", "delete", "manage"] as const) {
-        expect(accessible(action, "Project")).toEqual(managedProjects);
-      }
-    });
-
-    it("matches actual PostgreSQL queries", async () => {
-      for (const user of scenario.seed.identities) {
+  describe.each(scenarios.map(scenario => [scenario.id, scenario] as const))(
+    "%s",
+    (_id, scenario) => {
+      it.each(scenario.seed.identities)("applies the expected grants to $name", (user) => {
+        const index = scenario.seed.identities.indexOf(user);
         const ability = scenario.ability(user);
+        const accessible = (action: Action, type: ResourceType) =>
+          (type === "Project" ? seed.projects : seed.workspaces)
+            .filter(record => inspectAbility(ability, scenario.id, action, type, record).allowed)
+            .map(record => record.id);
+        expect(accessible("update", "Project")).toEqual(expectedUpdates[scenario.id][index]);
+        const restricted = scenario.id === "abac" || scenario.id === "rebac";
+        expect(accessible("read", "Project")).toEqual(
+          seed.projects
+            .filter(project => !restricted || project.tenantId === user.tenantId)
+            .map(project => project.id),
+        );
+        const usesIdentity = scenario.id === "claims" || scenario.id === "actions";
+        const workspaceAdmin = usesIdentity
+          ? ["alice", "noah"].includes(user.id)
+          : user.role === "workspaceAdmin";
+        const workspaces = workspaceAdmin
+          ? seed.workspaces
+              .filter(workspace => !restricted || workspace.tenantId === user.tenantId)
+              .map(workspace => workspace.id)
+          : [];
         for (const action of actions) {
-          for (const type of subjects) {
-            const records = type === "Project" ? seed.projects : seed.workspaces;
-            const expected = records
-              .filter(
-                record => inspectAbility(ability, scenario.id, action, type, record).allowed,
-              )
-              .map(row => row.id);
-            const { sql, params } = accessibleBy(ability, scenario.id, action, type, model);
-            const actual = (await db.query<{ id: string }>(
-              `SELECT id FROM ${model.entities.find(entity => entity.name === type)!.table} WHERE (${sql}) ORDER BY id`,
-              params,
-            )).rows;
-            expect(
-              actual.map(row => row.id),
-              `${user.id} ${action} ${type}`,
-            ).toEqual(expected.sort());
+          expect(accessible(action, "Workspace")).toEqual(workspaces);
+        }
+        const managedProjects
+          = !usesIdentity && workspaceAdmin ? expectedUpdates[scenario.id][index] : [];
+        for (const action of ["create", "delete", "manage"] as const) {
+          expect(accessible(action, "Project")).toEqual(managedProjects);
+        }
+      });
+
+      it("matches actual PostgreSQL queries", async () => {
+        for (const user of scenario.seed.identities) {
+          const ability = scenario.ability(user);
+          for (const action of actions) {
+            for (const type of subjects) {
+              const records = type === "Project" ? seed.projects : seed.workspaces;
+              const expected = records
+                .filter(
+                  record => inspectAbility(ability, scenario.id, action, type, record).allowed,
+                )
+                .map(row => row.id);
+              const { sql, params } = accessibleBy(ability, scenario.id, action, type, model);
+              const actual = (await db.query<{ id: string }>(
+                `SELECT id FROM ${model.entities.find(entity => entity.name === type)!.table} WHERE (${sql}) ORDER BY id`,
+                params,
+              )).rows;
+              expect(
+                actual.map(row => row.id),
+                `${user.id} ${action} ${type}`,
+              ).toEqual(expected.sort());
+            }
           }
         }
-      }
+      });
+    },
+  );
+
+  it("preserves ordered allow and deny rules, including a higher-priority exception", async () => {
+    const { can, cannot, build } = new AbilityBuilder(createMongoAbility);
+    can("read", "Project");
+    cannot("read", "Project", { tenantId: "tenant-1" });
+    can("read", "Project", { id: "atlas" });
+    const ability = build();
+    const [atlas, studio] = seed.projects;
+    expect(inspectAbility(ability, "abac", "read", "Project", atlas).allowed).toBe(true);
+    expect(inspectAbility(ability, "abac", "read", "Project", studio)).toMatchObject({
+      allowed: false,
+      matchingRule: { inverted: true },
     });
-  },
-);
-
-it("preserves ordered allow and deny rules, including a higher-priority exception", async () => {
-  const { can, cannot, build } = new AbilityBuilder(createMongoAbility);
-  can("read", "Project");
-  cannot("read", "Project", { tenantId: "tenant-1" });
-  can("read", "Project", { id: "atlas" });
-  const ability = build();
-  const [atlas, studio] = seed.projects;
-  expect(inspectAbility(ability, "abac", "read", "Project", atlas).allowed).toBe(true);
-  expect(inspectAbility(ability, "abac", "read", "Project", studio)).toMatchObject({
-    allowed: false,
-    matchingRule: { inverted: true },
+    const { sql, params } = accessibleBy(ability, "abac", "read", "Project", model);
+    expect(
+      (await db.query<{ id: string }>(`SELECT id FROM projects WHERE ${sql} ORDER BY id`, params))
+        .rows.map(row => row.id),
+    ).toEqual(["atlas", "orbit-launch"]);
+    cannot("read", "Project");
+    can("read", "Project", { id: "studio" });
+    const exception = accessibleBy(build(), "abac", "read", "Project", model);
+    expect(
+      (await db.query(
+        `SELECT id FROM projects WHERE ${exception.sql}`,
+        exception.params,
+      )).rows,
+    ).toEqual([{ id: "studio" }]);
   });
-  const { sql, params } = accessibleBy(ability, "abac", "read", "Project", model);
-  expect(
-    (await db.query<{ id: string }>(`SELECT id FROM projects WHERE ${sql} ORDER BY id`, params))
-      .rows.map(row => row.id),
-  ).toEqual(["atlas", "orbit-launch"]);
-  cannot("read", "Project");
-  can("read", "Project", { id: "studio" });
-  const exception = accessibleBy(build(), "abac", "read", "Project", model);
-  expect(
-    (await db.query(
-      `SELECT id FROM projects WHERE ${exception.sql}`,
-      exception.params,
-    )).rows,
-  ).toEqual([{ id: "studio" }]);
-});
 
-describe("ReBAC policy examples", () => {
-  let scenario: NonNullable<ReturnType<typeof findScenario>>;
-  beforeAll(() => {
-    scenario = findScenario("rebac")!;
-  });
-  it("uses tenant and project administrator membership", () => {
-    const alice = seed.identities[0];
-    const ability = scenario.ability(alice);
-    const allowed = seed.projects.filter(
-      project => inspectAbility(ability, "rebac", "update", "Project", project).allowed,
-    );
-    expect(allowed.map(project => project.id)).toEqual(["atlas", "studio"]);
-    const { sql, params } = accessibleBy(ability, "rebac", "update", "Project", model);
-    expect(sql).toContain("EXISTS");
-    expect(params).toEqual(["tenant-1", "alice", "projectAdmin"]);
+  describe("ReBAC policy examples", () => {
+    let scenario: NonNullable<ReturnType<typeof findScenario>>;
+    beforeAll(() => {
+      scenario = findScenario("rebac")!;
+    });
+    it("uses tenant and project administrator membership", () => {
+      const alice = seed.identities[0];
+      const ability = scenario.ability(alice);
+      const allowed = seed.projects.filter(
+        project => inspectAbility(ability, "rebac", "update", "Project", project).allowed,
+      );
+      expect(allowed.map(project => project.id)).toEqual(["atlas", "studio"]);
+      const { sql, params } = accessibleBy(ability, "rebac", "update", "Project", model);
+      expect(sql).toContain("EXISTS");
+      expect(params).toEqual(["tenant-1", "alice", "projectAdmin"]);
+    });
   });
 });

@@ -4,7 +4,6 @@ import {
   By,
   Click,
   ExecuteScript,
-  LastScriptExecution,
   PageElement,
   Key,
   Press,
@@ -33,30 +32,10 @@ export class AbilityEditor {
     element => (element as HTMLElement & { value: string }).value,
   );
 
-  language = () => elementState("editor language", this.surface(), scripts.editorLanguage);
   diagnostics = () => browserState("TypeScript diagnostics", scripts.diagnosticMessages);
   fallbackSource = () => Text.of(this.root().element(By.css("pre")));
   retryAction = () => this.root().element(By.role("button", { name: "Retry editor" }));
   saveAction = () => PageElement.located(By.role("button", { name: "Save & apply" }));
-  focusedCompletion = () => Text.of(this.hints().element(By.css(".monaco-list-row.focused")));
-  completionLabels = () => elementState("completion labels", this.hints(), element =>
-    Array.from(element.querySelectorAll(".monaco-list-row .monaco-highlighted-label"), row => row.textContent));
-
-  acceptCompletion = () => Press.the(Key.Enter);
-  completionColor = () => elementState("completion text color", this.hints(), scripts.completionColor);
-  selectedColors = () => elementState("selected completion colors", this.hints(), scripts.selectedCompletionColors);
-
-  highlightColor = () => elementState("completion highlight color", this.hints(), scripts.completionHighlightColor);
-
-  documentationColors = () => elementState(
-    "completion documentation colors",
-    PageElement.located(By.css("body .casl-monaco-overflow .monaco-tokenized-source")),
-    scripts.documentationColors,
-  );
-
-  hoverText = () => Text.of(PageElement.located(By.css("body .casl-monaco-overflow .hover-row")));
-  hover = () => PageElement.located(By.css("body .casl-monaco-overflow .hover-row"));
-
   type = (text: string) => Task.where(
     `#actor types ${text} in the ability editor`,
     this.ready(),
@@ -86,20 +65,6 @@ export class AbilityEditor {
     Wait.until(this.hints().elements(By.css(".monaco-list-row")).first(), isVisible()),
   );
 
-  showCompletionDetails = () => Task.where(
-    "#actor expands completion documentation",
-    Press.the(Key.Control, Key.Space),
-    Wait.until(PageElement.located(
-      By.css("body .casl-monaco-overflow .monaco-tokenized-source"),
-    ), isVisible()),
-  );
-
-  registerColorProbe = () => Task.where(
-    "#actor installs a completion with TypeScript documentation",
-    Wait.until(this.language(), equals("typescript")),
-    ExecuteScript.sync(scripts.registerColorCompletion),
-  );
-
   completionsFitViewport = () => elementState(
     "completion suggestions fit the viewport",
     this.hints(),
@@ -120,59 +85,9 @@ export class AbilityEditor {
     Click.on(this.retryAction()),
     this.ready(),
   );
-
-  hoverUser = () => Task.where(
-    "#actor hovers over the user parameter",
-    this.ready(),
-    Wait.until(this.source(), includes("rulesFor(user: User)")),
-    Wait.until(this.language(), equals("typescript")),
-    ExecuteScript.sync(scripts.userSymbolPosition).withArguments(
-      this.surface().elements(By.cssContainingText(".view-line", "user: User")).first(),
-    ),
-    Interaction.where("#actor moves the pointer over the user symbol", async (actor) => {
-      const point = await actor.answer(LastScriptExecution.result<{ x: number; y: number }>());
-      await (await nativePage(actor)).mouse.move(point.x, point.y);
-    }),
-    Wait.until(this.hover(), isVisible()),
-  );
-
-  movePointerAway = () => Interaction.where("#actor moves the pointer away from the editor", async (actor) => {
-    await (await nativePage(actor)).mouse.move(0, 0);
-  });
 }
 
 export class SchemaEditor {
-  private root = () => PageElement.located(By.css("casl-schema-editor[language=sql]"))
-    .describedAs("SQL editor");
-
-  ready = () => Wait.until(this.root().element(By.css(".monaco-editor")), isVisible());
-  source = () => elementState(
-    "editable SQL source",
-    this.root(),
-    element => (element as HTMLElement & { value: string }).value,
-  );
-
-  probeProtection = () => Task.where(
-    "#actor attempts protected and editable SQL changes",
-    this.ready(),
-    ExecuteScript.sync(scripts.probeProtectedSql),
-  );
-
-  editFirstLine = () => Task.where(
-    "#actor edits the first line after the built-in users table",
-    this.ready(),
-    Wait.until(this.source(), includes("CREATE TABLE workspaces")),
-    ExecuteScript.sync(scripts.editFirstSqlLine),
-    Wait.until(this.source(), includes("-- first editable line")),
-  );
-
-  editProtectedLine = () => Task.where(
-    "#actor attempts to type in the protected users table",
-    ExecuteScript.sync(scripts.editProtectedSqlLine),
-  );
-
-  cursor = () => browserState("SQL cursor position", scripts.sqlCursor);
-
   setSchemaAndSeeds = (sql: string, seeds: unknown) => Task.where(
     "#actor edits SQL and seeds",
     ExecuteScript.sync((schema: string, records: unknown) => {

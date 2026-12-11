@@ -35,12 +35,6 @@ export class RecordForm {
   fieldValue = (name: string) => Value.of(this.field(name));
   options = (name: string) => this.field(name).elements(By.css("option")).eachMappedTo(Text);
   section = (name: string) => this.group(name);
-  reviewSection = (name: string) => Task.where(
-    `#actor reviews ${name}`,
-    Scroll.to(this.group(name)),
-    Wait.until(this.group(name), isVisible()),
-  );
-
   sectionCount = (name: string) => this.dialog()
     .elements(By.role("group", { name, exact: true })).count();
 

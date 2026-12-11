@@ -134,34 +134,6 @@ CREATE TABLE teams (code TEXT PRIMARY KEY, name TEXT NOT NULL);`,
   }),
 );
 
-export const useRecursiveReferences = () => Task.where(
-  "#actor configures recursive references",
-  saveAbility(`export function rulesFor(user) {
-    const { can, build } = new AbilityBuilder(createMongoAbility);
-    can('manage', 'all'); return build();
-  }`),
-  writeApi("/model", apiRequest("/model").as((response) => {
-    if (response.status !== 200) throw new Error(response.text);
-    const model = JSON.parse(response.text) as { sql: string; seeds: string };
-    return {
-      sql: `${model.sql}
-        CREATE TABLE notes (code text primary key, source text references projects(id), target text references projects(id));
-        CREATE TABLE audit_entries (code text primary key, "projectId" text, "userId" text,
-          previous text references audit_entries(code),
-          foreign key ("projectId", "userId") references project_memberships("projectId", "userId"));
-        ALTER TABLE project_memberships ADD audit text references audit_entries(code);
-        COMMENT ON TABLE projects IS '@embed(project_memberships as members, notes as notes)';
-        COMMENT ON TABLE project_memberships IS '@embed(audit_entries as history)';
-        COMMENT ON TABLE audit_entries IS '@embed(project_memberships as memberships, audit_entries as recursive)';`,
-      seeds: {
-        ...JSON.parse(model.seeds),
-        audit_entries: [{ code: "entry", projectId: "atlas", userId: "alice" }],
-        notes: [{ code: "note", source: "atlas", target: "atlas" }],
-      },
-    };
-  })),
-);
-
 export const enableUserMembershipForms = () => Task.where(
   "#actor declares membership forms on users",
   writeApi("/model", apiRequest("/model").as((response) => {
