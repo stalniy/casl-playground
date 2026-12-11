@@ -21,8 +21,8 @@ export class SchemaSeeds extends LitElement {
   view?: SchemaSeedsView;
   static styles = [sharedStyles, panelStyles, css`
     :host { display: block; min-width: 0 }
-    .panel[data-active=false] { display: none }
-  .schema-seeds .body { display: grid; gap: .55rem; max-height: 48rem; overflow: auto }
+    .schema-seeds[data-active=false] { display: none }
+  .schema-seeds .body { display: grid; gap: .55rem; }
   .schema-seeds .builtin-sql { white-space: pre-wrap; overflow-wrap: anywhere; padding: .6rem; background: var(--raised); border: 1px solid var(--border); border-radius: 6px; font-size: .75rem }
   .schema-label { font-weight: 600; font-size: .84rem }
   .schema-heading, .schema-actions { display: flex; justify-content: space-between; align-items: center; gap: .5rem }
@@ -33,11 +33,10 @@ export class SchemaSeeds extends LitElement {
     const view = this.view;
     if (!view) return nothing;
     return html`<section
-        class="panel schema-seeds"
+        class="schema-seeds"
         data-active=${view.active}
         aria-label="Schema and seeds"
       >
-        <div class="panel-head"><h2>Schema / Seeds</h2></div>
         <div class="body"><p class="meta">Built-in User table (read-only context)</p><pre class="builtin-sql">${userSql};</pre>
           <label class="schema-label">Entity schema and relations · SQLite SQL</label>
           <casl-schema-editor language="sql" .value=${view.sql} .theme=${view.theme}
