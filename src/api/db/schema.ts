@@ -1,13 +1,19 @@
 import type { Database } from "sql.js";
 import type { Identity, ScenarioId, Seed } from "../../app/domain";
 import { compileEditedAbility } from "../../auth/edited-ability";
-import { defaultSql } from "./default-data"
-import { userSql } from "./model";
 
 export const schemaVersion = 3;
 
 export function initializeDatabase(db: Database, seed: Seed) {
-  db.exec(userSql + '\n' + defaultSql);
+  db.exec(`
+    CREATE TABLE tenants (id TEXT PRIMARY KEY);
+    CREATE TABLE roles (id TEXT PRIMARY KEY);
+    CREATE TABLE users (id TEXT PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL, tenantId TEXT NOT NULL);
+    CREATE TABLE workspaces (id TEXT PRIMARY KEY, name TEXT NOT NULL, tenantId TEXT NOT NULL);
+    CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT NOT NULL, tenantId TEXT NOT NULL, workspaceId TEXT NOT NULL REFERENCES workspaces(id), status TEXT NOT NULL);
+    CREATE TABLE project_memberships (projectId TEXT NOT NULL REFERENCES projects(id), userId TEXT NOT NULL REFERENCES users(id), tenantId TEXT NOT NULL, role TEXT NOT NULL, PRIMARY KEY (projectId, userId));
+    CREATE TABLE workspace_members (workspaceId TEXT NOT NULL REFERENCES workspaces(id), userId TEXT NOT NULL REFERENCES users(id), tenantId TEXT NOT NULL, PRIMARY KEY (workspaceId, userId));
+  `);
   for (const id of new Set(seed.identities.map(user => user.tenantId)))
     db.run("INSERT INTO tenants VALUES (?)", [id]);
   for (const role of new Set(seed.identities.map(user => user.role)))

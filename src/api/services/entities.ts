@@ -79,14 +79,11 @@ export function entitiesService(
       if (!permit("create", entity, data)) return failure("forbidden", "Create denied.");
       return mutation(() => {
         const fields = Object.keys(data);
-        q.run(
-          `INSERT INTO ${quote(entity.table)} ${fields.length ? `(${fields.map(quote).join(", ")}) VALUES (${fields.map(() => "?").join(", ")})` : "DEFAULT VALUES"}`,
+        const [created] = q.findAll<RecordValue>(
+          `INSERT INTO ${quote(entity.table)} ${fields.length ? `(${fields.map(quote).join(", ")}) VALUES (${fields.map(() => "?").join(", ")})` : "DEFAULT VALUES"} RETURNING ${entity.rowid ? "rowid, " : ""}*`,
           Object.values(data),
         );
-        const key = entity.rowid
-          ? { rowid: q.findAll<{ id: number }>("SELECT last_insert_rowid() AS id")[0].id }
-          : data;
-        return find(entity, key) ?? data;
+        return created;
       });
     },
     update(name: string, key: RecordValue, data: RecordValue): Result<RecordValue> {
@@ -96,6 +93,8 @@ export function entitiesService(
         return failure("invalid", "No valid columns to update.");
       const current = find(entity, key);
       if (!current) return failure("invalid", "Record not found.");
+      if (entity.key.length === 1 && entity.key[0] === "id" && "id" in data && data.id !== current.id)
+        return failure("invalid", "An existing id cannot be changed.");
       if (!permit("update", entity, current) || !permit("update", entity, { ...current, ...data }))
         return failure("forbidden", "Update denied.");
       return mutation(() => {

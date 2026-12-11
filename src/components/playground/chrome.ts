@@ -81,7 +81,7 @@ export function tools(
   download: () => void,
 ) {
   return html`<footer class="tools">
-      <small>Browser-local simulation · SQLite WASM · IndexedDB</small>
+      <small>Browser-local simulation · PGlite · IndexedDB</small>
       <div class="group">
         <button aria-haspopup="dialog" ?disabled=${!ready} @click=${() => reset("reset")}>
           Reset scenario
@@ -89,7 +89,7 @@ export function tools(
         <button aria-haspopup="dialog" ?disabled=${!ready} @click=${() => reset("reset-all")}>
           Reset session
         </button>
-        <button ?disabled=${!ready} @click=${download}>Download SQLite</button>
+        <button ?disabled=${!ready} @click=${download}>Download SQL</button>
       </div>
     </footer>`;
 }

@@ -6,6 +6,7 @@ export interface Column {
   notNull: boolean;
   primaryKey: number;
   defaultValue: string | null;
+  enumValues?: string[];
 }
 export interface ForeignKey {
   id: number;
@@ -13,6 +14,13 @@ export interface ForeignKey {
   target: string;
   targetColumns: string[];
   unique: boolean;
+}
+export interface ArrayRelation {
+  field: string;
+  target: string;
+  storage: string;
+  ownerForeignKey: number;
+  targetForeignKey?: number;
 }
 export interface Entity {
   name: string;
@@ -24,6 +32,7 @@ export interface Entity {
   unique?: string[][];
   checks?: string[];
   foreignKeys: ForeignKey[];
+  arrayRelations?: ArrayRelation[];
 }
 export interface DataModel {
   entities: Entity[];
@@ -38,6 +47,7 @@ CREATE TABLE users (
   tenantId TEXT NOT NULL
 )
 -- end of readonly definition
+
 `.trimLeft();
 const quote = (value: string) => `"${value.replaceAll("\"", "\"\"")}"`;
 export { quote };

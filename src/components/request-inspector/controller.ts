@@ -117,7 +117,7 @@ export class RequestInspector {
         && this.#sendToken === token
       )
         await this.host.refresh();
-      if (response.ok && response.headers.get("content-type") === "application/vnd.sqlite3")
+      if (response.ok && response.headers.get("content-type")?.startsWith("application/sql"))
         await this.host.download(response);
     }
     catch (error) {

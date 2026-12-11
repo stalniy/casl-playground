@@ -5,16 +5,17 @@ import { inspectAbility, ruleTarget } from "../../auth/enforcement";
 import { accessibleBy } from "../db/predicate";
 import type { AbilityCheck, ExecutionTrace, PredicateTrace } from "../trace";
 
-export function traceAuthorization(scenario: ScenarioId, trace: ExecutionTrace, model: DataModel) {
+export function traceAuthorization(scenario: ScenarioId, trace: ExecutionTrace, model: DataModel, dialect: "sqlite" | "postgres" = "sqlite") {
   function check(
     ability: AnyAbility,
     action: Action,
     type: ResourceType,
     resource?: object,
     resourceState?: AbilityCheck["resourceState"],
+    traceResource?: object,
   ) {
     const result = inspectAbility(ability, scenario, action, type, resource);
-    const decision: AbilityCheck = { stage: result.call.attributes ? "object" : "type", ...result, resourceState };
+    const decision: AbilityCheck = { stage: result.call.attributes ? "object" : "type", ...result, ...(traceResource ? { call: { ...result.call, attributes: traceResource } } : {}), resourceState };
     trace.authorization.push(decision);
     trace.steps.push({ kind: "check", decision });
     return result.allowed;
@@ -24,7 +25,7 @@ export function traceAuthorization(scenario: ScenarioId, trace: ExecutionTrace, 
     check,
     predicate(ability: AnyAbility, action: Action, type: ResourceType) {
       check(ability, action, type);
-      const { sql, params } = accessibleBy(ability, scenario, action, type, model);
+      const { sql, params } = accessibleBy(ability, scenario, action, type, model, dialect);
       const target = ruleTarget(scenario, action, type);
       const filter: PredicateTrace = {
         stage: "sql-filter",

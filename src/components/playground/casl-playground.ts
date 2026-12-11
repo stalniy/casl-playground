@@ -541,7 +541,7 @@ export class CaslPlayground extends LitElement {
     const url = URL.createObjectURL(await response.blob());
     const link = document.createElement("a");
     link.href = url;
-    link.download = `casl-${this.#scenario.id}.sqlite`;
+    link.download = `casl-${this.#scenario.id}.sql`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
@@ -597,7 +597,7 @@ export class CaslPlayground extends LitElement {
       this.#draftApplied = applied;
       this._abilityStatus = restore
         ? "Default ability restored."
-        : "Ability applied to the UI, API, and SQLite.";
+        : "Ability applied to the UI, API, and PostgreSQL.";
     }
     catch (error) {
       if (this.#opToken !== token) return;
@@ -759,7 +759,7 @@ export class CaslPlayground extends LitElement {
           <div class="intro">
             <div>
               <h1>Define permissions once. Enforce them everywhere.</h1>
-              <p>Inspect the same CASL rules in the UI, API, and SQLite.</p>
+              <p>Inspect the same CASL rules in the UI, API, and PostgreSQL.</p>
             </div>
           </div>
           ${this._error

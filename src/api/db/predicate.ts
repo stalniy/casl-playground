@@ -1,7 +1,7 @@
 import type { AnyAbility } from "@casl/ability";
 import { rulesToAST } from "@casl/ability/extra";
 import type { RelationMetadata } from "@ucast/sql";
-import { allInterpreters, createSqlInterpreter, sqlite } from "@ucast/sql";
+import { allInterpreters, createSqlInterpreter, pg, sqlite } from "@ucast/sql";
 import type { SqlValue } from "sql.js";
 import type { Action, ResourceType, ScenarioId } from "../../app/domain";
 import { ruleTarget } from "../../auth/enforcement";
@@ -70,6 +70,7 @@ export function accessibleBy(
   action: Action,
   type: ResourceType,
   model: DataModel = legacyModel,
+  dialect: "sqlite" | "postgres" = "sqlite",
 ) {
   const entity = model.entities.find(item => item.name === type);
   if (!entity) throw new Error(`Unknown entity ${type}.`);
@@ -80,7 +81,7 @@ export function accessibleBy(
     return { sql: "1 = 1", params: [], ast };
   }
   const [sql, params] = toSQLWhere(ast, {
-    ...sqlite,
+    ...(dialect === "postgres" ? pg : sqlite),
     alias: entity.table,
     metadata: {
       resolveRelation: name =>

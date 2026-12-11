@@ -26,7 +26,7 @@ function traceStep(step: ExecutionStep, trace: HttpTrace) {
       const count = statement.rows ?? statement.affected;
       const result = statement.rows !== undefined ? "returned" : "affected";
       return html`
-        <div class="trace-step-head"><h3>SQLite · ${title}</h3>
+        <div class="trace-step-head"><h3>PostgreSQL · ${title}</h3>
           ${count === undefined ? nothing : html`<span class="pill">${count} ${result}</span>`}
         </div>
         <pre><code>${highlighted(formatInspectorSql(statement.sql), "sql")}</code></pre>

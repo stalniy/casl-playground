@@ -44,6 +44,7 @@ export default defineConfig(
         },
       },
       "import-x/extensions": [".js", ".mjs", ".jsx", ".ts", ".tsx", ".d.ts"],
+      "import-x/ignore": ["node_modules/@electric-sql/"],
       "import-x/external-module-folders": ["node_modules", "node_modules/@types"],
     },
     rules: {

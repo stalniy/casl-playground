@@ -41,7 +41,7 @@ export class SchemaSeeds extends LitElement {
         aria-label="Schema and seeds"
       >
         <div class="body">
-          <label class="schema-label">Entity schema and relations · SQLite SQL</label>
+          <label class="schema-label">Entity schema and relations · PostgreSQL · Built-in User table protected</label>
           <casl-schema-editor
             language="sql"
             .value=${view.sql}
