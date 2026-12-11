@@ -4,3 +4,5 @@ playwright-report/
 test-results/
 .features-gen/
 .DS_Store
+
+.vitest/

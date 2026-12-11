@@ -1,166 +1,168 @@
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { createApi } from "../src/api/routes";
 import { PostgresSessions } from "../src/api/db/postgres-sessions";
 import type { ExecutionTrace } from "../src/api/trace";
 
-it("runs PostgreSQL requests and restores the exported SQL", async () => {
-  const snapshots = new Map<string, Uint8Array>();
-  const revisions = new Map<string, string>();
-  const sessions = new PostgresSessions({
-    read: async key => snapshots.get(key),
-    revision: async (key: string) => revisions.get(key),
-    write: async (key, value) => {
-      snapshots.set(key, value);
-      const revision = crypto.randomUUID();
-      revisions.set(key, revision);
-      return revision;
-    },
-    clear: async () => {
-      snapshots.clear();
-      revisions.clear();
-    },
-  });
-  const api = createApi("/api", sessions);
-  const request = async (path: string, method = "GET", data?: unknown) => {
-    const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
-    return api.fetch(
-      new Request(`http://localhost/api${path}`, {
-        method,
+describe("PostgreSQL API", () => {
+  it("runs PostgreSQL requests and restores the exported SQL", async () => {
+    const snapshots = new Map<string, Uint8Array>();
+    const revisions = new Map<string, string>();
+    const sessions = new PostgresSessions({
+      read: async key => snapshots.get(key),
+      revision: async (key: string) => revisions.get(key),
+      write: async (key, value) => {
+        snapshots.set(key, value);
+        const revision = crypto.randomUUID();
+        revisions.set(key, revision);
+        return revision;
+      },
+      clear: async () => {
+        snapshots.clear();
+        revisions.clear();
+      },
+    });
+    const api = createApi("/api", sessions);
+    const request = async (path: string, method = "GET", data?: unknown) => {
+      const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
+      return api.fetch(
+        new Request(`http://localhost/api${path}`, {
+          method,
+          headers: {
+            "x-playground-session": "test",
+            "x-playground-scenario": "abac",
+            "x-playground-identity": "eli",
+            "content-type": "application/json",
+          },
+          ...(data === undefined ? {} : { body: JSON.stringify(data) }),
+        }),
+        { trace },
+      );
+    };
+    const list = await request("/entities/Project");
+    expect(list.status, await list.clone().text()).toBe(200);
+    expect(await list.json()).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: "atlas" })]),
+    );
+    const users = await (await request("/entities/User")).json();
+    expect(users).toEqual(expect.arrayContaining([expect.objectContaining({ id: "alice" })]));
+    expect(await (await request("/entities/users")).json()).toEqual(users);
+    const created = await request("/entities/Workspace", "POST", {
+      name: "New",
+      tenantId: "tenant-1",
+    });
+    expect(created.status, await created.clone().text()).toBe(201);
+    const generated = (await created.json()).id;
+    expect(generated).toMatch(/^[a-f0-9-]{36}$/);
+    const explicit = await request("/entities/Workspace", "POST", {
+      id: "named",
+      name: "Named",
+      tenantId: "tenant-1",
+    });
+    expect(explicit.status).toBe(201);
+    expect((await explicit.json()).id).toBe("named");
+    const duplicate = await request("/entities/Workspace", "POST", {
+      id: "named",
+      name: "Duplicate",
+      tenantId: "tenant-1",
+    });
+    expect(duplicate.status).toBe(400);
+    const key = encodeURIComponent(JSON.stringify({ id: generated }));
+    expect(
+      (
+        await request(`/entities/Workspace/${key}`, "PATCH", {
+          id: "changed",
+          name: "Changed",
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      await (await request(`/entities/Workspace/${key}`)).json(),
+    ).toMatchObject({ name: "New" });
+    const { findScenario } = await import("../src/scenarios");
+    await sessions.use("test", findScenario("abac")!, async (db) => {
+      await db.query("SET application_name = 'playground-test'");
+    });
+    const dump = await request("/database");
+    expect(dump.headers.get("content-type")).toContain("application/sql");
+    await sessions.use("test", findScenario("abac")!, async (db) => {
+      expect(db.isInTransaction()).toBe(false);
+      expect((await db.query("SHOW application_name")).rows)
+        .toEqual([{ application_name: "playground-test" }]);
+      expect((await db.query("SHOW row_security")).rows).toEqual([{ row_security: "on" }]);
+    });
+    const afterExport = await request("/entities/Workspace", "POST", {
+      id: "after-export",
+      name: "After export",
+      tenantId: "tenant-1",
+    });
+    expect(afterExport.status, await afterExport.clone().text()).toBe(201);
+    const { PGlite } = await import("@electric-sql/pglite");
+    const db = await PGlite.create();
+    try {
+      await db.exec(await dump.text());
+      expect((await db.query("SELECT * FROM workspaces")).rows).toHaveLength(5);
+    }
+    finally {
+      await db.close();
+    }
+  }, 30000);
+
+  it("runs tenant and relationship predicates using PostgreSQL", async () => {
+    const snapshots = new Map<string, Uint8Array>();
+    const revisions = new Map<string, string>();
+    const sessions = new PostgresSessions({
+      read: async key => snapshots.get(key),
+      revision: async (key: string) => revisions.get(key),
+      write: async (key, value) => {
+        snapshots.set(key, value);
+        const revision = crypto.randomUUID();
+        revisions.set(key, revision);
+        return revision;
+      },
+      clear: async () => {
+        snapshots.clear();
+        revisions.clear();
+      },
+    });
+    const api = createApi("/api", sessions);
+    for (const scenario of ["abac", "rebac"]) {
+      const result = await api.fetch(
+        new Request("http://localhost/api/entities/projects", {
+          headers: {
+            "x-playground-session": "test",
+            "x-playground-scenario": scenario,
+            "x-playground-identity": "alice",
+          },
+        }),
+        { trace: { sql: [], steps: [], authorization: [] } },
+      );
+      expect(result.status, await result.clone().text()).toBe(200);
+      expect((await result.json()).map((row: { id: string }) => row.id)).toEqual([
+        "atlas",
+        "beacon",
+        "studio",
+      ]);
+    }
+    const project = encodeURIComponent(JSON.stringify({ id: "atlas" }));
+    const updateTrace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
+    const updated = await api.fetch(
+      new Request(`http://localhost/api/entities/projects/${project}`, {
+        method: "PATCH",
         headers: {
           "x-playground-session": "test",
-          "x-playground-scenario": "abac",
-          "x-playground-identity": "eli",
+          "x-playground-scenario": "rebac",
+          "x-playground-identity": "alice",
           "content-type": "application/json",
         },
-        ...(data === undefined ? {} : { body: JSON.stringify(data) }),
+        body: JSON.stringify({ name: "Allowed" }),
       }),
-      { trace },
+      { trace: updateTrace },
     );
-  };
-  const list = await request("/entities/Project");
-  expect(list.status, await list.clone().text()).toBe(200);
-  expect(await list.json()).toEqual(
-    expect.arrayContaining([expect.objectContaining({ id: "atlas" })]),
-  );
-  const users = await (await request("/entities/User")).json();
-  expect(users).toEqual(expect.arrayContaining([expect.objectContaining({ id: "alice" })]));
-  expect(await (await request("/entities/users")).json()).toEqual(users);
-  const created = await request("/entities/Workspace", "POST", {
-    name: "New",
-    tenantId: "tenant-1",
-  });
-  expect(created.status, await created.clone().text()).toBe(201);
-  const generated = (await created.json()).id;
-  expect(generated).toMatch(/^[a-f0-9-]{36}$/);
-  const explicit = await request("/entities/Workspace", "POST", {
-    id: "named",
-    name: "Named",
-    tenantId: "tenant-1",
-  });
-  expect(explicit.status).toBe(201);
-  expect((await explicit.json()).id).toBe("named");
-  const duplicate = await request("/entities/Workspace", "POST", {
-    id: "named",
-    name: "Duplicate",
-    tenantId: "tenant-1",
-  });
-  expect(duplicate.status).toBe(400);
-  const key = encodeURIComponent(JSON.stringify({ id: generated }));
-  expect(
-    (
-      await request(`/entities/Workspace/${key}`, "PATCH", {
-        id: "changed",
-        name: "Changed",
-      })
-    ).status,
-  ).toBe(400);
-  expect(
-    await (await request(`/entities/Workspace/${key}`)).json(),
-  ).toMatchObject({ name: "New" });
-  const { findScenario } = await import("../src/scenarios");
-  await sessions.use("test", findScenario("abac")!, async (db) => {
-    await db.query("SET application_name = 'playground-test'");
-  });
-  const dump = await request("/database");
-  expect(dump.headers.get("content-type")).toContain("application/sql");
-  await sessions.use("test", findScenario("abac")!, async (db) => {
-    expect(db.isInTransaction()).toBe(false);
-    expect((await db.query("SHOW application_name")).rows)
-      .toEqual([{ application_name: "playground-test" }]);
-    expect((await db.query("SHOW row_security")).rows).toEqual([{ row_security: "on" }]);
-  });
-  const afterExport = await request("/entities/Workspace", "POST", {
-    id: "after-export",
-    name: "After export",
-    tenantId: "tenant-1",
-  });
-  expect(afterExport.status, await afterExport.clone().text()).toBe(201);
-  const { PGlite } = await import("@electric-sql/pglite");
-  const db = await PGlite.create();
-  try {
-    await db.exec(await dump.text());
-    expect((await db.query("SELECT * FROM workspaces")).rows).toHaveLength(5);
-  }
-  finally {
-    await db.close();
-  }
-}, 30000);
-
-it("runs tenant and relationship predicates using PostgreSQL", async () => {
-  const snapshots = new Map<string, Uint8Array>();
-  const revisions = new Map<string, string>();
-  const sessions = new PostgresSessions({
-    read: async key => snapshots.get(key),
-    revision: async (key: string) => revisions.get(key),
-    write: async (key, value) => {
-      snapshots.set(key, value);
-      const revision = crypto.randomUUID();
-      revisions.set(key, revision);
-      return revision;
-    },
-    clear: async () => {
-      snapshots.clear();
-      revisions.clear();
-    },
-  });
-  const api = createApi("/api", sessions);
-  for (const scenario of ["abac", "rebac"]) {
-    const result = await api.fetch(
-      new Request("http://localhost/api/entities/projects", {
-        headers: {
-          "x-playground-session": "test",
-          "x-playground-scenario": scenario,
-          "x-playground-identity": "alice",
-        },
-      }),
-      { trace: { sql: [], steps: [], authorization: [] } },
-    );
-    expect(result.status, await result.clone().text()).toBe(200);
-    expect((await result.json()).map((row: { id: string }) => row.id)).toEqual([
-      "atlas",
-      "beacon",
-      "studio",
-    ]);
-  }
-  const project = encodeURIComponent(JSON.stringify({ id: "atlas" }));
-  const updateTrace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
-  const updated = await api.fetch(
-    new Request(`http://localhost/api/entities/projects/${project}`, {
-      method: "PATCH",
-      headers: {
-        "x-playground-session": "test",
-        "x-playground-scenario": "rebac",
-        "x-playground-identity": "alice",
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({ name: "Allowed" }),
-    }),
-    { trace: updateTrace },
-  );
-  expect(updated.status, await updated.clone().text()).toBe(200);
-  const checks = updateTrace.steps.filter(step => step.kind === "check").map(step => step.decision);
-  expect(checks.filter(check => check.purpose === "ui-permission").map(check => check.call.action))
-    .toEqual(["update", "delete"]);
-  expect(checks.filter(check => !check.purpose).map(check => check.call.action))
-    .toEqual(["update", "update"]);
-}, 30000);
+    expect(updated.status, await updated.clone().text()).toBe(200);
+    const checks = updateTrace.steps.filter(step => step.kind === "check").map(step => step.decision);
+    expect(checks.filter(check => check.purpose === "ui-permission").map(check => check.call.action))
+      .toEqual(["update", "delete"]);
+    expect(checks.filter(check => !check.purpose).map(check => check.call.action))
+      .toEqual(["update", "update"]);
+  }, 30000);
+});

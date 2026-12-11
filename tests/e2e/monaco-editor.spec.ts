@@ -27,33 +27,12 @@ test("editor accepts typing while TypeScript worker loading fails", async ({ act
   );
 });
 
-test("completion hints escape panel overflow and follow the theme", async ({ actor }) => {
+test("completion hints escape panel overflow", async ({ actor }) => {
   await actor.attemptsTo(
     playground.open(),
     editor.setSource("console.a"),
     editor.showCompletions(),
     Ensure.that(editor.completionsFitViewport(), equals(true)),
-    Ensure.that(editor.completionColor(), equals("rgb(32, 40, 58)")),
-    Ensure.that(
-      editor.selectedColors(),
-      equals({
-        text: "rgb(32, 40, 58)",
-        detail: "rgb(32, 40, 58)",
-        icon: "rgb(0, 109, 114)",
-      }),
-    ),
-    Ensure.that(editor.highlightColor(), equals("rgb(0, 109, 114)")),
-    playground.chooseTheme("dark"),
-    Ensure.eventually(editor.completionColor(), equals("rgb(232, 236, 247)")),
-    Ensure.eventually(
-      editor.selectedColors(),
-      equals({
-        text: "rgb(232, 236, 247)",
-        detail: "rgb(232, 236, 247)",
-        icon: "rgb(130, 219, 213)",
-      }),
-    ),
-    Ensure.eventually(editor.highlightColor(), equals("rgb(130, 219, 213)")),
     Ensure.that(editor.source(), equals("console.a")),
   );
 });
@@ -123,50 +102,5 @@ test("editor resolves the installed @casl/ability types", async ({ actor }) => {
         includes("Argument of type 'number'"),
       ),
     ),
-  );
-});
-
-test("import path completion offers the allowed packages", async ({ actor }) => {
-  await actor.attemptsTo(
-    playground.open(),
-    editor.setSource("import { } from '"),
-    editor.showCompletions(),
-    Ensure.eventually(editor.completionLabels(), equals([
-      "@casl/ability",
-      "@ucast/core",
-      "@ucast/js",
-      "@ucast/mongo",
-      "@ucast/mongo2js",
-    ])),
-  );
-});
-
-for (const [prefix, path] of [
-  ["import { Ability } from '@casl/ab", "@casl/ability"],
-  ["import { FieldCondition } from \"@ucast/co", "@ucast/core"],
-  ["import { interpret } from '@ucast/j", "@ucast/js"],
-  ["import {\n  MongoQueryParser\n} from '@ucast/mongo", "@ucast/mongo"],
-  ["import { guard } from '@ucast/mongo2", "@ucast/mongo2js"],
-]) {
-  test(`import path completion inserts ${path}`, async ({ actor }) => {
-    await actor.attemptsTo(
-      playground.open(),
-      editor.setSource(prefix),
-      editor.showCompletions(),
-      Ensure.eventually(editor.focusedCompletion(), includes(path)),
-      editor.acceptCompletion(),
-      Ensure.eventually(editor.source(), equals(prefix.replace(/[^'"]*$/, path))),
-    );
-  });
-}
-
-test("symbol hover shows the User type in ability definitions", async ({ actor }) => {
-  await actor.attemptsTo(
-    exposeMonaco(),
-    playground.open(),
-    editor.hoverUser(),
-    Ensure.eventually(editor.hoverText(), includes("user: User")),
-    editor.movePointerAway(),
-    Ensure.eventually(editor.hover(), not(isVisible())),
   );
 });

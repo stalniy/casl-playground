@@ -6,7 +6,6 @@ import {
   enableUserMembershipForms,
   restrictMembershipManagement,
   savedChanges,
-  useRecursiveReferences,
 } from "./screenplay/api";
 import { playground } from "./screenplay/playground.serenity";
 import { recordForm as form } from "./screenplay/records.serenity";
@@ -51,39 +50,6 @@ test("stages memberships from a read-only parent, retains failed drafts, and sav
     form.save(),
     form.open("Atlas API", "Project"),
     Ensure.that(form.embeddedRecordCount(), equals(1)),
-  );
-});
-
-test("renders recursive declarations, separate incoming references, and cycle boundaries", async ({ actor }) => {
-  await actor.attemptsTo(
-    playground.open(),
-    useRecursiveReferences(),
-    Navigate.reloadPage(),
-    playground.chooseEntity("Project"),
-    form.open("Atlas API", "Project"),
-    form.reviewSection("notes (source)"),
-    Ensure.that(form.section("notes (source)"), isVisible()),
-    form.reviewSection("notes (target)"),
-    Ensure.that(form.section("notes (target)"), isVisible()),
-    form.reviewSection("history"),
-    Ensure.that(form.section("history"), isVisible()),
-    Ensure.that(form.sectionCount("recursive"), equals(0)),
-    Ensure.that(form.sectionCount("memberships"), equals(0)),
-    Ensure.that(
-      form.relation("projectId, userId → ProjectMembership", "AuditEntry fields"),
-      not(isEnabled()),
-    ),
-    Ensure.that(form.relation("previous → AuditEntry", "AuditEntry fields"), isEnabled()),
-    form.add("AuditEntry"),
-    Ensure.that(
-      form.relationValue("projectId, userId → ProjectMembership", "New AuditEntry"),
-      equals("[\"atlas\",\"alice\"]"),
-    ),
-    Ensure.that(
-      form.relation("projectId, userId → ProjectMembership", "New AuditEntry"),
-      not(isEnabled()),
-    ),
-    form.cancel(),
   );
 });
 

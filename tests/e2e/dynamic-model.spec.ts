@@ -1,48 +1,10 @@
 import { Ensure, equals, includes, not } from "@serenity-js/assertions";
-import { LastScriptExecution, isEnabled } from "@serenity-js/web";
+import { isEnabled } from "@serenity-js/web";
 import { test } from "./screenplay/test";
 import { attemptToDeleteUser, deletionStatus, saveAbility, sessionHeaders } from "./screenplay/api";
-import { answerNextConfirmation, exposeMonaco } from "./screenplay/browser";
+import { answerNextConfirmation } from "./screenplay/browser";
 import { schemaEditor as editor } from "./screenplay/editors.serenity";
 import { playground } from "./screenplay/playground.serenity";
-
-test("users definition is protected inside the SQL editor", async ({ actor }) => {
-  await actor.attemptsTo(
-    exposeMonaco(),
-    playground.open(),
-    playground.showSchema(),
-    editor.probeProtection(),
-    Ensure.that(
-      LastScriptExecution.result<{ before: string; protectedValue: string }>()
-        .as(result => result.protectedValue === result.before),
-      equals(true),
-    ),
-    Ensure.that(
-      LastScriptExecution.result<{ after: string }>().as(result => result.after),
-      includes("-- editable"),
-    ),
-    Ensure.eventually(editor.source(), includes("-- editable")),
-    Ensure.that(editor.source(), not(includes("CREATE TABLE users"))),
-  );
-});
-
-test("the first line after users is editable and rejected edits preserve the cursor", async ({ actor }) => {
-  await actor.attemptsTo(
-    exposeMonaco(),
-    playground.open(),
-    playground.showSchema(),
-    editor.editFirstLine(),
-    Ensure.that(editor.source(), includes("-- first editable line")),
-    editor.editProtectedLine(),
-    Ensure.that(
-      editor.cursor().as(position => position && {
-        lineNumber: position.lineNumber,
-        column: position.column,
-      }),
-      equals({ lineNumber: 2, column: 4 }),
-    ),
-  );
-});
 
 test("generated entities, identity protection, and schema activation", async ({ actor }) => {
   await actor.attemptsTo(

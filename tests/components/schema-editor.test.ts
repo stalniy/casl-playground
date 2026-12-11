@@ -1,0 +1,40 @@
+import { describe, expect, it } from "vitest";
+import { Range } from "monaco-editor/editor/editor.api.js";
+import { SchemaEditor } from "../../src/components/playground/schema-editor";
+import { setupEditor } from "./setup-editor";
+
+const sql = "CREATE TABLE workspaces (id TEXT PRIMARY KEY);";
+
+describe(SchemaEditor.name, () => {
+  it("protects the built-in users definition and emits only editable SQL", async () => {
+    using setup = await setupEditor("schema", sql);
+    const { element, model } = setup;
+    const inputs: string[] = [];
+    element.addEventListener("schema-input", event =>
+      inputs.push((event as CustomEvent<string>).detail));
+    const before = model.getValue();
+    model.applyEdits([{ range: new Range(1, 1, 2, 1), text: "changed\n" }]);
+    expect(model.getValue()).toBe(before);
+    expect(inputs).toEqual([]);
+    const lastLine = model.getLineCount();
+    model.applyEdits([{ range: new Range(lastLine, 1, lastLine, 1), text: "-- editable\n" }]);
+    expect(element.value).toBe(`-- editable\n${sql}`);
+    expect(inputs).toEqual([`-- editable\n${sql}`]);
+    expect(element.value).not.toContain("CREATE TABLE users");
+  });
+
+  it("allows the first editable line and preserves the cursor after rejected edits", async () => {
+    using setup = await setupEditor("schema", sql);
+    const { editor, model, element } = setup;
+    const lineNumber = model.getLinesContent().findIndex(line => line.startsWith(sql)) + 1;
+    editor.setPosition({ lineNumber, column: 1 });
+    editor.focus();
+    editor.trigger("test", "type", { text: "-- first editable line" });
+    expect(element.value).toBe(`-- first editable line${sql}`);
+    const before = model.getValue();
+    editor.setPosition({ lineNumber: 2, column: 4 });
+    editor.trigger("test", "type", { text: "x" });
+    expect(model.getValue()).toBe(before);
+    expect(editor.getPosition()).toMatchObject({ lineNumber: 2, column: 4 });
+  });
+});
