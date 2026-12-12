@@ -19,12 +19,11 @@ import { requestInspectorStyles } from "../request-inspector/styles";
 import { sharedStyles, panelStyles, dialogStyles } from "../shared/styles";
 import { json } from "../shared/json";
 import { AbilityPolicy } from "./ability-policy";
+import { type AuthorizationRequestEvent, type AuthorizationAppliedEvent, type AuthorizationView } from "./authorization";
 import "./authorization";
-import { type AuthorizationView } from "./authorization";
 import { tools, type RuntimeState, type Theme } from "./chrome";
 import { confirmation, modal, syncDialog, type DialogActions, type DialogContent } from "./dialog";
 import { playgroundStyle } from "./playground-style";
-import { abilitySource } from "./source";
 import { theme } from "./theme";
 
 type Area = "Application" | "Settings" | "Inspector";
@@ -72,11 +71,6 @@ export class CaslPlayground extends LitElement {
     _loading: { state: true },
     _directory: { state: true },
     _area: { state: true },
-    _abilitySource: { state: true },
-    _abilityDraft: { state: true },
-    _abilityStatus: { state: true },
-    _abilityError: { state: true },
-    _abilityBusy: { state: true },
     _entities: { state: true },
     _records: { state: true },
     _settingsTab: { state: true },
@@ -112,13 +106,6 @@ export class CaslPlayground extends LitElement {
     update: () => this.requestUpdate(),
   });
 
-  private _abilitySource: string | null = null;
-  private _abilityDraft = "";
-  private _abilityStatus = "";
-  private _abilityError = "";
-  private _abilityBusy = false;
-  #draftContext = "";
-  #draftApplied = "";
   #approvedContextChange = false;
   private _dialog?: Dialog;
   private _dialogBusy = false;
@@ -130,7 +117,6 @@ export class CaslPlayground extends LitElement {
   #opToken?: symbol;
   #listeners?: AbortController;
   #online?: string;
-  #policyContext?: string;
   readonly #ability = new AbilityPolicy();
   readonly #inspector = new RequestInspector({
     apiBase: () => this.apiBase.replace(/\/+$/, ""),
@@ -155,6 +141,15 @@ export class CaslPlayground extends LitElement {
     refresh: () => this.#refresh(),
     download: response => this.#downloadResponse(response),
   });
+
+  get #authorization() {
+    return this.renderRoot.querySelector("casl-authorization");
+  }
+
+  get #appliedSource() {
+    const authorization = this.#authorization;
+    return authorization?.view.scope === this.#scopeKey ? authorization.source : null;
+  }
 
   get #scenario() {
     return findScenario(this.scenario) ?? scenarios[3];
@@ -188,10 +183,6 @@ export class CaslPlayground extends LitElement {
     return json([this.#connectionKey, this.session ?? this.#instance, this.#scenario.id]);
   }
 
-  get #appliedSource() {
-    return this.#scopeKey === this.#policyContext ? this._abilitySource : null;
-  }
-
   get #connectionKey() {
     return json([this.apiBase, this.workerUrl, this.workerScope]);
   }
@@ -219,7 +210,7 @@ export class CaslPlayground extends LitElement {
     this.#opToken = undefined;
     this.#inspector.cancelSend();
     this._dialogBusy = false;
-    this._abilityBusy = false;
+    this.#authorization?.cancel();
     this.#closeDialog();
     this.renderRoot.querySelector("dialog")?.close();
     this.#connection++;
@@ -241,7 +232,7 @@ export class CaslPlayground extends LitElement {
   }
 
   #confirmDiscard() {
-    if (!this.#draftContext || this._abilityDraft === this.#draftApplied) return true;
+    if (!this.#authorization?.dirty) return true;
     return window.confirm("Discard unsaved ability changes and switch context?");
   }
 
@@ -257,14 +248,12 @@ export class CaslPlayground extends LitElement {
     const sessionChanged = changed.has("session") && changed.get("session") !== this.session;
     const selectionChanged = scenarioChanged || sessionChanged || changed.has("identity");
     if (runtimeChanged || sessionChanged || scenarioChanged) {
-      this._abilitySource = null;
-      this._abilityStatus = "";
-      this._abilityError = "";
+      this.#authorization?.invalidate();
     }
     if (selectionChanged || runtimeChanged) {
       this.#opToken = undefined;
       this._dialogBusy = false;
-      this._abilityBusy = false;
+      this.#authorization?.cancel();
       this.#closeDialog();
     }
     if (selectionChanged) {
@@ -304,7 +293,7 @@ export class CaslPlayground extends LitElement {
 
   #dismissDialog(event?: Event) {
     event?.preventDefault();
-    if (!this._dialogBusy) this.#closeDialog();
+    if (!this._dialogBusy && !this.#authorization?.restoreState.busy) this.#closeDialog();
   }
 
   #emit(name: string, value: Record<string, unknown> = {}) {
@@ -479,13 +468,7 @@ export class CaslPlayground extends LitElement {
       if (controller.signal.aborted || scope !== this.#scopeKey) return;
       this._records = Object.fromEntries(entries);
       this.#schema.load(this.#databaseScopeKey, model);
-      this.#policyContext = scope;
-      this._abilitySource = policyResult.policy.source;
-      const applied = this._abilitySource ?? abilitySource(this.#scenario.id);
-      if (this.#draftContext !== scope || this._abilityDraft === this.#draftApplied)
-        this._abilityDraft = applied;
-      this.#draftContext = scope;
-      this.#draftApplied = applied;
+      this.#authorization?.load(scope, policyResult.policy.source);
     }
     catch (error) {
       if (controller.signal.aborted) return;
@@ -504,7 +487,7 @@ export class CaslPlayground extends LitElement {
   }
 
   async #resetSession() {
-    if (!this.#ready || this.#opToken) return;
+    if (!this.#ready || this.#opToken || this.#authorization?.busy) return;
     const op = Symbol();
     this.#opToken = op;
     this._dialogBusy = true;
@@ -553,53 +536,10 @@ export class CaslPlayground extends LitElement {
     }
   }
 
-  async #saveAbility(restore = false) {
-    if (!this.#ready || this.#opToken) return;
-    const submittedSource = this._abilityDraft;
-    const token = Symbol();
-    this.#opToken = token;
-    if (restore) this._dialogBusy = true;
-    else this._abilityBusy = true;
-    this._dialogError = "";
-    this._abilityError = "";
-    this._abilityStatus = "";
-    try {
-      const response = await this.#observedRequest(
-        restore
-          ? { method: "DELETE", path: "/ability" }
-          : {
-              method: "PUT",
-              path: "/ability",
-              body: json({ source: this._abilityDraft }),
-            },
-        restore ? "restore-ability" : "save-ability",
-      );
-      await readResponse(response);
-      if (this.#opToken !== token || !this.isConnected) return;
-      this.#inspector.select(response.headers.get("x-request-id") ?? undefined);
-      if (restore) this.#closeDialog();
-      await this.#refresh();
-      if (this.#opToken !== token) return;
-      const applied = this.#appliedSource ?? abilitySource(this.#scenario.id);
-      if (restore || this._abilityDraft === submittedSource) this._abilityDraft = applied;
-      this.#draftApplied = applied;
-      this._abilityStatus = restore
-        ? "Default ability restored."
-        : "Ability applied to the UI, API, and PostgreSQL.";
-    }
-    catch (error) {
-      if (this.#opToken !== token) return;
-      const message = error instanceof Error ? error.message : String(error);
-      if (restore) this._dialogError = message;
-      else this._abilityError = message;
-    }
-    finally {
-      if (this.#opToken === token) {
-        this.#opToken = undefined;
-        this._dialogBusy = false;
-        this._abilityBusy = false;
-      }
-    }
+  async #authorizationApplied({ response, restore }: AuthorizationAppliedEvent["detail"]) {
+    this.#inspector.select(response.headers.get("x-request-id") ?? undefined);
+    if (restore) this.#closeDialog();
+    await this.#refresh();
   }
 
   async #entityRequest(draft: RequestDraft, operation: string) {
@@ -631,7 +571,7 @@ export class CaslPlayground extends LitElement {
             view,
             "Replace the saved policy with the default ability. Your project data will be kept.",
             "Restore default",
-            () => void this.#saveAbility(true),
+            () => void this.#authorization?.restore(),
           ),
         };
       case "composer":
@@ -658,11 +598,10 @@ export class CaslPlayground extends LitElement {
     const scenario = this.#scenario;
     const user = this.#user;
     const ability = this.#ability.resolve(scenario, user, this.#appliedSource);
-    const source = this.#appliedSource ?? abilitySource(scenario.id);
     const dialog = this._dialog;
     const dialogView = {
       ready: this.#ready,
-      busy: this._dialogBusy,
+      busy: this._dialogBusy || !!this.#authorization?.restoreState.busy,
       dismiss: (event?: Event) => this.#dismissDialog(event),
     };
     return html`
@@ -734,44 +673,37 @@ export class CaslPlayground extends LitElement {
               >
                 <casl-authorization
                   data-active=${this._settingsTab === "Authorization"}
+                  @authorization-state-change=${() => this.requestUpdate()}
+                  @authorization-request=${(event: AuthorizationRequestEvent) => {
+                    const { draft, operation } = event.detail;
+                    event.response = this.#observedRequest(draft, operation);
+                  }}
+                  @authorization-applied=${(event: AuthorizationAppliedEvent) => {
+                    event.completion = this.#authorizationApplied(event.detail);
+                  }}
+                  @authorization-restore=${() => this.#openDialog({ kind: "restore-ability" })}
+                  @authorization-inspect=${(event: CustomEvent<"rules">) =>
+                    this.#observe({ action: "authorization-detail", detail: event.detail })}
+                  @scenario-select=${(event: CustomEvent<ScenarioId>) => {
+                    const id = event.detail;
+                    if (this.#scenario.id === id) return;
+                    if (!this.#confirmDiscard()) {
+                      event.preventDefault();
+                      return;
+                    }
+                    this.#approvedContextChange = true;
+                    this.scenario = id;
+                    this.#observe({ action: "scenario-change" });
+                  }}
                   .view=${{
                     active: this._settingsTab === "Authorization",
                     ready: this.#ready,
                     ability,
                     entities: this._entities,
-                    source,
-                    draft: this.#draftContext === this.#scopeKey ? this._abilityDraft : source,
                     theme: this.theme,
                     scenario,
-                    edited: !!this.#appliedSource,
-                    status: this._abilityStatus,
-                    error: this._abilityError,
-                    saving: this._abilityBusy,
-                    updateDraft: (draft) => {
-                      if (this.#draftContext !== this.#scopeKey) {
-                        this.#draftContext = this.#scopeKey;
-                        this.#draftApplied = source;
-                      }
-                      this._abilityDraft = draft;
-                      this._abilityError = "";
-                      this._abilityStatus = "";
-                    },
-                    save: () => void this.#saveAbility(),
-                    discard: () => {
-                      this._abilityDraft = source;
-                      this._abilityError = "";
-                    },
-                    restore: () => this.#openDialog({ kind: "restore-ability" }),
-                    inspect: (detail: "rules") =>
-                      this.#observe({ action: "authorization-detail", detail }),
-                    selectScenario: (id: ScenarioId) => {
-                      if (this.#scenario.id === id) return true;
-                      if (!this.#confirmDiscard()) return false;
-                      this.#approvedContextChange = true;
-                      this.scenario = id;
-                      this.#observe({ action: "scenario-change" });
-                      return true;
-                    },
+                    scope: this.#scopeKey,
+                    blocked: !!this.#opToken,
                   } satisfies AuthorizationView}
                 ></casl-authorization>
                 <casl-schema-seeds
@@ -791,7 +723,7 @@ export class CaslPlayground extends LitElement {
         ${modal(
           dialog?.kind,
           dialog && this.#dialogContent(dialog, dialogView),
-          this._dialogError,
+          dialog?.kind === "restore-ability" ? this.#authorization?.restoreState.error ?? "" : this._dialogError,
           dialogView,
         )}
       </div>

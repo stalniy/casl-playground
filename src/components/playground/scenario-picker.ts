@@ -7,11 +7,9 @@ import { scenarioDocsLink } from "../shared/docs-link";
 export class ScenarioPicker extends LitElement {
   static properties = {
     scenario: { attribute: false },
-    selectScenario: { attribute: false },
   };
 
   scenario!: Scenario;
-  selectScenario!: (id: ScenarioId) => boolean;
 
   static styles = [sharedStyles, css`
     :host {
@@ -69,7 +67,13 @@ export class ScenarioPicker extends LitElement {
           <select aria-label="Scenario"
             @change=${(event: Event) => {
               const select = event.target as HTMLSelectElement;
-              if (!this.selectScenario(select.value as ScenarioId)) select.value = this.scenario.id;
+              const change = new CustomEvent<ScenarioId>("scenario-select", {
+                detail: select.value as ScenarioId,
+                bubbles: true,
+                composed: true,
+                cancelable: true,
+              });
+              if (!this.dispatchEvent(change)) select.value = this.scenario.id;
             }}>
             ${scenarios.map(item => html`
               <option value=${item.id} ?selected=${item.id === scenario.id}>${item.label}</option>
