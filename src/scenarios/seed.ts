@@ -25,9 +25,9 @@ export const seed: Seed = {
   workspaces,
   projects,
   workspaceMembers: [
-    { workspaceId: "platform", userId: "alice" },
-    { workspaceId: "platform", userId: "maya" },
-    { workspaceId: "design", userId: "maya" },
-    { workspaceId: "orbit", userId: "noah" },
+    { workspaceId: "platform", userId: "alice", tenantId: "tenant-1" },
+    { workspaceId: "platform", userId: "maya", tenantId: "tenant-1" },
+    { workspaceId: "design", userId: "maya", tenantId: "tenant-1" },
+    { workspaceId: "orbit", userId: "noah", tenantId: "tenant-2" },
   ],
 };

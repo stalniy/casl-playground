@@ -11,6 +11,10 @@ export const defaultSeeds: Record<string, Record<string, unknown>[]> = {
     tenantId: project.tenantId,
   })),
   project_memberships: seed.projects.flatMap(project =>
-    project.memberships.map(member => ({ projectId: project.id, ...member }))),
+    project.memberships.map(member => ({
+      projectId: project.id,
+      tenantId: project.tenantId,
+      ...member,
+    }))),
   workspace_memberships: seed.workspaceMembers,
 };

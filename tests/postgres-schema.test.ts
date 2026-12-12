@@ -62,6 +62,15 @@ describe("PostgreSQL schema", () => {
           .find(entity => entity.table === "users")
           ?.columns.find(column => column.name === "tenantId")?.enumValues,
       ).toEqual(["tenant-1", "tenant-2"]);
+      for (const table of ["project_memberships", "workspace_memberships"]) {
+        expect(model.entities.find(entity => entity.table === table)?.columns
+          .find(column => column.name === "tenantId")?.enumValues)
+          .toEqual(["tenant-1", "tenant-2"]);
+        expect((await db.query(`SELECT * FROM ${table} WHERE "tenantId" IS NULL`)).rows)
+          .toHaveLength(0);
+        await expect(db.query(`INSERT INTO ${table} DEFAULT VALUES`))
+          .rejects.toThrow("null value in column \"tenantId\"");
+      }
       expect(
         model.entities.find(entity => entity.table === "project_memberships")
           ?.foreignKeys,

@@ -81,6 +81,34 @@ describe("Authorization", () => {
         }
       });
 
+      it("enforces membership grants in memory and PostgreSQL", async () => {
+        const restricted = scenario.id === "abac" || scenario.id === "rebac";
+        for (const [type, table] of [
+          ["ProjectMembership", "project_memberships"],
+          ["WorkspaceMembership", "workspace_memberships"],
+        ] as const) {
+          const records = defaultSeeds[table];
+          for (const user of scenario.seed.identities) {
+            const ability = scenario.ability(user);
+            const admin = scenario.id === "claims" || scenario.id === "actions"
+              ? ["alice", "noah"].includes(user.id)
+              : user.role === "workspaceAdmin";
+            for (const action of actions) {
+              const expected = records.filter(record =>
+                (action === "read" || (admin && (action !== "manage" || scenario.id !== "claims")))
+                && (!restricted || record.tenantId === user.tenantId));
+              expect(records.filter(record =>
+                inspectAbility(ability, scenario.id, action, type, record).allowed))
+                .toEqual(expected);
+              const { sql, params } = accessibleBy(ability, scenario.id, action, type, model);
+              const actual = (await db.query(`SELECT * FROM ${table} WHERE (${sql})`, params)).rows;
+              expect(actual).toHaveLength(expected.length);
+              expect(actual).toEqual(expect.arrayContaining(expected));
+            }
+          }
+        }
+      });
+
       it("matches actual PostgreSQL queries", async () => {
         for (const user of scenario.seed.identities) {
           const ability = scenario.ability(user);
