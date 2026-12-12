@@ -1,4 +1,5 @@
 import type { PGlite } from "@electric-sql/pglite";
+import { pgDump } from "@electric-sql/pglite-tools/pg_dump";
 import { HTTPException } from "hono/http-exception";
 import type { ExecutionTrace, SqlTrace } from "../trace";
 import type { Value } from "./model";
@@ -40,9 +41,8 @@ export function createDbAdapter(db: PGlite, trace: ExecutionTrace) {
         "SELECT name, setting FROM pg_settings WHERE source = 'session'",
       )).rows;
       try {
-        const { pgDump } = await import("@electric-sql/pglite-tools/pg_dump");
-        const dump = await pgDump({ pg: db });
-        const sql = await dump.text();
+        const dumpFile = await pgDump({ pg: db });
+        const sql = await dumpFile.text();
         return `${sql}\nSELECT pg_catalog.set_config('search_path', '${path.replaceAll("'", "''")}', false);\n`;
       }
       finally {
