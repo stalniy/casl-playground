@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.2.0](https://github.com/stalniy/casl-playground/compare/v0.1.0...v0.2.0) (2026-12-12)
+
+
+### Features
+
+* adds bridge to evaluate ability soure in a separate worker ([543320d](https://github.com/stalniy/casl-playground/commit/543320d3ab697f895f8cf1508ec3d0018d963bbf))
+* adds embedded forms ([699aef8](https://github.com/stalniy/casl-playground/commit/699aef8af6aef2d8539b4d2d58f3609a35cb73ea))
+* adds generation of AppAbility and exposure of schema.ts in ability editor ([#18](https://github.com/stalniy/casl-playground/issues/18)) ([5c30ea0](https://github.com/stalniy/casl-playground/commit/5c30ea0a92c90eaafa3542f403989d19b8573165))
+* adds import path suggestions in ability editor ([3cda6d3](https://github.com/stalniy/casl-playground/commit/3cda6d3fd9c381ed35bf69ee185ecbddeb09b666))
+* adds possibility to import real casl libs in ability editor ([9a249ca](https://github.com/stalniy/casl-playground/commit/9a249ca719f97bda9c037ffcd2582cc55bb6094e))
+* adds support for types in ability editor ([c234636](https://github.com/stalniy/casl-playground/commit/c234636b54aaa94501b0aa8f49bff45e37dccb1b))
+* separates UI related permission check done on API so they dont confuse user in trace ([337e068](https://github.com/stalniy/casl-playground/commit/337e0681de7488a2859a730f7d3b75213c7d3a31))
+* stop restoring pg db from snapshot on every request ([9409567](https://github.com/stalniy/casl-playground/commit/94095671ad4887562ebc961b6a101886519b2620))
+
+
+### Bug Fixes
+
+* distinguish entity routes from control endpoints ([6fddbd8](https://github.com/stalniy/casl-playground/commit/6fddbd82f77f63c762ca1063a8e948179c6963a8))
+* encapsulates css styles in shadow root ([98974e2](https://github.com/stalniy/casl-playground/commit/98974e203dfa7976aea5926210fd81aaeb8aacd7))
+* properly highlight code in hover hints ([4c43191](https://github.com/stalniy/casl-playground/commit/4c4319154ffdb0d28c3c2118a2d96a7351867e31))
+* scope membership tables and rules by tenant ([#22](https://github.com/stalniy/casl-playground/issues/22)) ([8c002ca](https://github.com/stalniy/casl-playground/commit/8c002cae4a296665f4c4161abcc0caf7c6efffce))
+
 ## [0.1.0](https://github.com/stalniy/casl-playground/compare/v0.0.1...v0.1.0) (2026-12-07)
 
 
