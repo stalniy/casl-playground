@@ -20,20 +20,39 @@ export function createDbAdapter(db: PGlite, trace: ExecutionTrace) {
     }
   }
 
-  async function transaction<T>(work: () => Promise<T>) {
-    await query("BEGIN");
-    try {
-      const result = await work();
-      await query("COMMIT");
-      return result;
-    }
-    catch (error) {
-      await query("ROLLBACK");
-      throw error;
-    }
-  }
-
-  return { query, transaction };
+  return {
+    query,
+    async transaction<T>(work: () => Promise<T>) {
+      await query("BEGIN");
+      try {
+        const result = await work();
+        await query("COMMIT");
+        return result;
+      }
+      catch (error) {
+        await query("ROLLBACK");
+        throw error;
+      }
+    },
+    async dump() {
+      const path = (await query<{ search_path: string }>("SHOW search_path")).rows[0].search_path;
+      const settings = (await query<{ name: string; setting: string }>(
+        "SELECT name, setting FROM pg_settings WHERE source = 'session'",
+      )).rows;
+      try {
+        const { pgDump } = await import("@electric-sql/pglite-tools/pg_dump");
+        const dump = await pgDump({ pg: db });
+        const sql = await dump.text();
+        return `${sql}\nSELECT pg_catalog.set_config('search_path', '${path.replaceAll("'", "''")}', false);\n`;
+      }
+      finally {
+        if (db.isInTransaction()) await db.exec("ROLLBACK");
+        await db.exec("RESET ALL");
+        for (const { name, setting } of settings)
+          await db.query("SELECT pg_catalog.set_config($1, $2, false)", [name, setting]);
+      }
+    },
+  };
 }
 
 export async function databaseMutation<T>(work: () => Promise<T>) {
