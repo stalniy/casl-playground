@@ -14,10 +14,10 @@ const workspaces = [
 ];
 
 const projects: Project[] = [
-  { id: "atlas", name: "Atlas API", status: "active", workspaceId: "platform", tenantId: "tenant-1", memberships: [{ userId: "alice", role: "projectAdmin" }] },
-  { id: "studio", name: "Design System", status: "planning", workspaceId: "design", tenantId: "tenant-1", memberships: [{ userId: "alice", role: "projectAdmin" }] },
-  { id: "beacon", name: "Beacon Dashboard", status: "active", workspaceId: "platform", tenantId: "tenant-1", memberships: [{ userId: "maya", role: "projectAdmin" }] },
-  { id: "orbit-launch", name: "Orbit Launch", status: "active", workspaceId: "orbit", tenantId: "tenant-2", memberships: [{ userId: "noah", role: "projectAdmin" }] },
+  { id: "atlas", name: "Atlas API", status: "active", workspaceId: "platform", tenantId: "tenant-1", memberships: [{ userId: "alice", tenantId: "tenant-1", role: "projectAdmin" }] },
+  { id: "studio", name: "Design System", status: "planning", workspaceId: "design", tenantId: "tenant-1", memberships: [{ userId: "alice", tenantId: "tenant-1", role: "projectAdmin" }] },
+  { id: "beacon", name: "Beacon Dashboard", status: "active", workspaceId: "platform", tenantId: "tenant-1", memberships: [{ userId: "maya", tenantId: "tenant-1", role: "projectAdmin" }] },
+  { id: "orbit-launch", name: "Orbit Launch", status: "active", workspaceId: "orbit", tenantId: "tenant-2", memberships: [{ userId: "noah", tenantId: "tenant-2", role: "projectAdmin" }] },
 ];
 
 export const seed: Seed = {

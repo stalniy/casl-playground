@@ -23,6 +23,7 @@ export interface Workspace {
 
 export interface Membership {
   userId: string;
+  tenantId: string;
   role: "projectAdmin";
 }
 

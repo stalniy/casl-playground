@@ -66,8 +66,12 @@ describe("PostgreSQL schema", () => {
         expect(model.entities.find(entity => entity.table === table)?.columns
           .find(column => column.name === "tenantId")?.enumValues)
           .toEqual(["tenant-1", "tenant-2"]);
-        expect((await db.query(`SELECT * FROM ${table} WHERE "tenantId" IS NULL`)).rows)
-          .toHaveLength(0);
+        const parent = table === "project_memberships" ? "projects" : "workspaces";
+        const parentKey = table === "project_memberships" ? "projectId" : "workspaceId";
+        expect((await db.query(`
+          SELECT m.* FROM ${table} m JOIN ${parent} p ON p.id = m."${parentKey}"
+          WHERE m."tenantId" IS DISTINCT FROM p."tenantId"
+        `)).rows).toHaveLength(0);
         await expect(db.query(`INSERT INTO ${table} DEFAULT VALUES`))
           .rejects.toThrow("null value in column \"tenantId\"");
       }
