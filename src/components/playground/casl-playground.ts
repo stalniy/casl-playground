@@ -738,6 +738,7 @@ export class CaslPlayground extends LitElement {
                     active: this._settingsTab === "Authorization",
                     ready: this.#ready,
                     ability,
+                    entities: this._entities,
                     source,
                     draft: this.#draftContext === this.#scopeKey ? this._abilityDraft : source,
                     theme: this.theme,

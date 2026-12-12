@@ -1,8 +1,35 @@
 import { describe, expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
-import { languages, Range } from "monaco-editor/editor/editor.api.js";
+import { languages, Range, type editor } from "monaco-editor/editor/editor.api.js";
 import { AbilityEditor } from "../../src/components/playground/ability-editor";
 import { setupEditor } from "./setup-editor";
+import { getTypeScriptWorker } from "monaco-editor/languages/features/typescript/register.js";
+import type { Entity } from "../../src/api/db/model";
+
+const entity = (name: string, table: string, columns: [string, string, string[]?][]): Entity => ({
+  name,
+  table,
+  key: ["id"],
+  foreignKeys: [],
+  columns: columns.map(([name, type, enumValues]) => ({
+    name,
+    type,
+    enumValues,
+    notNull: true,
+    primaryKey: 0,
+    defaultValue: null,
+  })),
+});
+const entities = [
+  entity("User", "users", [["id", "text"], ["role", "role", ["viewer", "admin"]]]),
+  entity("Project", "projects", [["id", "text"], ["title", "text"], ["budget", "integer"]]),
+];
+
+async function diagnostics(model: editor.ITextModel) {
+  const worker = await (await getTypeScriptWorker())(model.uri);
+  return (await worker.getSemanticDiagnostics(model.uri.toString()))
+    .map(item => typeof item.messageText === "string" ? item.messageText : item.messageText.messageText);
+}
 
 function setupColorCompletion() {
   const provider = languages.registerCompletionItemProvider("typescript", {
@@ -42,12 +69,60 @@ function completionColors() {
 }
 
 describe(AbilityEditor.name, () => {
+  it("checks fields, values, subjects and actions using the generated ability", async () => {
+    using setup = await setupEditor("ability", `
+import { AbilityBuilder, createMongoAbility } from '@casl/ability';
+import type { AppAbility, User } from './schema';
+const { can } = new AbilityBuilder<AppAbility>(createMongoAbility);
+can('read', 'Project', { title: 'Hello', budget: { $gt: 10 } });
+can('read', 'User', { role: 'admin' });
+const id: User['id'] = 'alice';
+`, entities);
+    await expect.poll(() => diagnostics(setup.model)).toEqual([]);
+    for (const rule of [
+      "can('read', 'Project', { typo: 'Hello' });",
+      "can('read', 'Project', { budget: 'expensive' });",
+      "can('read', 'User', { role: 'unknown' });",
+      "can('publish', 'Project');",
+      "can('read', 'Missing');",
+    ]) {
+      setup.element.value += `\n${rule}`;
+      await setup.element.updateComplete;
+      await expect.poll(async () => (await diagnostics(setup.model)).length).toBeGreaterThan(0);
+      setup.element.value = setup.element.value.slice(0, -rule.length - 1);
+      await setup.element.updateComplete;
+      await expect.poll(() => diagnostics(setup.model)).toEqual([]);
+    }
+  });
+
+  it("refreshes types after schema changes and isolates editor schemas", async () => {
+    const source = `import { AbilityBuilder, createMongoAbility } from '@casl/ability';
+import type { AppAbility } from './schema';
+const { can } = new AbilityBuilder<AppAbility>(createMongoAbility);
+can('read', 'Project', { title: 'Hello' });`;
+    using first = await setupEditor("ability", source, entities);
+    using second = await setupEditor("ability", source, entities);
+    await expect.poll(() => diagnostics(first.model)).toEqual([]);
+    await expect.poll(() => diagnostics(second.model)).toEqual([]);
+    (first.element as AbilityEditor).entities = [
+      entities[0],
+      entity("Project", "projects", [["id", "text"], ["name", "text"]]),
+    ];
+    await first.element.updateComplete;
+    await expect.poll(async () => (await diagnostics(first.model)).length).toBeGreaterThan(0);
+    await expect.poll(() => diagnostics(second.model)).toEqual([]);
+    first.element.value = source.replace("title:", "name:");
+    await first.element.updateComplete;
+    await expect.poll(() => diagnostics(first.model)).toEqual([]);
+  });
+
   it("offers only allowed import packages", async () => {
     using setup = await setupEditor("ability", "import { } from '");
     await setup.showCompletions();
     await expect.poll(() => Array.from(document.querySelectorAll(
       ".casl-monaco-overflow .suggest-widget.visible .monaco-list-row .monaco-highlighted-label",
     ), row => row.textContent)).toEqual([
+      "./schema.ts",
       "@casl/ability",
       "@ucast/core",
       "@ucast/js",
@@ -116,12 +191,12 @@ describe(AbilityEditor.name, () => {
   });
 
   it("shows the User parameter type on hover and hides it when the pointer leaves", async () => {
-    using setup = await setupEditor("ability", "export function rulesFor(user: User) { return user.id; }");
-    const line = setup.element.shadowRoot!.querySelector(".view-line")!;
+    using setup = await setupEditor("ability", "import type { User } from './schema';\nexport function rulesFor(user: User) { return user.id; }", entities);
+    const line = setup.element.shadowRoot!.querySelectorAll(".view-line")[1];
     await page.elementLocator(line).getByText("user", { exact: true }).hover();
     await expect.poll(() => Array.from(document.querySelectorAll(
       ".casl-monaco-overflow .hover-row",
-    ), row => row.textContent).join(" ")).toContain("user: User");
+    ), row => row.textContent).join(" ")).toContain("role: \"viewer\" | \"admin\"");
     await page.elementLocator(document.body).hover({ position: { x: 1, y: 1 } });
     await expect.poll(() => document.querySelector<HTMLElement>(
       ".casl-monaco-overflow .hover-row",

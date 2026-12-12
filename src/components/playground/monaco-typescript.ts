@@ -58,15 +58,10 @@ for (const [path, content] of Object.entries(declarations)) {
 for (const name of abilityImportPaths) {
   typescriptDefaults.addExtraLib("export * from './dist/types/index';", `file:///node_modules/${name}/index.d.ts`);
 }
-typescriptDefaults.addExtraLib(`
-  type UserRole = 'viewer' | 'projectAdmin' | 'workspaceAdmin';
-  interface User {
-    id: string;
-    name: string;
-    role: UserRole;
-    tenantId: string;
-  }
-`, "file:///casl-playground-globals.d.ts");
+export function registerSchema(model: editor.ITextModel, content: string) {
+  const path = model.uri.toString().replace(/[^/]+$/, "schema.d.ts");
+  return typescriptDefaults.addExtraLib(content, path);
+}
 
 export async function enableTypeScript(model: editor.ITextModel) {
   editor.setModelLanguage(model, "typescript");

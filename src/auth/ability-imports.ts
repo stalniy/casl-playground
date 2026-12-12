@@ -4,4 +4,5 @@ export const abilityImportPaths = [
   "@ucast/js",
   "@ucast/mongo",
   "@ucast/mongo2js",
+  "./schema.ts",
 ] as const;

@@ -1,0 +1,63 @@
+import type { ScenarioId } from "../app/domain";
+import type { Column, Entity } from "../api/db/model";
+
+export function abilityTypes(entities: Entity[], scenario: ScenarioId): string {
+  const definitions = entities.map((entity) => {
+    const fields = new Map(entity.columns.map(column => [column.name, columnType(column)]));
+    for (const child of entities) {
+      if (!child.foreignKeys.some(fk =>
+        fk.target === entity.table && fk.columns.length === 1 && fk.targetColumns.length === 1))
+        continue;
+      const related = `EntityTypes[${JSON.stringify(child.name)}][]`;
+      if (!fields.has(child.table)) fields.set(child.table, related);
+      const prefix = `${entity.table.replace(/s$/, "")}_`;
+      if (child.table.startsWith(prefix)) {
+        const short = child.table.slice(prefix.length);
+        if (!fields.has(short)) fields.set(short, related);
+      }
+    }
+    return `  ${JSON.stringify(entity.name)}: {\n${[...fields].map(([name, type]) =>
+      `    ${JSON.stringify(name)}: ${type};`).join("\n")}\n  };`;
+  }).join("\n");
+  const aliases = entities.filter(entity =>
+    !["EntityTypes", "AppAbility", "AppAction", "AppSubject"].includes(entity.name))
+    .map(entity => `export type ${entity.name} = EntityTypes[${JSON.stringify(entity.name)}];`)
+    .join("\n");
+  const ability = scenario === "claims"
+    ? "import('@casl/ability').Ability<`${AppAction}:${Lowercase<keyof EntityTypes & string>}`>"
+    : "import('@casl/ability').MongoAbility<[AppAction, AppSubject | 'all']>";
+  return `export interface EntityTypes {\n${definitions}\n}
+${aliases}
+export type AppAction = 'read' | 'create' | 'update' | 'delete' | 'manage';
+export type AppSubject = {
+  [K in keyof EntityTypes]: EntityTypes[K] & import('@casl/ability').ForcedSubject<K>
+}[keyof EntityTypes];
+export type AppAbility = ${ability};
+`;
+}
+
+function columnType(column: Column): string {
+  const type = column.type.toLowerCase();
+
+  let value: string;
+  if (column.enumValues) {
+    value = column.enumValues.map(item => JSON.stringify(item)).join(" | ");
+  }
+  else if (type.endsWith("[]")) {
+    value = `(${columnType({ ...column, type: type.slice(0, -2), notNull: true })})[]`;
+  }
+  else if (/^(smallint|integer|bigint|numeric|decimal|real|double precision|float)/.test(type)) {
+    value = "number";
+  }
+  else if (type === "boolean") {
+    value = "boolean";
+  }
+  else if (/^jsonb?$/.test(type)) {
+    value = "unknown";
+  }
+  else {
+    value = "string";
+  }
+
+  return column.notNull ? value : `${value} | null`;
+}

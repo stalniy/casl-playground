@@ -2,7 +2,6 @@ import { Ability, createMongoAbility } from "@casl/ability";
 import { HTTPException } from "hono/http-exception";
 import { routePath } from "hono/route";
 import { compileEditedAbility } from "../auth/edited-ability";
-import type { Identity } from "../app/domain";
 import type { ApiContext } from "./context";
 import { createDbAdapter } from "./db/createDbAdapter";
 import { introspectPostgres } from "./db/postgres-model";
@@ -12,6 +11,7 @@ import { traceAuthorization } from "./services/authorization";
 import { entityContext } from "./services/entity-context";
 import { entitiesService } from "./services/entities";
 import { policyService } from "./services/policy";
+import { usersService } from "./services/users";
 
 async function requestServices(
   c: ApiContext,
@@ -20,34 +20,35 @@ async function requestServices(
   cache: SessionCache,
 ) {
   const trace = c.env.trace;
-  const adapter = createDbAdapter(db, trace);
-  const { query } = adapter;
-  const model = cache.model ??= await introspectPostgres(db);
-  const users = (await query<Identity & Record<string, unknown>>(
-    `SELECT id, name, role, "tenantId" FROM users ORDER BY id`,
-  )).rows;
-  const requested = c.get("identity");
-  const identity = users.find(user => user.id === requested);
-  trace.steps.push({ kind: "identity", requested, user: identity ?? null });
+  const dbAdapter = createDbAdapter(db, trace);
+  cache.model ??= await introspectPostgres(db);
+  const users = usersService(dbAdapter.query);
+  const currentUserId = c.get("identity");
+  const identity = await users.get(currentUserId);
+
+  trace.steps.push({ kind: "identity", requested: currentUserId, user: identity ?? null });
   const control = ["/users", "/model", "/ability"].some(path => routePath(c).endsWith(path));
-  const user = identity ?? (control ? users[0] : undefined);
+  const user = identity ?? (control ? (await users.list())[0] : undefined);
   if (!user) throw new HTTPException(400, { message: "Unknown simulated identity." });
   const scenario = c.get("scenario");
   const policyCache = cache.policy(scenario.id);
-  const policy = await policyService(db, query, scenario.id, commit, users, model, policyCache);
+  const policy = await policyService(dbAdapter.query, scenario.id, commit, policyCache);
   const ability = control
-    ? (scenario.id === "claims" ? new Ability<string>() : createMongoAbility())
+    ? scenario.id === "claims"
+      ? new Ability<string>()
+      : createMongoAbility()
     : await policyCache.ability(user, () => policy.source !== null
         ? compileEditedAbility(policy.source)(user)
         : scenario.ability(user));
-  const auth = traceAuthorization(scenario.id, trace, model);
+  const auth = traceAuthorization(scenario.id, trace, cache.model);
+
   return {
     db,
-    query,
-    model,
+    query: dbAdapter.query,
+    model: cache.model,
     policy,
     users,
-    entities: entitiesService(entityContext(adapter, model, ability, auth), user, commit),
+    entities: entitiesService(entityContext(dbAdapter, cache.model, ability, auth), user, commit),
   };
 }
 

@@ -66,6 +66,7 @@ editor.defineTheme("casl-dark", {
 
 export interface MonacoHandle {
   setValue(value: string): void;
+  setDeclarations(content: string): void;
   setTheme(theme: "light" | "dark"): void;
   layout(): void;
   focus(): void;
@@ -95,7 +96,7 @@ export function mountMonaco(
     value,
     language === "typescript" ? "plaintext" : language,
     Uri.parse(
-      `file:///casl-playground/editor-${crypto.randomUUID()}.${language === "sql" ? "sql" : language === "json" ? "json" : "ts"}`,
+      `file:///casl-playground/${crypto.randomUUID()}/editor.${language === "sql" ? "sql" : language === "json" ? "json" : "ts"}`,
     ),
   );
   const instance = editor.create(container, {
@@ -207,6 +208,9 @@ export function mountMonaco(
     }, 350);
   });
   let disposed = false;
+  let declarations = "";
+  let schema: { dispose(): void } | undefined;
+  let typescript: typeof import("./monaco-typescript") | undefined;
 
   if (language === "typescript") {
     requestAnimationFrame(() => {
@@ -214,6 +218,8 @@ export function mountMonaco(
       void import("./monaco-typescript")
         .then(async (module) => {
           if (disposed) return;
+          typescript = module;
+          schema = module.registerSchema(model, declarations);
           await module.enableTypeScript(model);
         })
         .catch((error) => {
@@ -223,6 +229,14 @@ export function mountMonaco(
   }
 
   return {
+    setDeclarations(content) {
+      if (content === declarations) return;
+      declarations = content;
+      if (typescript) {
+        schema?.dispose();
+        schema = typescript.registerSchema(model, content);
+      }
+    },
     restrictEditing(lines: number[]) {
       lockedLines = [...lines];
     },
@@ -246,6 +260,7 @@ export function mountMonaco(
     },
     dispose() {
       disposed = true;
+      schema?.dispose();
       clearTimeout(hoverTimer);
       colorObserver.disconnect();
       hoverListener.dispose();

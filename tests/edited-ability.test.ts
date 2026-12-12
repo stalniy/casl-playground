@@ -28,7 +28,7 @@ describe(compileEditedAbility, () => {
   it("accepts the CASL package import in editable policy source", () => {
     const source = abilitySource("abac");
     const abac = scenarios.find(scenario => scenario.id === "abac")!;
-    expect(source).toContain("from '@casl/ability'");
+    expect(source).toMatch(/from ["']@casl\/ability["']/);
     expect(compileEditedAbility(source)(abac.seed.identities[0]).rules)
       .toEqual(abac.ability(abac.seed.identities[0]).rules);
     expect(() => compileEditedAbility(source.replace("@casl/ability", "other-package")))
@@ -38,11 +38,11 @@ describe(compileEditedAbility, () => {
   it("erases AppAbility definitions and annotations before evaluating rules", () => {
     const abac = scenarios.find(scenario => scenario.id === "abac")!;
     const draft = abilitySource("abac")
-      .replace("import { Ability, AbilityBuilder, createMongoAbility } from '@casl/ability';", "import { Ability, AbilityBuilder, createMongoAbility, type MongoAbility } from '@casl/ability';\n"
-      + "interface ProjectScope { tenantId: string }\n"
-      + "type AppAbility = MongoAbility<['read' | 'update' | 'manage', 'Project' | 'Workspace']>;")
-      .replace("function rulesFor(user: User)", "function rulesFor(user: User): AppAbility")
-      .replace("new AbilityBuilder(createMongoAbility)", "new AbilityBuilder<AppAbility>(createMongoAbility)")
+      .replace("createMongoAbility }", "createMongoAbility, type MongoAbility }")
+      .replace("import type { AppAbility, User }", "import type { User }")
+      .replace("export function rulesFor", "interface ProjectScope { tenantId: string }\n"
+      + "type AppAbility = MongoAbility<['read' | 'update' | 'manage', 'Project' | 'Workspace']>;\n"
+      + "export function rulesFor")
       .replace("{ tenantId: user.tenantId }", "{ tenantId: user.tenantId } as const");
 
     const edited = compileEditedAbility(draft);
@@ -99,8 +99,8 @@ describe(compileEditedAbility, () => {
 
   it("provides supported package imports with aliases", () => {
     const draft = abilitySource("abac")
-      .replace("import {", "import { AbilityBuilder as Builder,")
-      .replace("new AbilityBuilder(", "new Builder(");
+      .replace("AbilityBuilder,", "AbilityBuilder as Builder,")
+      .replace("new AbilityBuilder<", "new Builder<");
     const scenario = scenarios.find(scenario => scenario.id === "abac")!;
     expect(compileEditedAbility(draft)(scenario.seed.identities[0]).rules)
       .toEqual(scenario.ability(scenario.seed.identities[0]).rules);
