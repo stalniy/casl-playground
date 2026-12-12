@@ -95,7 +95,11 @@ export async function connectRuntime(config: RuntimeConfig) {
         "This page already has a Service Worker. Use the host-managed integration or an iframe.",
       );
     }
-    return existing ?? container.register(workerUrl, { scope: scope.href, type: "module" });
+    return container.register(workerUrl, {
+      scope: scope.href,
+      type: "module",
+      updateViaCache: "none",
+    });
   };
   const guarded = () =>
     navigator.locks
@@ -103,8 +107,14 @@ export async function connectRuntime(config: RuntimeConfig) {
       : register();
   const next = registrationQueue.then(guarded, guarded);
   registrationQueue = next;
+  const previousController = container.controller;
   const registration = await next;
-  await waitForController(container, workerUrl.href);
+  const worker = registration.installing ?? registration.waiting ?? registration.active;
+  await waitForController(
+    container,
+    workerUrl.href,
+    worker && worker !== previousController ? previousController : undefined,
+  );
   const previous = container.controller;
   if (await probe(apiBase)) return;
   await registration.update();

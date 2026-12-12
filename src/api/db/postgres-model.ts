@@ -123,14 +123,6 @@ export async function introspectPostgres(db: PGlite): Promise<DataModel> {
     throw new Error(
       "The built-in users table must retain its identity fields and primary key.",
     );
-  if (
-    users.columns.find(column => column.name === "role")?.type !== "role"
-    || users.columns.find(column => column.name === "tenantId")?.type
-    !== "tenant"
-  )
-    throw new Error(
-      "The built-in users table must retain its role and tenant enum types.",
-    );
   resolveEmbeddings(entities);
   return { entities };
 }

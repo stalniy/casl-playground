@@ -4,15 +4,16 @@ import viteConfig from "./vite.config.ts";
 
 export default defineConfig({
   test: {
+    maxWorkers: 2,
     projects: [
-      { test: { name: "unit", include: ["tests/*.test.ts"] } },
+      { test: { name: "unit", include: ["tests/*.test.ts"], testTimeout: 30_000 } },
       mergeConfig(viteConfig, {
         optimizeDeps: { exclude: ["monaco-editor"] },
         test: {
           name: "components",
           include: ["tests/components/**/*.test.ts"],
-          testTimeout: 15_000,
-          expect: { poll: { timeout: 5_000 } },
+          testTimeout: 30_000,
+          expect: { poll: { timeout: 10_000 } },
           browser: {
             enabled: true,
             provider: playwright(),

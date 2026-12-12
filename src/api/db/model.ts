@@ -50,7 +50,7 @@ export const userSql = `
 CREATE TABLE users (
   id TEXT PRIMARY KEY NOT NULL DEFAULT gen_random_uuid()::text,
   name TEXT NOT NULL,
-  role role NOT NULL,
-  "tenantId" tenant NOT NULL
+  role TEXT NOT NULL,
+  "tenantId" TEXT NOT NULL
 );
 `.trim();
