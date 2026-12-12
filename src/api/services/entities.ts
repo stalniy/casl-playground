@@ -16,12 +16,14 @@ export function entitiesService(ctx: EntityContext, user: Identity, commit: () =
       },
     };
   }
+
   async function getRecord(name: string, key: Row) {
     const entity = ctx.entityFor(name);
     const row = await ctx.find(entity, key);
     if (!row) throw new HTTPException(400, { message: "Record not found." });
     return { entity, row };
   }
+
   async function save(name: string, data: Record<string, unknown>, key?: Row) {
     const entity = ctx.entityFor(name);
     const fields = Object.keys(data);
@@ -47,12 +49,14 @@ export function entitiesService(ctx: EntityContext, user: Identity, commit: () =
     commit();
     return decorate(entity, row);
   }
+
   return {
     async saveEmbedded(name: string, draft: RecordDraft) {
       const row = await saveEmbedded(ctx, name, draft, user.id);
       commit();
       return decorate(ctx.entityFor(name), row);
     },
+
     async list(name: string) {
       const entity = ctx.entityFor(name);
       const filter = ctx.auth.predicate(ctx.ability, "read", entity.name);
@@ -62,14 +66,18 @@ export function entitiesService(ctx: EntityContext, user: Identity, commit: () =
       )).rows;
       return Promise.all(rows.map(row => decorate(entity, row)));
     },
+
     async get(name: string, key: Row) {
       const { entity, row } = await getRecord(name, key);
       if (!await ctx.permit("read", entity, row))
         throw new HTTPException(403, { message: "Read denied." });
       return decorate(entity, row);
     },
+
     create: (name: string, data: Record<string, unknown>) => save(name, data),
+
     update: (name: string, key: Row, data: Record<string, unknown>) => save(name, data, key),
+
     async delete(name: string, key: Row) {
       const { entity, row } = await getRecord(name, key);
       if (entity.table === "users" && row.id === user.id)
@@ -80,6 +88,7 @@ export function entitiesService(ctx: EntityContext, user: Identity, commit: () =
       commit();
       return null;
     },
+
     async assign(name: string, key: Row, child: string, foreignKey: number, selected: Row[]) {
       await databaseMutation(() => assignChildren(
         ctx,

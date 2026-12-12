@@ -1,8 +1,8 @@
 import type { Value } from "./db/model";
 import type { Identity, ScenarioId } from "../app/domain";
-import type { inspectAbility } from "../auth/enforcement";
+import type { AbilityDecision } from "../auth/enforcement";
 
-export type AbilityDecision = ReturnType<typeof inspectAbility>;
+export type { AbilityDecision };
 export type AbilityCheck = AbilityDecision & {
   stage: "type" | "object";
   purpose?: "ui-permission";

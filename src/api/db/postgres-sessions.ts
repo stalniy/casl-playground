@@ -5,7 +5,6 @@ import { defaultSeeds } from "./default-data";
 import { createPostgresCandidate, postgresDefaultSql } from "./postgres-schema";
 import { introspectPostgres } from "./postgres-model";
 import { generateSeeds } from "./generate-seeds";
-import { validatePolicyForUsers } from "../services/policy";
 import { SessionCache } from "./session-cache";
 
 type Lock = <T>(key: string, work: () => Promise<T>) => Promise<T>;
@@ -144,15 +143,6 @@ export class PostgresSessions {
             "SELECT scenario_id, source FROM playground_policy",
           );
           for (const { scenario_id, source } of policies.rows) {
-            try {
-              await validatePolicyForUsers(source, scenario_id, users.rows, model, candidate);
-            }
-            catch (error) {
-              throw new Error(
-                `Saved authorization policy for ${scenario_id} is incompatible: ${error instanceof Error ? error.message : String(error)}`,
-                { cause: error },
-              );
-            }
             await candidate.query(
               "INSERT INTO playground_policy (scenario_id, source) VALUES ($1, $2)",
               [scenario_id, source],

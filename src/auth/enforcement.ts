@@ -1,4 +1,4 @@
-import { subject, type AnyAbility } from "@casl/ability";
+import { type RawRuleOf, subject, type AnyAbility } from "@casl/ability";
 import type { Action, ResourceType, ScenarioId } from "../app/domain";
 
 export function ruleTarget(scenario: ScenarioId, action: Action, type: ResourceType) {
@@ -14,7 +14,7 @@ export function inspectAbility(
   action: Action,
   type: ResourceType,
   record?: object,
-) {
+): AbilityDecision {
   const target = ruleTarget(scenario, action, type);
   const attributes = record && scenario !== "claims" ? { ...record } : undefined;
   const object = attributes ? subject(type, { ...attributes }) : target.type;
@@ -29,3 +29,17 @@ export function inspectAbility(
     relevantRules: ability.rulesFor(target.action, target.type).map(rule => rule.origin),
   };
 }
+
+export type AbilityDecision = {
+  action: Action;
+  subject: string;
+  resourceId: unknown;
+  call: {
+    attributes: Record<string, unknown> | undefined;
+    action: string;
+    type: string;
+  };
+  allowed: boolean;
+  matchingRule: RawRuleOf<AnyAbility> | undefined;
+  relevantRules: RawRuleOf<AnyAbility>[];
+};

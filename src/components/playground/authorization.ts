@@ -2,6 +2,7 @@ import type { AnyAbility } from "@casl/ability";
 import { LitElement, html, css, nothing } from "lit";
 import type { ScenarioId } from "../../app/domain";
 import type { Scenario } from "../../scenarios";
+import type { Entity } from "../../api/db/model";
 import { highlighted } from "../shared/code";
 import { docsLink } from "../shared/docs-link";
 import { sharedStyles, panelStyles } from "../shared/styles";
@@ -14,6 +15,7 @@ export interface AuthorizationView {
   active: boolean;
   ready: boolean;
   ability: AnyAbility;
+  entities: Entity[];
   scenario: Scenario;
   source: string;
   draft: string;
@@ -142,6 +144,7 @@ function permissionSource(view: AuthorizationView) {
       </div>
     </div>
     <casl-ability-editor .value=${view.draft} .applied=${view.source} .theme=${view.theme}
+      .entities=${view.entities} .scenario=${view.scenario.id}
       @ability-input=${(event: CustomEvent<string>) => view.updateDraft(event.detail)}></casl-ability-editor>
     ${view.error ? html`<p class="policy-feedback error" role="alert">${view.error}</p>` : nothing}
     ${view.saving

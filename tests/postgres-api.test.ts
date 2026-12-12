@@ -22,7 +22,7 @@ describe("PostgreSQL API", () => {
       },
     });
     const api = createApi("/api", sessions);
-    const request = async (path: string, method = "GET", data?: unknown) => {
+    const request = async (path: string, method = "GET", data?: unknown, identity = "eli") => {
       const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
       return api.fetch(
         new Request(`http://localhost/api${path}`, {
@@ -30,7 +30,7 @@ describe("PostgreSQL API", () => {
           headers: {
             "x-playground-session": "test",
             "x-playground-scenario": "abac",
-            "x-playground-identity": "eli",
+            "x-playground-identity": identity,
             "content-type": "application/json",
           },
           ...(data === undefined ? {} : { body: JSON.stringify(data) }),
@@ -46,6 +46,15 @@ describe("PostgreSQL API", () => {
     const users = await (await request("/entities/User")).json();
     expect(users).toEqual(expect.arrayContaining([expect.objectContaining({ id: "alice" })]));
     expect(await (await request("/entities/users")).json()).toEqual(users);
+    const directory = await request("/users", "GET", undefined, "unknown");
+    expect(directory.status).toBe(200);
+    expect(await directory.json()).toEqual({
+      users: expect.arrayContaining([expect.objectContaining({ id: "alice" })]),
+      tenants: ["tenant-1", "tenant-2"],
+    });
+    const unknownIdentity = await request("/entities/Project", "GET", undefined, "unknown");
+    expect(unknownIdentity.status).toBe(400);
+    expect(await unknownIdentity.json()).toEqual({ error: "Unknown simulated identity." });
     const created = await request("/entities/Workspace", "POST", {
       name: "New",
       tenantId: "tenant-1",

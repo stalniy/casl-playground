@@ -93,7 +93,7 @@ describe("Shared scenario database", () => {
     }
   }, 30000);
 
-  it("preserves every policy and validates policies from other scenarios before replacing the shared schema", async () => {
+  it("preserves every policy when replacing the shared schema, including policies needing edits", async () => {
     const app = playground();
     try {
       const abac = policy("can('manage', 'all');");
@@ -106,7 +106,6 @@ describe("Shared scenario database", () => {
         expect((await (await app.request("/model", scenario)).json()).entities.some((entity: { table: string }) => entity.table === "notes")).toBe(true);
         expect(await (await app.request("/ability", scenario)).json()).toEqual({ source: scenario === "abac" ? abac : rbac });
       }
-      const before = app.values.get("shared/postgres-v2");
       const incompatible = {
         sql: sql.replace("status project_status NOT NULL", "state project_status NOT NULL"),
         seeds: {
@@ -116,13 +115,13 @@ describe("Shared scenario database", () => {
       };
       for (const [path, method] of [["/model/validate", "POST"], ["/model", "PUT"]]) {
         const response = await app.request(path, "abac", method, incompatible);
-        expect(response.status).toBe(400);
-        expect(await response.text()).toContain("policy for rbac is incompatible");
-        expect(app.values.get("shared/postgres-v2")).toBe(before);
+        expect(response.status).toBe(200);
       }
       app.reload();
       expect(await (await app.request("/ability", "rbac")).json()).toEqual({ source: rbac });
-      expect((await app.request("/entities/Project", "rbac")).status).toBe(200);
+      const model = await (await app.request("/model", "rbac")).json();
+      expect(model.entities.find((entity: { name: string }) => entity.name === "Project").columns)
+        .toEqual(expect.arrayContaining([expect.objectContaining({ name: "state" })]));
     }
     finally {
       await app.close();

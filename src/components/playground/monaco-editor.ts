@@ -67,6 +67,7 @@ export abstract class MonacoEditor extends LitElement {
   }
 
   protected updated(changed: PropertyValues<this>) {
+    this.#editor?.setDeclarations(this.declarations());
     if (changed.has("value")) this.#editor?.setValue(this.displayValue());
     if (changed.has("theme")) this.#schemeChanged();
   }
@@ -75,6 +76,7 @@ export abstract class MonacoEditor extends LitElement {
   protected inputValue(value: string) { return value; }
   protected fallbackValue() { return this.value; }
   protected lockedLines(): number[] { return []; }
+  protected declarations(): string { return ""; }
 
   #effectiveTheme(): "light" | "dark" {
     return this.theme === "auto" ? (this.#scheme.matches ? "dark" : "light") : this.theme;
@@ -110,6 +112,7 @@ export abstract class MonacoEditor extends LitElement {
         this.language,
       );
       this.#editor.restrictEditing(this.lockedLines());
+      this.#editor.setDeclarations(this.declarations());
     }
     catch (error) {
       if (version !== this.#version) return;
