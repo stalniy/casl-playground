@@ -56,14 +56,14 @@ export const definitions: Record<ScenarioId, (user: Identity) => AnyAbility> = {
 
     can("read", "Project", { tenantId: user.tenantId });
     can("read", "User", { tenantId: user.tenantId });
-    can("read", ["ProjectMembership", "WorkspaceMembership"]);
+    can("read", ["ProjectMembership", "WorkspaceMembership"], { tenantId: user.tenantId });
 
     if (user.role === "projectAdmin") {
       can("update", "Project", { tenantId: user.tenantId });
     }
     if (user.role === "workspaceAdmin") {
       can("manage", ["Workspace", "Project", "User"], { tenantId: user.tenantId });
-      can("manage", ["ProjectMembership", "WorkspaceMembership"]);
+      can("manage", ["ProjectMembership", "WorkspaceMembership"], { tenantId: user.tenantId });
     }
 
     return build();
@@ -73,10 +73,10 @@ export const definitions: Record<ScenarioId, (user: Identity) => AnyAbility> = {
 
     can("read", "Project", { tenantId: user.tenantId });
     can("read", "User", { tenantId: user.tenantId });
-    can("read", ["ProjectMembership", "WorkspaceMembership"]);
+    can("read", ["ProjectMembership", "WorkspaceMembership"], { tenantId: user.tenantId });
     if (user.role === "workspaceAdmin") {
       can("manage", ["Workspace", "Project", "User"], { tenantId: user.tenantId });
-      can("manage", ["ProjectMembership", "WorkspaceMembership"]);
+      can("manage", ["ProjectMembership", "WorkspaceMembership"], { tenantId: user.tenantId });
     }
 
     can("update", "Project", {

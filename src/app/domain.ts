@@ -23,6 +23,7 @@ export interface Workspace {
 
 export interface Membership {
   userId: string;
+  tenantId: string;
   role: "projectAdmin";
 }
 
@@ -35,6 +36,6 @@ export interface Project extends Workspace {
 export interface Seed {
   identities: Identity[];
   workspaces: Workspace[];
-  workspaceMembers: { workspaceId: string; userId: string }[];
+  workspaceMembers: { workspaceId: string; userId: string; tenantId: string }[];
   projects: Project[];
 }

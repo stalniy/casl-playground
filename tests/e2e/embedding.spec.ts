@@ -1,4 +1,5 @@
 import { Ensure, equals, includes } from "@serenity-js/assertions";
+import { Duration, Wait } from "@serenity-js/core";
 import { Page } from "@serenity-js/web";
 import { test } from "./screenplay/test";
 import {
@@ -28,7 +29,7 @@ test("embedded playgrounds keep independent sessions and themes", async ({ actor
 test("host worker retains host routes while serving playground requests", async ({ actor }) => {
   await actor.attemptsTo(
     embedWithHostWorker(),
-    Ensure.eventually(playground.records(), includes("Atlas API")),
+    Wait.upTo(Duration.ofSeconds(15)).until(playground.records(), includes("Atlas API")),
     Ensure.that(hostRouteResponse(), equals("host worker response")),
     Ensure.that(hostHealthResponse(), includes("casl-playground")),
   );

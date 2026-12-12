@@ -55,15 +55,15 @@ describe(saveEmbedded, () => {
     const row = await saveEmbedded(ctx, "Project", {
       ...project("Generated"),
       children: [section("projects", [
-        { action: "create", data: { userId: "alice" } },
-        { action: "create", data: { userId: "maya" } },
+        { action: "create", data: { tenantId: "tenant-1", userId: "alice" } },
+        { action: "create", data: { tenantId: "tenant-1", userId: "maya" } },
       ])],
     }, "alice");
     expect(row.id).toMatch(/^[a-f0-9-]{36}$/);
     expect((await db.query("SELECT * FROM project_memberships WHERE \"projectId\" = $1", [row.id])).rows)
       .toEqual(expect.arrayContaining([
-        { projectId: row.id, userId: "alice", role: "projectAdmin" },
-        { projectId: row.id, userId: "maya", role: "projectAdmin" },
+        { projectId: row.id, userId: "alice", tenantId: "tenant-1", role: "projectAdmin" },
+        { projectId: row.id, userId: "maya", tenantId: "tenant-1", role: "projectAdmin" },
       ]));
   });
 
@@ -94,8 +94,8 @@ describe(saveEmbedded, () => {
     await expect(saveEmbedded(ctx, "Project", {
       ...project("Rollback"),
       children: [section("projects", [
-        { action: "create", data: { userId: "alice" } },
-        { action: "create", data: { userId: "alice" } },
+        { action: "create", data: { tenantId: "tenant-1", userId: "alice" } },
+        { action: "create", data: { tenantId: "tenant-1", userId: "alice" } },
       ])],
     }, "alice")).rejects.toThrow(/duplicate key/i);
     expect((await db.query("SELECT * FROM projects WHERE name = 'Rollback'")).rows).toHaveLength(0);
@@ -155,7 +155,7 @@ describe(saveEmbedded, () => {
       action: "update",
       key: { id: "eli" },
       data: { name: "Granted" },
-      children: [section("users", [{ action: "create", data: { projectId: "atlas" } }])],
+      children: [section("users", [{ action: "create", data: { tenantId: "tenant-1", projectId: "atlas" } }])],
     }, "eli")).rejects.toThrow("Update denied");
   });
 
@@ -194,12 +194,12 @@ describe(saveEmbedded, () => {
     });
     await saveEmbedded(ctx, "Project", { action: "update", key: { id: "beacon" } }, "eli");
     expect((await db.query("SELECT * FROM project_memberships WHERE \"projectId\" = 'beacon'")).rows)
-      .toContainEqual({ projectId: "beacon", userId: "maya", role: "projectAdmin" });
+      .toContainEqual({ projectId: "beacon", userId: "maya", tenantId: "tenant-1", role: "projectAdmin" });
     const denied = context(({ can }) => {
       can("read", "all");
     });
     for (const operation of [
-      { action: "create", data: { userId: "eli" } },
+      { action: "create", data: { tenantId: "tenant-1", userId: "eli" } },
       { action: "delete", key: { projectId: "beacon", userId: "maya" } },
     ] as RecordDraft[]) {
       await expect(saveEmbedded(denied.ctx, "Project", {
@@ -226,14 +226,14 @@ describe(saveEmbedded, () => {
           action: "create",
           data: { name: "Nested", tenantId: "tenant-1", status: "active" },
           children: [{ field: "members", foreignKey: project.embeddings![0].foreignKeys[0], operations: [
-            { action: "create", data: { userId: "eli", role: "viewer" } },
+            { action: "create", data: { tenantId: "tenant-1", userId: "eli", role: "viewer" } },
           ] }],
         }] }],
       }, "eli");
       const projects = (await recursive.query<{ id: string }>("SELECT id FROM projects WHERE \"workspaceId\" = $1", [row.id])).rows;
       expect(projects).toHaveLength(1);
       expect((await recursive.query("SELECT * FROM project_memberships WHERE \"projectId\" = $1", [projects[0].id])).rows)
-        .toEqual([{ projectId: projects[0].id, userId: "eli", role: "viewer" }]);
+        .toEqual([{ projectId: projects[0].id, userId: "eli", tenantId: "tenant-1", role: "viewer" }]);
     }
     finally {
       await recursive.close();
@@ -284,9 +284,9 @@ describe(saveEmbedded, () => {
           key: { id: "alice" },
           data: { name: "Denied later" },
         }, "alice")).rejects.toThrow("Update denied");
-        await database.query("INSERT INTO project_memberships (\"projectId\", \"userId\") VALUES ('atlas', 'alice')");
+        await database.query("INSERT INTO project_memberships (\"projectId\", \"userId\", \"tenantId\") VALUES ('atlas', 'alice', 'tenant-1')");
         await database.query("UPDATE users SET name = 'Alice' WHERE id = 'alice'");
-        const grant = projectSection({ action: "create", data: { userId: "eli" } });
+        const grant = projectSection({ action: "create", data: { tenantId: "tenant-1", userId: "eli" } });
         const protectedEdit = userSection("eli");
         await expect(saveEmbedded(ctx, "Workspace", {
           action: "update",

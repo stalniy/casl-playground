@@ -114,6 +114,7 @@ CREATE TABLE projects (
 COMMENT ON TABLE projects IS '@embed(project_memberships as members)';
 
 CREATE TABLE project_memberships (
+  "tenantId" tenant NOT NULL,
   "projectId" TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
   "userId" TEXT NOT NULL REFERENCES users(id),
   role role NOT NULL DEFAULT 'projectAdmin',
@@ -121,6 +122,7 @@ CREATE TABLE project_memberships (
 );
 
 CREATE TABLE workspace_memberships (
+  "tenantId" tenant NOT NULL,
   "workspaceId" TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
   "userId" TEXT NOT NULL REFERENCES users(id),
   PRIMARY KEY ("workspaceId", "userId")
