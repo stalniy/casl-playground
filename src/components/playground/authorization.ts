@@ -1,6 +1,6 @@
 import type { AnyAbility } from "@casl/ability";
 import { LitElement, html, css, nothing } from "lit";
-import type { ScenarioId } from "../../app/domain";
+import type { RequestDraft } from "../../app/client";
 import type { Scenario } from "../../scenarios";
 import type { Entity } from "../../api/db/model";
 import { highlighted } from "../shared/code";
@@ -8,10 +8,12 @@ import { docsLink } from "../shared/docs-link";
 import { sharedStyles, panelStyles } from "../shared/styles";
 import { json } from "../shared/json";
 import type { Theme } from "./chrome";
+import { AuthorizationDrafts } from "./authorization-drafts";
+import { abilitySource } from "./source";
 import "./ability-editor";
 import "./scenario-picker";
 
-export interface AuthorizationView {
+export interface AuthorizationEditorView {
   active: boolean;
   ready: boolean;
   ability: AnyAbility;
@@ -29,13 +31,90 @@ export interface AuthorizationView {
   discard: () => void;
   restore: () => void;
   inspect: (detail: "rules") => void;
-  selectScenario: (id: ScenarioId) => boolean;
+}
+
+export interface AuthorizationView extends Pick<AuthorizationEditorView, "active" | "ready" | "ability" | "entities" | "scenario" | "theme"> {
+  scope: string;
+  blocked: boolean;
+}
+
+type AuthorizationRequest = { draft: RequestDraft; operation: string };
+type AuthorizationApplied = { response: Response; restore: boolean };
+
+export class AuthorizationRequestEvent extends CustomEvent<AuthorizationRequest> {
+  response?: Promise<Response>;
+
+  constructor(draft: RequestDraft, operation: string) {
+    super("authorization-request", { detail: { draft, operation }, bubbles: true, composed: true });
+  }
+}
+
+export class AuthorizationAppliedEvent extends CustomEvent<AuthorizationApplied> {
+  completion?: Promise<void>;
+
+  constructor(response: Response, restore: boolean) {
+    super("authorization-applied", { detail: { response, restore }, bubbles: true, composed: true });
+  }
 }
 
 export class Authorization extends LitElement {
   static properties = { view: { attribute: false } };
 
   view!: AuthorizationView;
+
+  readonly #drafts = new AuthorizationDrafts({
+    scope: () => this.view.scope,
+    ready: () => this.view.ready && !this.view.blocked,
+    request: async (draft, operation) => {
+      const event = new AuthorizationRequestEvent(draft, operation);
+      this.dispatchEvent(event);
+      if (!event.response) throw new Error("Authorization request was not handled.");
+      return event.response;
+    },
+    applied: async (response, restore) => {
+      const event = new AuthorizationAppliedEvent(response, restore);
+      this.dispatchEvent(event);
+      if (!event.completion) throw new Error("Authorization refresh was not handled.");
+      await event.completion;
+    },
+    update: () => this.#changed(),
+  });
+
+  get source() { return this.#drafts.source; }
+
+  get dirty() { return this.#drafts.dirty; }
+
+  get busy() { return this.#drafts.busy; }
+
+  get restoreState() { return this.#drafts.restoreState; }
+
+  load(scope: string, source: string | null) {
+    this.#drafts.load(scope, source, abilitySource(this.view.scenario.id));
+    this.#changed();
+  }
+
+  invalidate() {
+    this.#drafts.invalidate();
+    this.#changed();
+  }
+
+  cancel() { this.#drafts.cancel(); }
+
+  restore() { return this.#drafts.restore(); }
+
+  disconnectedCallback() {
+    this.cancel();
+    super.disconnectedCallback();
+  }
+
+  #changed() {
+    this.requestUpdate();
+    this.dispatchEvent(new Event("authorization-state-change", { bubbles: true, composed: true }));
+  }
+
+  #notify(type: string, detail?: unknown) {
+    this.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true }));
+  }
 
   static styles = [
     sharedStyles,
@@ -83,8 +162,12 @@ export class Authorization extends LitElement {
   ];
 
   render() {
-    const view = this.view;
-    if (!view) return nothing;
+    if (!this.view) return nothing;
+    const view = this.#drafts.view({
+      ...this.view,
+      restore: () => this.#notify("authorization-restore"),
+      inspect: detail => this.#notify("authorization-inspect", detail),
+    });
     return html`
       <section
         class="authorize"
@@ -94,7 +177,6 @@ export class Authorization extends LitElement {
         <div class="body">
           <casl-scenario-picker
             .scenario=${view.scenario}
-            .selectScenario=${view.selectScenario}
           ></casl-scenario-picker>
           <div class="tab-enter">
             ${permissionSource(view)}
@@ -117,7 +199,7 @@ export class Authorization extends LitElement {
 
 if (!customElements.get("casl-authorization")) customElements.define("casl-authorization", Authorization);
 
-function permissionSource(view: AuthorizationView) {
+function permissionSource(view: AuthorizationEditorView) {
   const dirty = view.draft !== view.source;
   return html`
     <div class="code-heading group">
@@ -160,4 +242,10 @@ function permissionSource(view: AuthorizationView) {
         >${view.status}</p>`
       : nothing}
   `;
+}
+
+declare global {
+  interface HTMLElementTagNameMap {
+    "casl-authorization": Authorization;
+  }
 }

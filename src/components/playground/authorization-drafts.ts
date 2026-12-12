@@ -1,0 +1,143 @@
+import { readResponse, type RequestDraft } from "../../app/client";
+import { json } from "../shared/json";
+import type { AuthorizationEditorView } from "./authorization";
+import { abilitySource } from "./source";
+
+type Presentation = Pick<AuthorizationEditorView, "active" | "ready" | "ability" | "entities" | "scenario" | "theme" | "restore" | "inspect">;
+
+interface Host {
+  scope: () => string;
+  ready: () => boolean;
+  request: (draft: RequestDraft, operation: string) => Promise<Response>;
+  applied: (response: Response, restore: boolean) => Promise<void>;
+  update: () => void;
+}
+
+export class AuthorizationDrafts {
+  #source: string | null = null;
+  #policyContext = "";
+  #draftContext = "";
+  #draft = "";
+  #applied = "";
+  #status = "";
+  #error = "";
+  #operation?: symbol;
+  #restoring = false;
+  #restoreError = "";
+
+  constructor(private readonly host: Host) {}
+
+  get source() {
+    return this.#policyContext === this.host.scope() ? this.#source : null;
+  }
+
+  get dirty() {
+    return !!this.#draftContext && this.#draft !== this.#applied;
+  }
+
+  get busy() {
+    return !!this.#operation;
+  }
+
+  get restoreState() {
+    return { busy: this.busy && this.#restoring, error: this.#restoreError };
+  }
+
+  load(scope: string, source: string | null, defaultSource: string) {
+    this.#policyContext = scope;
+    this.#source = source;
+    const applied = source ?? defaultSource;
+    if (this.#draftContext !== scope || !this.dirty) this.#draft = applied;
+    this.#draftContext = scope;
+    this.#applied = applied;
+  }
+
+  invalidate() {
+    this.#source = null;
+    this.#status = "";
+    this.#error = "";
+  }
+
+  cancel() {
+    this.#operation = undefined;
+    this.host.update();
+  }
+
+  view(presentation: Presentation): AuthorizationEditorView {
+    const scope = this.host.scope();
+    const source = this.source ?? abilitySource(presentation.scenario.id);
+    return {
+      ...presentation,
+      source,
+      restore: () => {
+        this.#restoreError = "";
+        presentation.restore();
+      },
+      draft: this.#draftContext === scope ? this.#draft : source,
+      edited: !!this.source,
+      status: this.#status,
+      error: this.#error,
+      saving: this.busy && !this.#restoring,
+      updateDraft: (draft) => {
+        if (this.#draftContext !== scope) {
+          this.#draftContext = scope;
+          this.#applied = source;
+        }
+        this.#draft = draft;
+        this.#error = "";
+        this.#status = "";
+        this.host.update();
+      },
+      save: () => this.#save(),
+      discard: () => {
+        this.#draft = source;
+        this.#error = "";
+        this.host.update();
+      },
+    };
+  }
+
+  restore() {
+    return this.#save(true);
+  }
+
+  async #save(restore = false) {
+    if (!this.host.ready() || this.busy) return;
+    const submittedSource = this.#draft;
+    const token = Symbol();
+    this.#operation = token;
+    this.#restoring = restore;
+    this.#restoreError = "";
+    this.#error = "";
+    this.#status = "";
+    this.host.update();
+    try {
+      const response = await this.host.request(
+        restore
+          ? { method: "DELETE", path: "/ability" }
+          : { method: "PUT", path: "/ability", body: json({ source: submittedSource }) },
+        restore ? "restore-ability" : "save-ability",
+      );
+      await readResponse(response);
+      if (this.#operation !== token) return;
+      await this.host.applied(response, restore);
+      if (this.#operation !== token) return;
+      if (restore || this.#draft === submittedSource) this.#draft = this.#applied;
+      this.#status = restore
+        ? "Default ability restored."
+        : "Ability applied to the UI, API, and PostgreSQL.";
+    }
+    catch (error) {
+      if (this.#operation !== token) return;
+      const message = error instanceof Error ? error.message : String(error);
+      if (restore) this.#restoreError = message;
+      else this.#error = message;
+    }
+    finally {
+      if (this.#operation === token) {
+        this.#operation = undefined;
+        this.host.update();
+      }
+    }
+  }
+}

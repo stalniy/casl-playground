@@ -1,0 +1,133 @@
+import { describe, expect, it, vi } from "vitest";
+import type { RequestDraft } from "../src/app/client";
+import { AuthorizationDrafts } from "../src/components/playground/authorization-drafts";
+import { scenarios } from "../src/scenarios";
+import { abilitySource } from "../src/components/playground/source";
+
+describe(AuthorizationDrafts.name, () => {
+  function setup() {
+    let scope = "first";
+    const scenario = scenarios[3];
+    const defaults = abilitySource(scenario.id);
+    const request = vi.fn<(draft: RequestDraft, operation: string) => Promise<Response>>(
+      async () => Response.json({}),
+    );
+    const applied = vi.fn(async (_response: Response, restore: boolean) => {
+      drafts.load(scope, restore ? null : "saved policy", defaults);
+    });
+    const drafts = new AuthorizationDrafts({
+      scope: () => scope,
+      ready: () => true,
+      request,
+      applied,
+      update: vi.fn(),
+    });
+    const view = () => drafts.view({
+      active: true,
+      ready: true,
+      ability: scenario.ability(scenario.seed.identities[0]),
+      entities: [],
+      scenario,
+      theme: "auto",
+      restore: vi.fn(),
+      inspect: vi.fn(),
+    });
+    drafts.load(scope, null, defaults);
+    return {
+      drafts,
+      request,
+      applied,
+      view,
+      defaults,
+      select(next: string) { scope = next; },
+    };
+  }
+
+  it("preserves unsaved edits on refresh and synchronizes clean drafts with the applied policy", () => {
+    const state = setup();
+    expect(state.drafts.dirty).toBe(false);
+    state.view().updateDraft("unsaved policy");
+    state.drafts.load("first", "external policy", state.defaults);
+    expect(state.view()).toMatchObject({ draft: "unsaved policy", source: "external policy", edited: true });
+    expect(state.drafts.dirty).toBe(true);
+    state.view().discard();
+    expect(state.drafts.dirty).toBe(false);
+    state.drafts.load("first", "new policy", state.defaults);
+    expect(state.view().draft).toBe("new policy");
+    state.select("second");
+    expect(state.drafts.source).toBeNull();
+    expect(state.view().draft).toBe(state.defaults);
+    state.drafts.load("second", null, state.defaults);
+    expect(state.drafts.dirty).toBe(false);
+  });
+
+  it("captures the submitted policy and preserves edits made while saving", async () => {
+    const state = setup();
+    state.view().updateDraft("submitted policy");
+    state.request.mockImplementationOnce(async () => {
+      expect(state.view().saving).toBe(true);
+      await state.view().save();
+      state.view().updateDraft("newer edit");
+      return Response.json({});
+    });
+    await state.view().save();
+    expect(state.request).toHaveBeenCalledExactlyOnceWith(
+      { method: "PUT", path: "/ability", body: JSON.stringify({ source: "submitted policy" }, null, 2) },
+      "save-ability",
+    );
+    expect(state.view()).toMatchObject({ draft: "newer edit", source: "saved policy", saving: false, status: "Ability applied to the UI, API, and PostgreSQL." });
+    expect(state.drafts.dirty).toBe(true);
+    state.view().discard();
+    expect(state.drafts.dirty).toBe(false);
+  });
+
+  it("marks an unchanged submission clean after applying it", async () => {
+    const state = setup();
+    state.view().updateDraft("submitted policy");
+    await state.view().save();
+    expect(state.view().draft).toBe("saved policy");
+    expect(state.drafts.dirty).toBe(false);
+  });
+
+  it("ignores completion of a cancelled save after switching context", async () => {
+    const state = setup();
+    state.view().updateDraft("old draft");
+    state.request.mockImplementationOnce(async () => {
+      state.drafts.cancel();
+      state.drafts.invalidate();
+      state.select("second");
+      state.drafts.load("second", "second policy", state.defaults);
+      return Response.json({});
+    });
+    await state.view().save();
+    expect(state.applied).not.toHaveBeenCalled();
+    expect(state.view()).toMatchObject({ draft: "second policy", saving: false, error: "", status: "" });
+  });
+
+  it("keeps failed drafts editable and reports restore failures in the dialog", async () => {
+    const state = setup();
+    state.view().updateDraft("invalid policy");
+    state.request.mockRejectedValue(new Error("Invalid policy"));
+    await state.view().save();
+    expect(state.view()).toMatchObject({ draft: "invalid policy", error: "Invalid policy", saving: false });
+    state.view().updateDraft("fixed policy");
+    expect(state.view().error).toBe("");
+    await state.drafts.restore();
+    expect(state.drafts.restoreState).toEqual({ busy: false, error: "Invalid policy" });
+    expect(state.view().error).toBe("");
+    state.view().restore();
+    expect(state.drafts.restoreState.error).toBe("");
+  });
+
+  it("restores the default policy and discards unsaved edits", async () => {
+    const state = setup();
+    state.view().updateDraft("unsaved policy");
+    await state.drafts.restore();
+    expect(state.request).toHaveBeenCalledExactlyOnceWith(
+      { method: "DELETE", path: "/ability" },
+      "restore-ability",
+    );
+    expect(state.view()).toMatchObject({ draft: state.defaults, edited: false, status: "Default ability restored." });
+    expect(state.drafts.dirty).toBe(false);
+  });
+});
