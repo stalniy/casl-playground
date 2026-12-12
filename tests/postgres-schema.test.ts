@@ -7,19 +7,36 @@ import { defaultSeeds } from "../src/api/db/default-data";
 import { introspectPostgres } from "../src/api/db/postgres-model";
 
 describe("PostgreSQL schema", () => {
-  it("creates editable enums before users even when definitions follow tables", async () => {
+  it("supports explicit enum conversion after foreign keys and user inserts", async () => {
     const db = await createPostgresCandidate(
       `-- CREATE TYPE role AS ENUM ('ignored');
-    CREATE TABLE notes (id text primary key default gen_random_uuid()::text);
+    CREATE TABLE notes (
+      id text primary key default gen_random_uuid()::text,
+      "userId" text references users(id)
+    );
+    INSERT INTO users (id, name, role, "tenantId") VALUES ('bob', 'Bob', 'editor', 'one');
     CREATE TYPE role AS ENUM ('reader', 'editor');
-    CREATE TYPE tenant AS ENUM ('one');`,
+    CREATE TYPE tenant AS ENUM ('one');
+    ALTER TABLE users
+      ALTER COLUMN role TYPE role USING role::role,
+      ALTER COLUMN "tenantId" TYPE tenant USING "tenantId"::tenant;`,
       {
         users: [{ id: "alice", name: "Alice", role: "reader", tenantId: "one" }],
       },
     );
     try {
-      const result = await db.query<{ role: string }>("SELECT role FROM users");
-      expect(result.rows).toEqual([{ role: "reader" }]);
+      const result = await db.query<{ role: string }>("SELECT role FROM users ORDER BY id");
+      expect(result.rows).toEqual([{ role: "reader" }, { role: "editor" }]);
+      const model = await introspectPostgres(db);
+      expect(
+        model.entities.find(entity => entity.table === "notes")?.foreignKeys,
+      ).toEqual(expect.arrayContaining([
+        expect.objectContaining({ columns: ["userId"], target: "users" }),
+      ]));
+      expect(
+        model.entities.find(entity => entity.table === "users")?.columns
+          .find(column => column.name === "role")?.enumValues,
+      ).toEqual(["reader", "editor"]);
     }
     finally {
       await db.close();
@@ -59,33 +76,53 @@ describe("PostgreSQL schema", () => {
     }
   });
 
-  it("supplies default enums for older schemas and rejects invalid seed labels", async () => {
-    const db = await createPostgresCandidate(
-      "CREATE TABLE teams (code text primary key);",
-      {
-        users: [
-          {
-            id: "alice",
-            name: "Alice",
-            role: "projectAdmin",
-            tenantId: "tenant-1",
-          },
-        ],
-      },
-    );
-    await db.close();
-    await expect(
-      createPostgresCandidate("CREATE TABLE teams (code text primary key);", {
-        users: [
-          { id: "alice", name: "Alice", role: "unknown", tenantId: "tenant-1" },
-        ],
-      }),
-    ).rejects.toThrow();
+  it("applies and generates seeds with text user fields when enum conversion is omitted", async () => {
+    const { PostgresSessions } = await import("../src/api/db/postgres-sessions");
+    const sessions = new PostgresSessions({
+      read: async () => undefined,
+      revision: async () => undefined,
+      write: async () => "unused",
+      clear: async () => {},
+    });
+    const sql = "CREATE TABLE teams (code text primary key);";
+    const model = await sessions.apply("text-users", sql, {
+      users: [{ id: "alice", name: "Alice", role: "custom", tenantId: "anywhere" }],
+    }, false);
+    for (const field of ["role", "tenantId"]) {
+      expect(model.entities.find(entity => entity.table === "users")?.columns
+        .find(column => column.name === field)).toMatchObject({ type: "text" });
+    }
+    const seeds = await sessions.generate(sql);
+    expect(seeds.users).toEqual(defaultSeeds.users);
   }, 30000);
+
+  it("does not convert user fields just because enums are defined", async () => {
+    const db = await createPostgresCandidate(
+      "CREATE TYPE role AS ENUM ('reader'); CREATE TYPE tenant AS ENUM ('one');",
+      { users: [{ id: "alice", name: "Alice", role: "custom", tenantId: "anywhere" }] },
+    );
+    try {
+      const model = await introspectPostgres(db);
+      for (const field of ["role", "tenantId"]) {
+        expect(model.entities.find(entity => entity.table === "users")?.columns
+          .find(column => column.name === field)).toMatchObject({ type: "text" });
+      }
+    }
+    finally {
+      await db.close();
+    }
+  });
+
+  it("rejects seed labels excluded by explicit enum conversion", async () => {
+    await expect(createPostgresCandidate(postgresDefaultSql, {
+      users: [{ id: "alice", name: "Alice", role: "unknown", tenantId: "tenant-1" }],
+    })).rejects.toThrow("invalid input value for enum role");
+  });
 
   it("accepts a schema-qualified enum without a final semicolon", async () => {
     const db = await createPostgresCandidate(
-      "CREATE TYPE public.role AS ENUM ('reader')",
+      `CREATE TYPE public.role AS ENUM ('reader');
+      ALTER TABLE users ALTER COLUMN role TYPE public.role USING role::public.role`,
       {
         users: [
           { id: "alice", name: "Alice", role: "reader", tenantId: "tenant-1" },
@@ -95,9 +132,10 @@ describe("PostgreSQL schema", () => {
     await db.close();
   });
 
-  it("extracts enum labels containing quoted delimiters", async () => {
+  it("accepts enum labels containing quoted delimiters", async () => {
     const db = await createPostgresCandidate(
-      "CREATE TYPE role AS ENUM ($tag$reader's ) value$tag$, E'editor\\'s');",
+      `CREATE TYPE role AS ENUM ($tag$reader's ) value$tag$, E'editor\\'s');
+      ALTER TABLE users ALTER COLUMN role TYPE role USING role::role;`,
       {
         users: [
           {

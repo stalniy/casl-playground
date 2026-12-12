@@ -126,6 +126,9 @@ export const useCustomEnums = () => Task.where(
   writeApi("/model", {
     sql: `CREATE TYPE role AS ENUM ('reader', 'editor');
 CREATE TYPE tenant AS ENUM ('east', 'west');
+ALTER TABLE users
+  ALTER COLUMN role TYPE role USING role::role,
+  ALTER COLUMN "tenantId" TYPE tenant USING "tenantId"::tenant;
 CREATE TABLE teams (code TEXT PRIMARY KEY, name TEXT NOT NULL);`,
     seeds: {
       users: [{ id: "alice", name: "Alice", role: "reader", tenantId: "east" }],
