@@ -52,9 +52,13 @@ describe("PostgreSQL API", () => {
       users: expect.arrayContaining([expect.objectContaining({ id: "alice" })]),
       tenants: ["tenant-1", "tenant-2"],
     });
-    const unknownIdentity = await request("/entities/Project", "GET", undefined, "unknown");
-    expect(unknownIdentity.status).toBe(400);
-    expect(await unknownIdentity.json()).toEqual({ error: "Unknown simulated identity." });
+    for (const path of ["/model", "/ability"])
+      expect((await request(path, "GET", undefined, "unknown")).status).toBe(200);
+    for (const path of ["/entities/Project", "/database"]) {
+      const unknownIdentity = await request(path, "GET", undefined, "unknown");
+      expect(unknownIdentity.status).toBe(400);
+      expect(await unknownIdentity.json()).toEqual({ error: "Unknown simulated identity." });
+    }
     const created = await request("/entities/Workspace", "POST", {
       name: "New",
       tenantId: "tenant-1",

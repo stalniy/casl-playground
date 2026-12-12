@@ -35,17 +35,17 @@ export function createApi(basePath: string, sessions: PostgresSessions) {
     await next();
   });
 
-  const use = bindSession(sessions);
+  const { use, useAuthorized } = bindSession(sessions);
 
   registerGetAbility(app, use);
   registerPutAbility(app, use);
   registerDeleteAbility(app, use);
   registerListUsers(app, use);
-  registerEntities(app, use);
+  registerEntities(app, useAuthorized);
   registerGetModel(app, use);
   registerApplyModel(app, sessions);
   registerGenerateSeeds(app, sessions);
   registerPostResetAll(app, sessions);
-  registerGetDatabase(app, use);
+  registerGetDatabase(app, useAuthorized);
   return app;
 }

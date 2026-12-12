@@ -24,29 +24,29 @@ const key = (raw: string) => {
   }
 };
 
-export function registerEntities(app: Api, use: UseSession) {
+export function registerEntities(app: Api, useAuthorized: UseSession) {
   app.post("/entities/:entity/save", async (c) => {
     const draft = await body(c, recordDraft);
-    return c.json(await use(c, ({ entities }) => entities.saveEmbedded(c.req.param("entity"), draft)));
+    return c.json(await useAuthorized(c, ({ entities }) => entities.saveEmbedded(c.req.param("entity"), draft)));
   });
   app.get("/entities/:entity", async c =>
-    c.json(await use(c, ({ entities }) => entities.list(c.req.param("entity")))));
+    c.json(await useAuthorized(c, ({ entities }) => entities.list(c.req.param("entity")))));
   app.get("/entities/:entity/:key", async c =>
-    c.json(await use(c, ({ entities }) => entities.get(c.req.param("entity"), key(c.req.param("key"))))));
+    c.json(await useAuthorized(c, ({ entities }) => entities.get(c.req.param("entity"), key(c.req.param("key"))))));
   app.post("/entities/:entity", async (c) => {
     const data = await body(c, rowSchema);
-    return c.json(await use(c, ({ entities }) => entities.create(c.req.param("entity"), data)), 201);
+    return c.json(await useAuthorized(c, ({ entities }) => entities.create(c.req.param("entity"), data)), 201);
   });
   app.patch("/entities/:entity/:key", async (c) => {
     const data = await body(c, rowSchema);
-    return c.json(await use(c, ({ entities }) =>
+    return c.json(await useAuthorized(c, ({ entities }) =>
       entities.update(c.req.param("entity"), key(c.req.param("key")), data)));
   });
   app.delete("/entities/:entity/:key", async c =>
-    c.json(await use(c, ({ entities }) => entities.delete(c.req.param("entity"), key(c.req.param("key"))))));
+    c.json(await useAuthorized(c, ({ entities }) => entities.delete(c.req.param("entity"), key(c.req.param("key"))))));
   app.patch("/entities/:entity/:key/relations/:child/:fk", async (c) => {
     const { selected } = await body(c, z.strictObject({ selected: z.array(rowSchema) }));
-    return c.json(await use(c, ({ entities }) => entities.assign(
+    return c.json(await useAuthorized(c, ({ entities }) => entities.assign(
       c.req.param("entity"),
       key(c.req.param("key")),
       c.req.param("child"),

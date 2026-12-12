@@ -1,6 +1,5 @@
 import { Ability, createMongoAbility } from "@casl/ability";
 import { HTTPException } from "hono/http-exception";
-import { routePath } from "hono/route";
 import { compileEditedAbility } from "../auth/edited-ability";
 import type { ApiContext } from "./context";
 import { createDbAdapter } from "./db/createDbAdapter";
@@ -18,22 +17,21 @@ async function requestServices(
   db: Parameters<typeof createDbAdapter>[0],
   commit: () => void,
   cache: SessionCache,
+  requireUser: boolean,
 ) {
   const trace = c.env.trace;
   const dbAdapter = createDbAdapter(db, trace);
   cache.model ??= await introspectPostgres(db);
   const users = usersService(dbAdapter.query);
   const currentUserId = c.get("identity");
-  const identity = await users.get(currentUserId);
+  const user = await users.get(currentUserId);
 
-  trace.steps.push({ kind: "identity", requested: currentUserId, user: identity ?? null });
-  const control = ["/users", "/model", "/ability"].some(path => routePath(c).endsWith(path));
-  const user = identity ?? (control ? (await users.list())[0] : undefined);
-  if (!user) throw new HTTPException(400, { message: "Unknown simulated identity." });
+  trace.steps.push({ kind: "identity", requested: currentUserId, user: user ?? null });
+  if (!user && requireUser) throw new HTTPException(400, { message: "Unknown simulated identity." });
   const scenario = c.get("scenario");
   const policyCache = cache.policy(scenario.id);
   const policy = await policyService(dbAdapter.query, scenario.id, commit, policyCache);
-  const ability = control
+  const ability = !user
     ? scenario.id === "claims"
       ? new Ability<string>()
       : createMongoAbility()
@@ -43,8 +41,7 @@ async function requestServices(
   const auth = traceAuthorization(scenario.id, trace, cache.model);
 
   return {
-    db,
-    query: dbAdapter.query,
+    dbAdapter,
     model: cache.model,
     policy,
     users,
@@ -55,10 +52,13 @@ async function requestServices(
 type RequestServices = Awaited<ReturnType<typeof requestServices>>;
 
 export function bindSession(sessions: PostgresSessions) {
-  return function use<T>(c: ApiContext, work: (services: RequestServices) => T | Promise<T>) {
-    return sessions.use(c.get("session"), async (db, commit, cache) =>
-      work(await requestServices(c, db, commit, cache)));
-  };
+  const bind = (requireUser: boolean) =>
+    function use<T>(c: ApiContext, work: (services: RequestServices) => T | Promise<T>) {
+      return sessions.use(c.get("session"), async (db, commit, cache) =>
+        work(await requestServices(c, db, commit, cache, requireUser)));
+    };
+
+  return { use: bind(false), useAuthorized: bind(true) };
 }
 
-export type UseSession = ReturnType<typeof bindSession>;
+export type UseSession = ReturnType<typeof bindSession>["use"];
