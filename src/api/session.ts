@@ -1,6 +1,6 @@
 import { Ability, createMongoAbility } from "@casl/ability";
 import { HTTPException } from "hono/http-exception";
-import { compileEditedAbility } from "../auth/edited-ability";
+import { compileAbilitySource } from "../auth/compile-ability-source";
 import type { ApiContext } from "./context";
 import { createDbAdapter } from "./db/createDbAdapter";
 import { introspectPostgres } from "./db/postgres-model";
@@ -36,7 +36,7 @@ async function requestServices(
       ? new Ability<string>()
       : createMongoAbility()
     : await policyCache.ability(user, () => policy.source !== null
-        ? compileEditedAbility(policy.source)(user)
+        ? compileAbilitySource(policy.source)(user)
         : scenario.ability(user));
   const auth = traceAuthorization(scenario.id, trace, cache.model);
 
@@ -44,6 +44,7 @@ async function requestServices(
     dbAdapter,
     model: cache.model,
     policy,
+    ability,
     users,
     entities: entitiesService(entityContext(dbAdapter, cache.model, ability, auth), user, commit),
   };

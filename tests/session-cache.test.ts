@@ -4,7 +4,7 @@ import { PostgresSessions } from "../src/api/db/postgres-sessions";
 import * as schema from "../src/api/db/postgres-model";
 import { postgresDefaultSql } from "../src/api/db/postgres-schema";
 import { defaultSeeds } from "../src/api/db/default-data";
-import * as compiler from "../src/auth/edited-ability";
+import * as compiler from "../src/auth/compile-ability-source";
 import type { ExecutionTrace } from "../src/api/trace";
 
 describe("Session cache", () => {
@@ -27,7 +27,7 @@ describe("Session cache", () => {
     };
     const sessions = new PostgresSessions(storage);
     const api = createApi("/api", sessions);
-    const evaluate = vi.spyOn(compiler, "compileEditedAbility");
+    const evaluate = vi.spyOn(compiler, "compileAbilitySource");
     const introspect = vi.spyOn(schema, "introspectPostgres");
     const source = `import { AbilityBuilder, createMongoAbility } from '@casl/ability';
     export function rulesFor(user) {

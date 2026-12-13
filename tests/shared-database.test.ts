@@ -4,6 +4,7 @@ import { PostgresSessions } from "../src/api/db/postgres-sessions";
 import { postgresDefaultSql } from "../src/api/db/postgres-schema";
 import { defaultSeeds } from "../src/api/db/default-data";
 import type { ScenarioId } from "../src/app/domain";
+import { scenarios } from "../src/scenarios";
 
 function playground() {
   const values = new Map<string, Uint8Array>();
@@ -54,6 +55,47 @@ export function rulesFor(user) {
 }`;
 
 describe("Shared scenario database", () => {
+  it("returns evaluated rules for the selected scenario and identity", async () => {
+    const app = playground();
+    try {
+      for (const scenario of scenarios) {
+        for (const user of scenario.seed.identities) {
+          const response = await app.request(
+            "/ability",
+            scenario.id,
+            "GET",
+            undefined,
+            "shared",
+            user.id,
+          );
+          expect(response.status).toBe(200);
+          expect(await response.json()).toEqual({
+            source: null,
+            rules: scenario.ability(user).rules,
+          });
+        }
+      }
+      const source = policy("can('read', 'Project', { tenantId: user.tenantId });");
+      expect((await app.request("/ability", "abac", "PUT", { source })).status).toBe(200);
+      for (const [identity, tenantId] of [["alice", "tenant-1"], ["noah", "tenant-2"]]) {
+        const response = await app.request("/ability", "abac", "GET", undefined, "shared", identity);
+        expect(await response.json()).toEqual({
+          source,
+          rules: [{ action: "read", subject: "Project", conditions: { tenantId } }],
+        });
+      }
+      expect((await app.request("/ability", "abac", "DELETE")).status).toBe(204);
+      const scenario = scenarios.find(scenario => scenario.id === "abac")!;
+      expect(await (await app.request("/ability")).json()).toEqual({
+        source: null,
+        rules: scenario.ability(scenario.seed.identities[0]).rules,
+      });
+    }
+    finally {
+      await app.close();
+    }
+  });
+
   it("shares edits while isolating saved policies, cached abilities, identities, and sessions", async () => {
     const app = playground();
     try {
@@ -76,16 +118,16 @@ describe("Shared scenario database", () => {
       expect([...app.values.keys()]).toEqual(["shared/postgres-v2"]);
       app.reload();
       expect((await projects("rbac")).find(row => row.id === "atlas")?.name).toBe("Shared edit");
-      expect(await (await app.request("/ability", "abac")).json()).toEqual({ source: allowed });
-      expect(await (await app.request("/ability", "rbac")).json()).toEqual({ source: restricted });
+      expect(await (await app.request("/ability", "abac")).json()).toMatchObject({ source: allowed });
+      expect(await (await app.request("/ability", "rbac")).json()).toMatchObject({ source: restricted });
       expect((await app.request("/ability", "abac", "DELETE")).status).toBe(204);
-      expect(await (await app.request("/ability", "abac")).json()).toEqual({ source: null });
-      expect(await (await app.request("/ability", "rbac")).json()).toEqual({ source: restricted });
+      expect(await (await app.request("/ability", "abac")).json()).toMatchObject({ source: null });
+      expect(await (await app.request("/ability", "rbac")).json()).toMatchObject({ source: restricted });
       expect((await projects("rbac")).find(row => row.id === "atlas")?.name).toBe("Shared edit");
-      expect(await (await app.request("/ability", "rbac", "GET", undefined, "other")).json()).toEqual({ source: null });
+      expect(await (await app.request("/ability", "rbac", "GET", undefined, "other")).json()).toMatchObject({ source: null });
       expect((await app.request("/reset", "abac", "POST")).status).toBe(404);
       expect((await app.request("/reset-all", "abac", "POST")).status).toBe(204);
-      expect(await (await app.request("/ability", "rbac")).json()).toEqual({ source: null });
+      expect(await (await app.request("/ability", "rbac")).json()).toMatchObject({ source: null });
       expect((await projects("abac")).find(row => row.id === "atlas")?.name).toBe("Atlas API");
     }
     finally {
@@ -104,7 +146,7 @@ describe("Shared scenario database", () => {
       expect((await app.request("/model", "abac", "PUT", { sql, seeds: defaultSeeds })).status).toBe(200);
       for (const scenario of ["abac", "rbac"] as const) {
         expect((await (await app.request("/model", scenario)).json()).entities.some((entity: { table: string }) => entity.table === "notes")).toBe(true);
-        expect(await (await app.request("/ability", scenario)).json()).toEqual({ source: scenario === "abac" ? abac : rbac });
+        expect(await (await app.request("/ability", scenario)).json()).toMatchObject({ source: scenario === "abac" ? abac : rbac });
       }
       const incompatible = {
         sql: sql.replace("status project_status NOT NULL", "state project_status NOT NULL"),
@@ -118,7 +160,7 @@ describe("Shared scenario database", () => {
         expect(response.status).toBe(200);
       }
       app.reload();
-      expect(await (await app.request("/ability", "rbac")).json()).toEqual({ source: rbac });
+      expect(await (await app.request("/ability", "rbac")).json()).toMatchObject({ source: rbac });
       const model = await (await app.request("/model", "rbac")).json();
       expect(model.entities.find((entity: { name: string }) => entity.name === "Project").columns)
         .toEqual(expect.arrayContaining([expect.objectContaining({ name: "state" })]));

@@ -9,6 +9,12 @@ export const browserState = <T>(description: string, script: () => T) =>
   Question.about(description, async actor =>
     (await BrowseTheWeb.as(actor).currentPage()).executeScript(script));
 
+export const pageDefinesHarden = () =>
+  browserState("the page defines harden", () => "harden" in globalThis);
+
+export const pageObjectPrototypeIsFrozen = () =>
+  browserState("the page Object prototype is frozen", () => Object.isFrozen(Object.prototype));
+
 export const elementState = <T>(
   description: string,
   element: Answerable<PageElement>,

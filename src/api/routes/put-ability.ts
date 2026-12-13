@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { maxAbilitySourceLength } from "../../auth/edited-ability";
+import { maxAbilitySourceLength } from "../../auth/compile-ability-source";
 import { body } from "../validation";
 import type { UseSession } from "../session";
 import type { Api } from "../context";

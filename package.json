@@ -1,7 +1,7 @@
 {
   "name": "@casl/playground",
   "version": "0.1.0",
-  "packageManager": "pnpm@10.28.2",
+  "packageManager": "pnpm@12.27.0",
   "description": "An interactive CASL authorization playground",
   "repository": {
     "type": "git",
@@ -34,6 +34,7 @@
     "hono": "^4.13.22",
     "lit": "^3.3.3",
     "monaco-editor": "^0.58.0",
+    "ses": "^2.4.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -69,6 +70,10 @@
   },
   "engines": {
     "node": "^22.13.0 || ^24.0.0 || >=26.0.0"
+  },
+  "volta": {
+    "node": "24.21.0",
+    "pnpm": "12.27.0"
   },
   "files": [
     "dist"

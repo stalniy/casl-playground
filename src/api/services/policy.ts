@@ -1,7 +1,7 @@
 import { PolicyCache } from "../db/session-cache";
 import { databaseMutation, type DbAdapter } from "../db/createDbAdapter";
 import type { ScenarioId } from "../../app/domain";
-import { compileEditedAbility } from "../../auth/edited-ability";
+import { compileAbilitySource } from "../../auth/compile-ability-source";
 
 export async function policyService(
   query: DbAdapter["query"],
@@ -17,10 +17,9 @@ export async function policyService(
   const source = cache.source;
   return {
     source,
-    get: () => ({ source }),
     async save(source: string) {
       await databaseMutation(async () => {
-        compileEditedAbility(source);
+        compileAbilitySource(source);
       });
       await query(
         "INSERT INTO playground_policy (scenario_id, source) VALUES ($1, $2) ON CONFLICT(scenario_id) DO UPDATE SET source = excluded.source",
