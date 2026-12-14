@@ -98,12 +98,11 @@ export class CaslPlayground extends LitElement {
     update: () => this.requestUpdate(),
   });
 
-  readonly #client = new Client();
-
-  constructor() {
-    super();
-    new ContextProvider(this, { context: clientContext, initialValue: this.#client });
-  }
+  #client = new Client(this.apiBase);
+  readonly #clientContext = new ContextProvider(this, {
+    context: clientContext,
+    initialValue: this.#client,
+  });
 
   #observedScenario?: ScenarioId;
   #approvedContextChange = false;
@@ -199,6 +198,10 @@ export class CaslPlayground extends LitElement {
   }
 
   protected willUpdate(changed: PropertyValues<this>) {
+    if (changed.has("apiBase")) {
+      this.#client = new Client(this.apiBase);
+      this.#clientContext.setValue(this.#client);
+    }
     const scenarioChanged = changed.has("scenario") && changed.get("scenario") !== this.scenario;
     const sessionChanged = changed.has("session") && changed.get("session") !== this.session;
     if (
@@ -328,8 +331,7 @@ export class CaslPlayground extends LitElement {
   ) {
     if (operation === "compose" || operation === "replay")
       this.#observe({ event: "request", operation, scenario: selection.scenario });
-    return this.#client.execute(
-      this.apiBase,
+    return this.#client.fetch(
       selection,
       {
         ...draft,

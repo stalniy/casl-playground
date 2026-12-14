@@ -15,13 +15,15 @@ import { defaultApiBase, traceMessage, type HttpTrace } from "../../src/runtime/
 async function setup() {
   const scenario = scenarios[3];
   const host = document.body.appendChild(document.createElement("div"));
-  const client = new Client();
+  const client = new Client(defaultApiBase);
   new ContextProvider(host, { context: clientContext, initialValue: client });
-  const screen = render(html`<casl-request-inspector
+  const screen = render(html`
+    <casl-request-inspector
       .selection=${{ session: "test", scenario: scenario.id, identity: scenario.seed.identities[0].id }}
       .users=${scenario.seed.identities}
       .ready=${true}
-    ></casl-request-inspector>`, { container: host });
+    ></casl-request-inspector>
+  `, { container: host });
   const element = screen.container.querySelector("casl-request-inspector")!;
   await element.updateComplete;
   return {
@@ -77,7 +79,7 @@ describe(RequestInspectorElement.name, () => {
       pending = id;
     });
     try {
-      await state.client.execute(defaultApiBase, state.element.selection!, {
+      await state.client.fetch(state.element.selection!, {
         method: "GET",
         path: "/projects",
       });
@@ -100,14 +102,14 @@ describe(RequestInspectorElement.name, () => {
     );
     try {
       state.element.remove();
-      await state.client.execute(defaultApiBase, state.element.selection!, {
+      await state.client.fetch(state.element.selection!, {
         method: "GET",
         path: "/projects",
       });
       const disconnectedId = new Headers(fetch.mock.calls[0][1]!.headers).get("x-request-id")!;
       state.screen.container.appendChild(state.element);
       await state.element.updateComplete;
-      await state.client.execute(defaultApiBase, state.element.selection!, {
+      await state.client.fetch(state.element.selection!, {
         method: "GET",
         path: "/projects",
       });

@@ -25,6 +25,11 @@ export function endpoint(basePath: string, path: string) {
 
 export class Client {
   readonly #events = new EventTarget();
+  readonly #apiBasePath: string;
+
+  constructor(basePath: string) {
+    this.#apiBasePath = basePath;
+  }
 
   onStart(callback: (id: string) => void) {
     const listener = (event: Event) => callback((event as CustomEvent<string>).detail);
@@ -32,13 +37,12 @@ export class Client {
     return () => this.#events.removeEventListener("start", listener);
   }
 
-  async execute(
-    base: string,
+  async fetch(
     selection: Selection,
     request: RequestDraft,
     signal?: AbortSignal,
   ) {
-    const url = endpoint(base, request.path);
+    const url = endpoint(this.#apiBasePath, request.path);
     const headers = new Headers(request.headers);
     headers.set("x-playground-session", selection.session);
     headers.set("x-playground-scenario", selection.scenario);
