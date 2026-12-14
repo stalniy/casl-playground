@@ -1,3 +1,4 @@
+import { defaultSeeds } from "../src/api/services/seeds/default-data";
 import { describe, expect, it, vi } from "vitest";
 import type { RequestDraft } from "../src/app/client";
 import { AuthorizationDrafts } from "../src/components/playground/authorization-drafts";
@@ -25,7 +26,7 @@ describe(AuthorizationDrafts.name, () => {
     const view = () => drafts.view({
       active: true,
       ready: true,
-      ability: scenario.ability(scenario.seed.identities[0]),
+      ability: scenario.ability(defaultSeeds.users[0]),
       entities: [],
       scenario,
       theme: "auto",

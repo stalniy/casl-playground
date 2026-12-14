@@ -45,12 +45,3 @@ export function recordKey(entity: Entity, record: Record<string, unknown>) {
 export function keyId(entity: Entity, record: Record<string, unknown>) {
   return JSON.stringify(entity.key.map(field => record[field]));
 }
-
-export const userSql = `
-CREATE TABLE users (
-  id TEXT PRIMARY KEY NOT NULL DEFAULT gen_random_uuid()::text,
-  name TEXT NOT NULL,
-  role TEXT NOT NULL,
-  "tenantId" TEXT NOT NULL
-);
-`.trim();

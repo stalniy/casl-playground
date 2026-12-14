@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { resolveEmbeddings } from "../src/api/db/embeddings";
+import { parseEmbeddings } from "../src/api/db/embeddings";
 import type { Entity } from "../src/api/db/model";
 
-describe(resolveEmbeddings, () => {
+describe(parseEmbeddings, () => {
   function entities(comment: string): Entity[] {
     return [
       { name: "Parent", table: "parents", comment, key: ["id"], columns: [{ name: "id", type: "text", notNull: true, primaryKey: 1, defaultValue: null }], foreignKeys: [] },
@@ -18,7 +18,7 @@ describe(resolveEmbeddings, () => {
 
   it("resolves only declared embeddings with SQL identifier case and escape rules", () => {
     const model = entities("Description @embed(CHILDREN as MEMBERS, \"Quoted\"\"Child\" as \"Mixed Alias\") more text");
-    resolveEmbeddings(model);
+    parseEmbeddings(model);
     expect(model[0].embeddings).toEqual([
       { field: "members", table: "children", foreignKeys: [1, 2] },
       { field: "Mixed Alias", table: "Quoted\"Child", foreignKeys: [3] },
@@ -41,18 +41,18 @@ describe(resolveEmbeddings, () => {
     "@embed(children as members) @embed(children as other)",
     "@embed(parents as members)",
   ])("rejects invalid declarations with parent and entry diagnostics: %s", (comment) => {
-    expect(() => resolveEmbeddings(entities(comment))).toThrow(/Invalid @embed on parents:/);
+    expect(() => parseEmbeddings(entities(comment))).toThrow(/Invalid @embed on parents:/);
   });
 
   it("leaves unannotated parents without embedded collections", () => {
     const model = entities("Description only");
-    resolveEmbeddings(model);
+    parseEmbeddings(model);
     expect(model[0].embeddings).toEqual([]);
   });
 
   it("allows declaration markers inside quoted identifiers", () => {
     const model = entities("@embed(children as \"@embed\")");
-    resolveEmbeddings(model);
+    parseEmbeddings(model);
     expect(model[0].embeddings?.[0].field).toBe("@embed");
   });
 });

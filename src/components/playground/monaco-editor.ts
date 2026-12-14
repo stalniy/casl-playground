@@ -68,7 +68,8 @@ export abstract class MonacoEditor extends LitElement {
 
   protected updated(changed: PropertyValues<this>) {
     this.#editor?.setDeclarations(this.declarations());
-    if (changed.has("value")) this.#editor?.setValue(this.displayValue());
+    this.#editor?.setValue(this.displayValue());
+    this.#editor?.restrictEditing(this.lockedLines());
     if (changed.has("theme")) this.#schemeChanged();
   }
 

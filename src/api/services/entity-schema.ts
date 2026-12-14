@@ -6,7 +6,7 @@ import type { DbAdapter } from "../db/createDbAdapter";
 import { quote, type DataModel, type Entity, type Row } from "../db/model";
 import type { traceAuthorization } from "./authorization";
 
-export function entityContext(
+export function entitySchema(
   adapter: DbAdapter,
   model: DataModel,
   ability: AnyAbility,
@@ -99,4 +99,4 @@ export function entityContext(
   };
 }
 
-export type EntityContext = ReturnType<typeof entityContext>;
+export type EntitySchema = ReturnType<typeof entitySchema>;

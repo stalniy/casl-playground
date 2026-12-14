@@ -1,5 +1,5 @@
 import { PGlite, type Transaction } from "@electric-sql/pglite";
-import { userSql, quote } from "./model";
+import { quote } from "./model";
 
 export async function createPostgresCandidate(
   sql: string,
@@ -8,7 +8,7 @@ export async function createPostgresCandidate(
   const db = await PGlite.create();
   try {
     await db.transaction(async (tx) => {
-      await tx.exec(userSql);
+      await tx.exec(readonlyDefaultSql);
       await tx.exec(sql);
       const ids = await tx.query<{
         table_name: string;
@@ -103,6 +103,17 @@ export async function applySeeds(
     }
   }
 }
+
+export const readonlyDefaultSql = `
+-- built-in users table is read-only.
+CREATE TABLE users (
+  id TEXT PRIMARY KEY NOT NULL DEFAULT gen_random_uuid()::text,
+  name TEXT NOT NULL,
+  role TEXT NOT NULL,
+  "tenantId" TEXT NOT NULL
+);
+-- end of readonly definition
+`.trim();
 
 export const postgresDefaultSql = `
 CREATE TYPE role AS ENUM ('viewer', 'projectAdmin', 'workspaceAdmin');

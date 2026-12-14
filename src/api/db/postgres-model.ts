@@ -1,7 +1,7 @@
 import type { PGlite } from "@electric-sql/pglite";
 import type { Column, DataModel, Entity, ForeignKey } from "./model";
 
-import { resolveEmbeddings } from "./embeddings";
+import { parseEmbeddings } from "./embeddings";
 
 interface TableRow {
   comment: string | null;
@@ -123,6 +123,6 @@ export async function introspectPostgres(db: PGlite): Promise<DataModel> {
     throw new Error(
       "The built-in users table must retain its identity fields and primary key.",
     );
-  resolveEmbeddings(entities);
+  parseEmbeddings(entities);
   return { entities };
 }

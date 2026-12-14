@@ -7,7 +7,7 @@ import { AbilityEditor } from "../../src/components/playground/ability-editor";
 import { SchemaEditor } from "../../src/components/playground/schema-editor";
 import type { Entity } from "../../src/api/db/model";
 
-export async function setupEditor(kind: "ability" | "schema", value: string, entities: Entity[] = []) {
+export async function setupEditor(kind: "ability" | "schema", value: string, entities: Entity[] = [], readonlySql = "") {
   await import("../../src/components/playground/monaco-setup");
   const screen = render(kind === "ability"
     ? html`<casl-ability-editor
@@ -15,7 +15,11 @@ export async function setupEditor(kind: "ability" | "schema", value: string, ent
         .entities=${entities}
         theme="light"
       ></casl-ability-editor>`
-    : html`<casl-schema-editor .value=${value} theme="light"></casl-schema-editor>`);
+    : html`<casl-schema-editor
+        .value=${value}
+        .readonlySql=${readonlySql}
+        theme="light"
+      ></casl-schema-editor>`);
   const element = screen.container.querySelector<AbilityEditor | SchemaEditor>(
     kind === "ability" ? "casl-ability-editor" : "casl-schema-editor",
   )!;

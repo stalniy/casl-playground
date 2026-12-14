@@ -279,10 +279,7 @@ export class RequestInspectorElement extends LitElement {
         replay: { draft, selection },
       });
       if (scenario.id === this.selection!.scenario) return;
-      const users = await this.#listUsers({
-        ...selection,
-        identity: scenario.seed.identities[0].id,
-      });
+      const users = await this.#listUsers(selection);
       const dialog = this._dialog;
       if (dialog?.replay?.selection === selection) {
         this._dialog = { ...dialog, replay: { ...dialog.replay, users } };

@@ -5,6 +5,7 @@ import "./schema-editor";
 export interface SchemaSeedsView {
   active: boolean;
   sql: string;
+  readonlySql: string;
   seeds: string;
   theme: string;
   busy: boolean;
@@ -63,6 +64,7 @@ export class SchemaSeeds extends LitElement {
           <casl-schema-editor
             language="sql"
             .value=${view.sql}
+            .readonlySql=${view.readonlySql}
             .theme=${view.theme}
             @schema-input=${(event: CustomEvent<string>) => view.updateSql(event.detail)}
           ></casl-schema-editor>

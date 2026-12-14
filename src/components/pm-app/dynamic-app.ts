@@ -18,7 +18,7 @@ export interface DynamicView {
   entities: Entity[];
   records: Record<string, Row[]>;
   users: Identity[];
-  user: Identity;
+  user?: Identity;
   ability: AnyAbility;
   scenario: ScenarioId;
   busy: boolean;
@@ -446,7 +446,7 @@ export class DynamicApp extends LitElement {
             >
               ${view.users.map(
                 user =>
-                  html`<option value=${user.id} ?selected=${user.id === view.user.id}>
+                  html`<option value=${user.id} ?selected=${user.id === view.user?.id}>
                       ${user.name} (${user.role})
                     </option>`,
               )}
@@ -514,7 +514,7 @@ export class DynamicApp extends LitElement {
                                 </button>
                                 <button
                                   aria-label="Delete ${entity.name}"
-                                  ?disabled=${(entity.table === "users" && row.id === view.user.id)
+                                  ?disabled=${(entity.table === "users" && row.id === view.user?.id)
                                   || !this.#can("delete", entity, row)}
                                   @click=${() => this.#open({ entity, row, remove: true })}
                                 >
