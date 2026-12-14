@@ -21,6 +21,9 @@ export class AbilityEditor {
     .describedAs("ability editor");
 
   private surface = () => this.root().element(By.css(".monaco-editor"));
+  private feedback = (message: string) =>
+    PageElement.located(By.cssContainingText(".policy-feedback", message));
+
   private hints = () => PageElement.located(
     By.css("body .casl-monaco-overflow .suggest-widget.visible"),
   ).describedAs("completion suggestions");
@@ -36,6 +39,23 @@ export class AbilityEditor {
   fallbackSource = () => Text.of(this.root().element(By.css("pre")));
   retryAction = () => this.root().element(By.role("button", { name: "Retry editor" }));
   saveAction = () => PageElement.located(By.role("button", { name: "Save & apply" }));
+
+  save = () => Task.where(
+    "#actor saves and applies the ability",
+    Click.on(this.saveAction()),
+    Scroll.to(this.feedback("Ability applied to the UI, API, and PostgreSQL.")),
+    Wait.until(this.feedback("Ability applied to the UI, API, and PostgreSQL."), isVisible()),
+  );
+
+  restoreDefault = () => Task.where(
+    "#actor restores the default ability",
+    Click.on(PageElement.located(By.role("button", { name: "Restore default", exact: true }))),
+    Click.on(PageElement.located(By.role("dialog"))
+      .element(By.role("button", { name: "Restore default", exact: true }))),
+    Scroll.to(this.feedback("Default ability restored.")),
+    Wait.until(this.feedback("Default ability restored."), isVisible()),
+  );
+
   type = (text: string) => Task.where(
     `#actor types ${text} in the ability editor`,
     this.ready(),

@@ -52,8 +52,16 @@ describe("PostgreSQL API", () => {
       users: expect.arrayContaining([expect.objectContaining({ id: "alice" })]),
       tenants: ["tenant-1", "tenant-2"],
     });
-    for (const path of ["/model", "/ability"])
-      expect((await request(path, "GET", undefined, "unknown")).status).toBe(200);
+
+    const modelResult = await request("/model", "GET", undefined, "unknown");
+    expect(modelResult.status, await modelResult.clone().text()).toBe(200);
+
+    const abilityResult = await request("/ability", "GET", undefined, "unknown");
+    expect(abilityResult.status, await abilityResult.clone().text()).toBe(400);
+
+    const abilityResult2 = await request("/ability", "GET", undefined, "alice");
+    expect(abilityResult2.status, await abilityResult2.clone().text()).toBe(200);
+
     for (const path of ["/entities/Project", "/database"]) {
       const unknownIdentity = await request(path, "GET", undefined, "unknown");
       expect(unknownIdentity.status).toBe(400);

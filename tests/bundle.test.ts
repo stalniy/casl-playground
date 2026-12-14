@@ -22,7 +22,19 @@ describe("Production bundle", () => {
     expect(workers).toHaveLength(1);
     const worker = workers[0];
     expect(worker.type === "chunk" && worker.imports).toContain(compiler.fileName);
-    const ability = output.find(file => /\/edited-ability-.*\.js$/.test(file.fileName));
-    expect(ability?.type === "chunk" && ability.imports).toContain(compiler.fileName);
+    const runtime = output.find(file => file.fileName === "worker-integration.js");
+    expect(runtime?.type === "chunk" && runtime.imports).toContain(compiler.fileName);
+
+    const dependencies = new Set<string>();
+    function visit(name: string) {
+      if (dependencies.has(name)) return;
+      dependencies.add(name);
+      const file = output.find(file => file.fileName === name);
+      if (file?.type !== "chunk") return;
+      for (const dependency of [...file.imports, ...file.dynamicImports]) visit(dependency);
+      expect(Object.keys(file.modules)).not.toContainEqual(expect.stringContaining("/ses/"));
+    }
+    visit("casl-playground.js");
+    expect(dependencies).not.toContain(compiler.fileName);
   }, 20_000);
 });

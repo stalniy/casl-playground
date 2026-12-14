@@ -1,6 +1,7 @@
 import { LitElement, html, nothing, type PropertyValues } from "lit";
+import { Ability, createMongoAbility, type AnyAbility } from "@casl/ability";
 import { execute, readResponse, type RequestDraft, type Selection } from "../../app/client";
-import type { ScenarioId, UserDirectory } from "../../app/domain";
+import type { AbilityDefinition, ScenarioId, UserDirectory } from "../../app/domain";
 import { defaultApiBase, traceMessage, type HttpTrace } from "../../runtime/protocol";
 import { connectRuntime } from "../../runtime/register";
 import { findScenario, scenarios } from "../../scenarios";
@@ -18,7 +19,6 @@ import {
 import { requestInspectorStyles } from "../request-inspector/styles";
 import { sharedStyles, panelStyles, dialogStyles } from "../shared/styles";
 import { json } from "../shared/json";
-import { AbilityPolicy } from "./ability-policy";
 import { type AuthorizationRequestEvent, type AuthorizationAppliedEvent, type AuthorizationView } from "./authorization";
 import "./authorization";
 import { tools, type RuntimeState, type Theme } from "./chrome";
@@ -117,7 +117,7 @@ export class CaslPlayground extends LitElement {
   #opToken?: symbol;
   #listeners?: AbortController;
   #online?: string;
-  readonly #ability = new AbilityPolicy();
+  #loadedAbility?: { key: string; value: AnyAbility };
   readonly #inspector = new RequestInspector({
     apiBase: () => this.apiBase.replace(/\/+$/, ""),
     selection: () => this.#selection,
@@ -146,9 +146,13 @@ export class CaslPlayground extends LitElement {
     return this.renderRoot.querySelector("casl-authorization");
   }
 
-  get #appliedSource() {
-    const authorization = this.#authorization;
-    return authorization?.view.scope === this.#scopeKey ? authorization.source : null;
+  get #abilityKey() {
+    return json([this.#scopeKey, this.#user]);
+  }
+
+  get #ability() {
+    if (this.#loadedAbility?.key === this.#abilityKey) return this.#loadedAbility.value;
+    return this.#scenario.id === "claims" ? new Ability<string>() : createMongoAbility();
   }
 
   get #scenario() {
@@ -415,27 +419,20 @@ export class CaslPlayground extends LitElement {
 
       const seedSelection = { ...this.#selection, identity: this.#scenario.seed.identities[0].id };
 
-      const policyRequest = this.#request(
-        { method: "GET", path: "/ability" },
-        "read-ability",
-        controller.signal,
-        seedSelection,
-      )
-        .then(readResponse<{ source: string | null }>)
-        .then(
-          policy => ({ ok: true as const, policy }),
-          error => ({ ok: false as const, error }),
-        );
       const directory = await this.#listUsers(seedSelection, controller.signal);
       if (controller.signal.aborted || scope !== this.#scopeKey) return;
       this._directory = { scope, data: directory };
-      const [model, policyResult] = await Promise.all([
+      const abilityKey = this.#abilityKey;
+      const [model, policy] = await Promise.all([
         this.#request({ method: "GET", path: "/model" }, "read-model", controller.signal).then(
           readResponse<{ entities: Entity[]; sql: string; seeds: string }>,
         ),
-        policyRequest,
+        this.#request(
+          { method: "GET", path: "/ability" },
+          "read-ability",
+          controller.signal,
+        ).then(readResponse<AbilityDefinition>),
       ]);
-      if (!policyResult.ok) throw policyResult.error;
       if (controller.signal.aborted || scope !== this.#scopeKey) return;
       const defaults = [
         "projects",
@@ -467,8 +464,14 @@ export class CaslPlayground extends LitElement {
       );
       if (controller.signal.aborted || scope !== this.#scopeKey) return;
       this._records = Object.fromEntries(entries);
+      this.#loadedAbility = {
+        key: abilityKey,
+        value: this.#scenario.id === "claims"
+          ? new Ability<string>(policy.rules)
+          : createMongoAbility(policy.rules),
+      };
       this.#schema.load(this.#databaseScopeKey, model);
-      this.#authorization?.load(scope, policyResult.policy.source);
+      this.#authorization?.load(scope, policy.source);
     }
     catch (error) {
       if (controller.signal.aborted) return;
@@ -597,7 +600,7 @@ export class CaslPlayground extends LitElement {
   render() {
     const scenario = this.#scenario;
     const user = this.#user;
-    const ability = this.#ability.resolve(scenario, user, this.#appliedSource);
+    const ability = this.#ability;
     const dialog = this._dialog;
     const dialogView = {
       ready: this.#ready,

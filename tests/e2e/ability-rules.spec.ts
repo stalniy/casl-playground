@@ -1,0 +1,44 @@
+import { Ensure, equals, includes, not } from "@serenity-js/assertions";
+import { isEnabled, isVisible } from "@serenity-js/web";
+import { test } from "./screenplay/test";
+import { pageDefinesHarden, pageObjectPrototypeIsFrozen } from "./screenplay/browser";
+import { abilityEditor as editor } from "./screenplay/editors.serenity";
+import { playground } from "./screenplay/playground.serenity";
+
+test("the UI uses worker rules after saves, identity changes, restores, and scenario changes", async ({ actor }) => {
+  const source = `
+import { AbilityBuilder, createMongoAbility } from '@casl/ability';
+import type { User } from './schema.ts'
+
+export function rulesFor(user: User) {
+  if (typeof document !== 'undefined') throw new Error('Policy executed in the page');
+  const { can, build } = new AbilityBuilder(createMongoAbility);
+  can('read', 'Project', { tenantId: user.tenantId });
+  if (user.id === 'alice') can('create', 'Project');
+  return build();
+}`;
+
+  await actor.attemptsTo(
+    playground.open(),
+    Ensure.that(playground.workerStatus(), isVisible()),
+    Ensure.that(playground.records(), includes("Atlas API")),
+    Ensure.that(playground.createAction("Project"), not(isEnabled())),
+    editor.setSource(source, true),
+    editor.save(),
+    Ensure.eventually(playground.createAction("Project"), isEnabled()),
+    Ensure.that(pageDefinesHarden(), equals(false)),
+
+    playground.chooseIdentity("noah"),
+    Ensure.eventually(playground.records(), includes("Orbit Launch")),
+    Ensure.eventually(playground.createAction("Project"), not(isEnabled())),
+
+    playground.chooseIdentity("alice"),
+    Ensure.eventually(playground.createAction("Project"), isEnabled()),
+    editor.restoreDefault(),
+    Ensure.eventually(playground.createAction("Project"), not(isEnabled())),
+    playground.chooseScenario("claims"),
+    playground.chooseEntity("User"),
+    Ensure.eventually(playground.createAction("User"), isEnabled()),
+    Ensure.that(pageObjectPrototypeIsFrozen(), equals(false)),
+  );
+});

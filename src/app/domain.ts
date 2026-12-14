@@ -1,3 +1,5 @@
+import type { AnyAbility, RawRuleOf } from "@casl/ability";
+
 export const roles = ["viewer", "projectAdmin", "workspaceAdmin"] as const;
 export type ResourceType = string;
 export type Action = "read" | "create" | "update" | "delete" | "manage";
@@ -13,6 +15,11 @@ export interface Identity {
 export interface UserDirectory {
   users: Identity[];
   tenants: string[];
+}
+
+export interface AbilityDefinition {
+  source: string | null;
+  rules: RawRuleOf<AnyAbility>[];
 }
 
 export interface Workspace {

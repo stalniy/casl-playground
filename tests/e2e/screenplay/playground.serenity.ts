@@ -39,6 +39,8 @@ export class Playground {
   );
 
   records = () => Text.of(this.table());
+  workerStatus = () => this.root().element(By.role("status", { name: "Service Worker active" }));
+  createAction = (entity: string) => this.button(`New ${entity}`);
   entities = () => Text.of(this.navigation());
   theme = () => Attribute.called("theme").of(this.root());
   scenario = () => Attribute.called("scenario").of(this.root());
@@ -64,6 +66,12 @@ export class Playground {
     "#actor chooses another identity",
     Select.value(this.control("Current user").elements(By.css("option")).nth(1)
       .attribute("value")).from(this.control("Current user")),
+  );
+
+  chooseIdentity = (identity: string) => Task.where(
+    `#actor chooses the ${identity} identity`,
+    Select.value(identity).from(this.control("Current user")),
+    Wait.until(Value.of(this.control("Current user")), equals(identity)),
   );
 
   changeSession = (session: string) => Task.where(
