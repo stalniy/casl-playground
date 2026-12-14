@@ -1,7 +1,7 @@
 import type { ScenarioId } from "../../app/domain";
 import { compileAbilitySource } from "../../auth/compile-ability-source";
 import { databaseMutation, type DbAdapter } from "../db/createDbAdapter";
-import type { SessionCache } from "../db/session-cache";
+import type { SessionCache } from "./session-cache";
 
 export function policyService(
   query: DbAdapter["query"],

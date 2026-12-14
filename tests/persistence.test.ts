@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { PostgresSessions } from "../src/api/db/postgres-sessions";
-import type { Snapshots } from "../src/api/db/snapshots";
+import type { DbSnapshotRepository } from "../src/api/repositories/db-snapshot-repository";
 
 import { defaultSeeds } from "../src/api/services/seeds/default-data";
 import { postgresDefaultSql } from "../src/api/db/postgres-schema";
@@ -10,7 +10,7 @@ describe("Session persistence", () => {
     const values = new Map<string, Uint8Array>();
     const revisions = new Map<string, string>();
     let failing = false;
-    const snapshots: Snapshots = {
+    const snapshots: DbSnapshotRepository = {
       read: async key => values.get(key),
       revision: async (key: string) => revisions.get(key),
       write: async (key, value) => {
@@ -48,7 +48,7 @@ describe("Session persistence", () => {
   it("serializes requests while a snapshot is being written", async () => {
     const values = new Map<string, Uint8Array>();
     const revisions = new Map<string, string>();
-    const snapshots: Snapshots = {
+    const snapshots: DbSnapshotRepository = {
       read: async key => values.get(key),
       revision: async (key: string) => revisions.get(key),
       write: async (key, value) => {
@@ -75,7 +75,7 @@ describe("Session persistence", () => {
   function memorySnapshots() {
     const values = new Map<string, Uint8Array>();
     const revisions = new Map<string, string>();
-    const snapshots: Snapshots = {
+    const snapshots: DbSnapshotRepository = {
       read: vi.fn(async key => values.get(key)),
       revision: vi.fn(async key => revisions.get(key)),
       write: vi.fn(async (key, value) => {

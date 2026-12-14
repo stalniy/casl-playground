@@ -189,6 +189,8 @@ describe("PostgreSQL API", () => {
     expect(checks.filter(check => check.purpose === "ui-permission").map(check => check.call.action))
       .toEqual(["update", "delete"]);
     expect(checks.filter(check => !check.purpose).map(check => check.call.action))
-      .toEqual(["update", "update"]);
+      .toEqual(["update"]);
+    expect(checks.every(check => check.stage === "type")).toBe(true);
+    expect(updateTrace.sql.some(statement => statement.sql.startsWith("WITH"))).toBe(true);
   }, 30000);
 });

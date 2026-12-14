@@ -2,36 +2,12 @@ import type { AnyAbility } from "@casl/ability";
 import { rulesToAST } from "@casl/ability/extra";
 import type { RelationMetadata } from "@ucast/sql";
 import { allInterpreters, createSqlInterpreter, pg } from "@ucast/sql";
-import type { Value, DataModel } from "./model";
+import { quote, type Value, type DataModel } from "./model";
 import type { Action, ResourceType, ScenarioId } from "../../app/domain";
 import { ruleTarget } from "../../auth/enforcement";
 
-function relationsFor(model: DataModel, type: string): Record<string, RelationMetadata> {
-  const entity = model.entities.find(item => item.name === type);
-  if (!entity) throw new Error(`Unknown entity ${type}.`);
-  const relations: Record<string, RelationMetadata> = {};
-  for (const child of model.entities)
-    for (const fk of child.foreignKeys) {
-      if (fk.target !== entity.table || fk.columns.length !== 1 || fk.targetColumns.length !== 1)
-        continue;
-      const relation = {
-        relatedTable: child.table,
-        ownField: fk.targetColumns[0],
-        relatedField: fk.columns[0],
-        metadata: {},
-      };
-      relations[child.table] = relation;
-      const short = child.table.startsWith(`${entity.table.replace(/s$/, "")}_`)
-        ? child.table.slice(entity.table.replace(/s$/, "").length + 1)
-        : "";
-      if (short) relations[short] = relation;
-    }
-  return relations;
-}
-
 const toSQLWhere = createSqlInterpreter({
   ...allInterpreters,
-
   elemMatch: allInterpreters.some,
 });
 
@@ -41,6 +17,7 @@ export function accessibleBy(
   action: Action,
   type: ResourceType,
   model: DataModel,
+  options: { alias?: string; offset?: number } = {},
 ) {
   const entity = model.entities.find(item => item.name === type);
   if (!entity) throw new Error(`Unknown entity ${type}.`);
@@ -52,7 +29,9 @@ export function accessibleBy(
   }
   const [sql, params] = toSQLWhere(ast, {
     ...pg,
-    alias: entity.table,
+    alias: options.alias ?? entity.table,
+    escapeIdentifier: quote,
+    paramPlaceholder: index => `$${index + (options.offset ?? 0)}`,
     metadata: {
       resolveRelation: name =>
         relationsFor(model, type)[name]
@@ -62,4 +41,26 @@ export function accessibleBy(
     },
   });
   return { sql, params: params as Value[], ast };
+}
+
+function relationsFor(model: DataModel, type: string): Record<string, RelationMetadata> {
+  const entity = model.entities.find(item => item.name === type);
+  if (!entity) throw new Error(`Unknown entity ${type}.`);
+  const relations: Record<string, RelationMetadata> = {};
+  for (const child of model.entities)
+    for (const fk of child.foreignKeys) {
+      if (fk.target !== entity.table) continue;
+      const relation: RelationMetadata = {
+        relatedTable: child.table,
+        ownField: fk.targetColumns,
+        relatedField: fk.columns,
+        metadata: { resolveRelation: name => relationsFor(model, child.name)[name] },
+      };
+      relations[child.table] = relation;
+      const short = child.table.startsWith(`${entity.table.replace(/s$/, "")}_`)
+        ? child.table.slice(entity.table.replace(/s$/, "").length + 1)
+        : "";
+      if (short) relations[short] = relation;
+    }
+  return relations;
 }

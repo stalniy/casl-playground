@@ -5,7 +5,7 @@ import { recordKey } from "../src/api/db/model";
 import { PostgresSessions } from "../src/api/db/postgres-sessions";
 import { introspectPostgres } from "../src/api/db/postgres-model";
 import { applySeeds, createPostgresCandidate, postgresDefaultSql } from "../src/api/db/postgres-schema";
-import type { Snapshots } from "../src/api/db/snapshots";
+import type { DbSnapshotRepository } from "../src/api/repositories/db-snapshot-repository";
 import { recordTitle } from "../src/components/pm-app/record-title";
 
 describe("Dynamic model", () => {
@@ -43,7 +43,7 @@ CREATE TABLE notes (code TEXT PRIMARY KEY, body TEXT NOT NULL);`;
   it("keeps the active database when schema or seeds fail to apply", async () => {
     const values = new Map<string, Uint8Array>();
     const revisions = new Map<string, string>();
-    const snapshots: Snapshots = {
+    const snapshots: DbSnapshotRepository = {
       read: async key => values.get(key),
       revision: async (key: string) => revisions.get(key),
       write: async (key, value) => {

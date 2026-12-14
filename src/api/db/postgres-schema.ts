@@ -4,7 +4,7 @@ import { quote } from "./model";
 export async function createPostgresCandidate(
   sql: string,
   seeds: Record<string, Record<string, unknown>[]>,
-) {
+): Promise<PGlite> {
   const db = await PGlite.create();
   try {
     await db.transaction(async (tx) => {

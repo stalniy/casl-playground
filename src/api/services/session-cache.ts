@@ -1,6 +1,6 @@
 import type { AnyAbility } from "@casl/ability";
 import type { Identity, Scenario } from "../../app/domain";
-import type { DataModel } from "./model";
+import type { DataModel } from "../db/model";
 import { compileAbilitySource } from "../../auth/compile-ability-source";
 
 export class SessionCache {

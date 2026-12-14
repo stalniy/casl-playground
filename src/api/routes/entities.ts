@@ -3,9 +3,10 @@ import { HTTPException } from "hono/http-exception";
 import type { Api } from "../context";
 import type { UseSession } from "../session";
 import { body } from "../validation";
+import type { RecordDraft } from "../services/embedded-save";
 
 const rowSchema = z.record(z.string(), z.union([z.string(), z.number(), z.null()]));
-const recordDraft: z.ZodType<import("../services/embedded-save").RecordDraft> = z.lazy(() => z.strictObject({
+const recordDraft: z.ZodType<RecordDraft> = z.lazy(() => z.strictObject({
   action: z.enum(["create", "update", "delete"]),
   key: rowSchema.optional(),
   data: rowSchema.optional(),
@@ -44,14 +45,4 @@ export function registerEntities(app: Api, useAuthorized: UseSession) {
   });
   app.delete("/entities/:entity/:key", async c =>
     c.json(await useAuthorized(c, ({ entities }) => entities.delete(c.req.param("entity"), key(c.req.param("key"))))));
-  app.patch("/entities/:entity/:key/relations/:child/:fk", async (c) => {
-    const { selected } = await body(c, z.strictObject({ selected: z.array(rowSchema) }));
-    return c.json(await useAuthorized(c, ({ entities }) => entities.assign(
-      c.req.param("entity"),
-      key(c.req.param("key")),
-      c.req.param("child"),
-      Number(c.req.param("fk")),
-      selected,
-    )));
-  });
 }
