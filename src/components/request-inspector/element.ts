@@ -5,13 +5,8 @@ import { defaultApiBase, traceMessage, type HttpTrace } from "../../runtime/prot
 import { modal, syncDialog } from "../playground/dialog";
 import { dialogStyles, panelStyles, sharedStyles } from "../shared/styles";
 import { downloadResponse } from "../shared/download-response";
-import { RequestInspector, type ComposerDialog, type InspectorObservation } from "./controller";
+import { RequestInspector, type ComposerDialog } from "./controller";
 import { requestInspectorStyles } from "./styles";
-
-export type InspectorObservationDetail =
-  | { action: "inspector"; interaction: InspectorObservation }
-  | { action: "dialog-open"; dialog: "composer" | "replay" }
-  | { action: "request"; operation: "compose" | "replay"; outcome: "invalid" };
 
 export class InspectorRequestEvent extends CustomEvent<{
   draft: RequestDraft;
@@ -61,14 +56,11 @@ export class RequestInspectorElement extends LitElement {
     ready: () => this.ready,
     update: () => this.requestUpdate(),
     emit: detail => this.#notify("inspector-interaction", detail),
-    observe: interaction => this.#observe({ action: "inspector", interaction }),
     composer: () => this._dialog,
     openComposer: dialog => this.#openComposer(dialog),
     updateComposer: (dialog) => { this._dialog = dialog; },
     closeComposer: () => this.closeComposer(),
     setError: (message) => { this._error = message; },
-    invalid: (operation, selection) =>
-      this.#observe({ action: "request", operation, outcome: "invalid" }, selection),
     listUsers: selection => this.#request({ method: "GET", path: "/users" }, "list-users", selection)
       .then(readResponse<UserDirectory>).then(directory => directory.users),
     send: (draft, operation, selection) => this.#request(draft, operation, selection),
@@ -136,15 +128,10 @@ export class RequestInspectorElement extends LitElement {
     this.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true }));
   }
 
-  #observe(observation: InspectorObservationDetail, selection = this.selection!) {
-    this.#notify("inspector-observe", { observation, selection });
-  }
-
   #openComposer(dialog: ComposerDialog) {
     this._error = "";
     this._dialog = dialog;
     this.#notify("inspector-interaction", { interaction: "composer", open: true });
-    this.#observe({ action: "dialog-open", dialog: dialog.replay ? "replay" : "composer" }, dialog.replay?.selection);
   }
 
   #request(draft: RequestDraft, operation: string, selection: Selection) {

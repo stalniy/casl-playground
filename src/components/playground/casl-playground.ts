@@ -14,7 +14,6 @@ import { SchemaDrafts } from "./schema-drafts";
 import {
   type InspectorRequestEvent,
   type InspectorRefreshEvent,
-  type InspectorObservationDetail,
 } from "../request-inspector/element";
 import "../request-inspector/element";
 import { downloadResponse } from "../shared/download-response";
@@ -28,24 +27,15 @@ import { playgroundStyle } from "./playground-style";
 import { theme } from "./theme";
 
 type Area = "Application" | "Settings" | "Inspector";
-type RequestOperation = string;
 type Dialog =
   | { kind: "reset-session" }
   | { kind: "restore-ability" };
 
-type Observation =
-  | { action: "runtime"; outcome: "ready" | "error" }
-  | { action: "scenario-change" }
-  | { action: "area-change"; area: Area }
-  | { action: "authorization-detail"; detail: "rules" }
-  | InspectorObservationDetail
-  | { action: "dialog-open"; dialog: Dialog["kind"] | "replay" }
-  | ({ action: "request"; operation: RequestOperation } & (
-    | { outcome: "success" | "http-error"; status: number }
-    | { outcome: "error" | "invalid" }
-    ));
-
-export type CaslObserveDetail = Observation & Pick<Selection, "scenario">;
+export type CaslObserveDetail =
+  | { event: "scenario-used"; scenario: ScenarioId }
+  | { event: "scenario-modified"; scenario: ScenarioId; outcome: "success" | "error" }
+  | { event: "schema-seeds-changed"; outcome: "success" | "error" }
+  | { event: "request"; scenario: ScenarioId; operation: "compose" | "replay" };
 
 export class CaslPlayground extends LitElement {
   static styles = [
@@ -97,7 +87,8 @@ export class CaslPlayground extends LitElement {
   private _records: Record<string, Record<string, string | number | null>[]> = {};
   readonly #schema = new SchemaDrafts({
     scope: () => this.#databaseScopeKey,
-    request: (draft, operation) => this.#observedRequest(draft, operation),
+    observe: outcome => this.#observe({ event: "schema-seeds-changed", outcome }),
+    request: (draft, operation) => this.#request(draft, operation),
     applied: async (response) => {
       this.#inspector?.select(response.headers.get("x-request-id") ?? undefined);
       await this.#refresh(true);
@@ -105,6 +96,7 @@ export class CaslPlayground extends LitElement {
     update: () => this.requestUpdate(),
   });
 
+  #observedScenario?: ScenarioId;
   #approvedContextChange = false;
   private _dialog?: Dialog;
   private _dialogBusy = false;
@@ -117,6 +109,7 @@ export class CaslPlayground extends LitElement {
   #listeners?: AbortController;
   #online?: string;
   #loadedAbility?: { key: string; value: AnyAbility };
+
   get #inspector() {
     return this.renderRoot.querySelector("casl-request-inspector");
   }
@@ -135,7 +128,7 @@ export class CaslPlayground extends LitElement {
   }
 
   get #scenario() {
-    return findScenario(this.scenario) ?? scenarios[3];
+    return findScenario(this.scenario) ?? findScenario("abac") ?? scenarios[0];
   }
 
   get #directory() {
@@ -225,6 +218,10 @@ export class CaslPlayground extends LitElement {
       changed.has(key));
     const scenarioChanged = changed.has("scenario") && changed.get("scenario") !== this.scenario;
     const sessionChanged = changed.has("session") && changed.get("session") !== this.session;
+    if (this.#observedScenario !== this.#scenario.id) {
+      this.#observedScenario = this.#scenario.id;
+      this.#observe({ event: "scenario-used", scenario: this.#scenario.id });
+    }
     const selectionChanged = scenarioChanged || sessionChanged || changed.has("identity");
     if (runtimeChanged || sessionChanged || scenarioChanged) {
       this.#authorization?.invalidate();
@@ -249,7 +246,6 @@ export class CaslPlayground extends LitElement {
     this.#inspector?.closeComposer();
     this._dialogError = "";
     this._dialog = dialog;
-    this.#observe({ action: "dialog-open", dialog: dialog.kind });
   }
 
   #closeDialog() {
@@ -272,12 +268,12 @@ export class CaslPlayground extends LitElement {
     );
   }
 
-  #observe(observation: Observation, { scenario } = this.#selection) {
+  #observe(detail: CaslObserveDetail) {
     this.dispatchEvent(
       new CustomEvent<CaslObserveDetail>("casl-observe", {
         bubbles: true,
         composed: true,
-        detail: { scenario, ...observation },
+        detail,
       }),
     );
   }
@@ -306,14 +302,12 @@ export class CaslPlayground extends LitElement {
       if (sequence !== this.#connection) return;
       this._runtime = "ready";
       this.#emit("ready", { scenario: this.#scenario.id });
-      this.#observe({ action: "runtime", outcome: "ready" });
     }
     catch (error) {
       if (sequence !== this.#connection) return;
       this._runtime = "error";
       this._loading = false;
       this._error = error instanceof Error ? error.message : String(error);
-      this.#observe({ action: "runtime", outcome: "error" });
     }
   }
 
@@ -323,6 +317,8 @@ export class CaslPlayground extends LitElement {
     signal?: AbortSignal,
     selection: Selection = this.#selection,
   ) {
+    if (operation === "compose" || operation === "replay")
+      this.#observe({ event: "request", operation, scenario: selection.scenario });
     return execute(
       this.apiBase,
       selection,
@@ -335,28 +331,22 @@ export class CaslPlayground extends LitElement {
     );
   }
 
-  async #observedRequest(
-    draft: RequestDraft,
-    operation: RequestOperation,
-    selection = this.#selection,
-  ) {
+  async #saveScenario(draft: RequestDraft, operation: string) {
+    if (operation !== "save-ability") return this.#request(draft, operation);
+    const selection = this.#selection;
     let response: Response;
     try {
       response = await this.#request(draft, operation, undefined, selection);
     }
     catch (error) {
-      this.#observe({ action: "request", operation, outcome: "error" }, selection);
+      this.#observe({ event: "scenario-modified", scenario: selection.scenario, outcome: "error" });
       throw error;
     }
-    this.#observe(
-      {
-        action: "request",
-        operation,
-        outcome: response.ok ? "success" : "http-error",
-        status: response.status,
-      },
-      selection,
-    );
+    this.#observe({
+      event: "scenario-modified",
+      scenario: selection.scenario,
+      outcome: response.ok ? "success" : "error",
+    });
     return response;
   }
 
@@ -452,7 +442,7 @@ export class CaslPlayground extends LitElement {
     this._dialogBusy = true;
     this._dialogError = "";
     try {
-      const response = await this.#observedRequest({ method: "POST", path: "/reset-all" }, "reset-all");
+      const response = await this.#request({ method: "POST", path: "/reset-all" }, "reset-all");
       if (this.#opToken === op) {
         this.#inspector?.select(response.headers.get("x-request-id") ?? undefined);
       }
@@ -477,7 +467,7 @@ export class CaslPlayground extends LitElement {
   async #download() {
     try {
       await downloadResponse(
-        await this.#observedRequest({ method: "GET", path: "/database" }, "download"),
+        await this.#request({ method: "GET", path: "/database" }, "download"),
       );
     }
     catch (error) {
@@ -492,7 +482,7 @@ export class CaslPlayground extends LitElement {
   }
 
   async #entityRequest(draft: RequestDraft, operation: string) {
-    const response = await this.#observedRequest(draft, operation);
+    const response = await this.#request(draft, operation);
     this.#inspector?.select(response.headers.get("x-request-id") ?? undefined);
     await readResponse(response);
     await this.#refresh();
@@ -623,14 +613,12 @@ export class CaslPlayground extends LitElement {
                   @authorization-state-change=${() => this.requestUpdate()}
                   @authorization-request=${(event: AuthorizationRequestEvent) => {
                     const { draft, operation } = event.detail;
-                    event.response = this.#observedRequest(draft, operation);
+                    event.response = this.#saveScenario(draft, operation);
                   }}
                   @authorization-applied=${(event: AuthorizationAppliedEvent) => {
                     event.completion = this.#authorizationApplied(event.detail);
                   }}
                   @authorization-restore=${() => this.#openDialog({ kind: "restore-ability" })}
-                  @authorization-inspect=${(event: CustomEvent<"rules">) =>
-                    this.#observe({ action: "authorization-detail", detail: event.detail })}
                   @scenario-select=${(event: CustomEvent<ScenarioId>) => {
                     const id = event.detail;
                     if (this.#scenario.id === id) return;
@@ -640,7 +628,6 @@ export class CaslPlayground extends LitElement {
                     }
                     this.#approvedContextChange = true;
                     this.scenario = id;
-                    this.#observe({ action: "scenario-change" });
                   }}
                   .view=${{
                     active: this._settingsTab === "Authorization",
@@ -668,9 +655,7 @@ export class CaslPlayground extends LitElement {
               .users=${this.#users}
               @inspector-request=${(event: InspectorRequestEvent) => {
                 const { draft, operation, selection } = event.detail;
-                event.response = operation === "list-users"
-                  ? this.#request(draft, operation, undefined, selection)
-                  : this.#observedRequest(draft, operation, selection);
+                event.response = this.#request(draft, operation, undefined, selection);
               }}
               @inspector-refresh=${(event: InspectorRefreshEvent) => {
                 event.completion = this.#refresh();
@@ -679,10 +664,6 @@ export class CaslPlayground extends LitElement {
                 this.#emit("request", { trace: event.detail })}
               @inspector-interaction=${(event: CustomEvent<Record<string, unknown>>) =>
                 this.#emit("inspector", event.detail)}
-              @inspector-observe=${(event: CustomEvent<{
-                observation: InspectorObservationDetail;
-                selection: Selection;
-              }>) => this.#observe(event.detail.observation, event.detail.selection)}
             ></casl-request-inspector>
           </div>
           ${tools(
