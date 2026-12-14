@@ -88,7 +88,7 @@ export const playgroundStyle = css`
   :host([mode=compact]) .layout {
     grid-template-columns: minmax(0, 1fr)
   }
-  :host([mode=compact]) casl-dynamic-app[data-active=false] {
+  :host([mode=compact]) :is(casl-dynamic-app, casl-request-inspector)[data-active=false] {
     display: none
   }
   :host([mode=compact]) .settings-slot[data-active=false] {
@@ -101,7 +101,7 @@ export const playgroundStyle = css`
     .tab-enter,
     .settings-slot > casl-tabs > [data-active=true],
     :host([mode=compact]) .panel[data-active=true],
-    :host([mode=compact]) casl-dynamic-app[data-active=true] {
+    :host([mode=compact]) :is(casl-dynamic-app, casl-request-inspector)[data-active=true] {
       animation: tab-enter 180ms ease-out both;
     }
   }
@@ -125,14 +125,14 @@ export const playgroundStyle = css`
     .layout {
       grid-template-columns: minmax(0, 1fr)
     }
-    casl-dynamic-app[data-active=false] {
+    :is(casl-dynamic-app, casl-request-inspector)[data-active=false] {
       display: none
     }
     .settings-slot[data-active=false] {
       display: none
     }
     @media (prefers-reduced-motion: no-preference) {
-      .panel[data-active=true], casl-dynamic-app[data-active=true] {
+      .panel[data-active=true], :is(casl-dynamic-app, casl-request-inspector)[data-active=true] {
         animation: tab-enter 180ms ease-out both
       }
     }

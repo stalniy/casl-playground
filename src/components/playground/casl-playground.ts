@@ -2,7 +2,7 @@ import { LitElement, html, nothing, type PropertyValues } from "lit";
 import { Ability, createMongoAbility, type AnyAbility } from "@casl/ability";
 import { execute, readResponse, type RequestDraft, type Selection } from "../../app/client";
 import type { AbilityDefinition, ScenarioId, UserDirectory } from "../../app/domain";
-import { defaultApiBase, traceMessage, type HttpTrace } from "../../runtime/protocol";
+import { defaultApiBase, type HttpTrace } from "../../runtime/protocol";
 import { connectRuntime } from "../../runtime/register";
 import { findScenario, scenarios } from "../../scenarios";
 import "../pm-app/dynamic-app";
@@ -12,11 +12,12 @@ import "./schema-seeds";
 import "./header";
 import { SchemaDrafts } from "./schema-drafts";
 import {
-  RequestInspector,
-  type ComposerDialog,
-  type InspectorObservation,
-} from "../request-inspector/controller";
-import { requestInspectorStyles } from "../request-inspector/styles";
+  type InspectorRequestEvent,
+  type InspectorRefreshEvent,
+  type InspectorObservationDetail,
+} from "../request-inspector/element";
+import "../request-inspector/element";
+import { downloadResponse } from "../shared/download-response";
 import { sharedStyles, panelStyles, dialogStyles } from "../shared/styles";
 import { json } from "../shared/json";
 import { type AuthorizationRequestEvent, type AuthorizationAppliedEvent, type AuthorizationView } from "./authorization";
@@ -29,7 +30,6 @@ import { theme } from "./theme";
 type Area = "Application" | "Settings" | "Inspector";
 type RequestOperation = string;
 type Dialog =
-  | ComposerDialog
   | { kind: "reset-session" }
   | { kind: "restore-ability" };
 
@@ -38,7 +38,7 @@ type Observation =
   | { action: "scenario-change" }
   | { action: "area-change"; area: Area }
   | { action: "authorization-detail"; detail: "rules" }
-  | { action: "inspector"; interaction: InspectorObservation }
+  | InspectorObservationDetail
   | { action: "dialog-open"; dialog: Dialog["kind"] | "replay" }
   | ({ action: "request"; operation: RequestOperation } & (
     | { outcome: "success" | "http-error"; status: number }
@@ -54,7 +54,6 @@ export class CaslPlayground extends LitElement {
     panelStyles,
     dialogStyles,
     playgroundStyle,
-    requestInspectorStyles,
   ];
 
   static properties = {
@@ -100,7 +99,7 @@ export class CaslPlayground extends LitElement {
     scope: () => this.#databaseScopeKey,
     request: (draft, operation) => this.#observedRequest(draft, operation),
     applied: async (response) => {
-      this.#inspector.select(response.headers.get("x-request-id") ?? undefined);
+      this.#inspector?.select(response.headers.get("x-request-id") ?? undefined);
       await this.#refresh(true);
     },
     update: () => this.requestUpdate(),
@@ -118,29 +117,9 @@ export class CaslPlayground extends LitElement {
   #listeners?: AbortController;
   #online?: string;
   #loadedAbility?: { key: string; value: AnyAbility };
-  readonly #inspector = new RequestInspector({
-    apiBase: () => this.apiBase.replace(/\/+$/, ""),
-    selection: () => this.#selection,
-    ready: () => this.#ready,
-    update: () => this.requestUpdate(),
-    emit: detail => this.#emit("inspector", detail),
-    observe: interaction => this.#observe({ action: "inspector", interaction }),
-    composer: () => (this._dialog?.kind === "composer" ? this._dialog : undefined),
-    openComposer: dialog => this.#openDialog(dialog),
-    updateComposer: (dialog) => {
-      this._dialog = dialog;
-    },
-    closeComposer: () => this.#closeDialog(),
-    setError: (message) => {
-      this._dialogError = message;
-    },
-    invalid: (operation, selection) =>
-      this.#observe({ action: "request", operation, outcome: "invalid" }, selection),
-    listUsers: selection => this.#listUsers(selection).then(directory => directory.users),
-    send: (draft, operation, selection) => this.#observedRequest(draft, operation, selection),
-    refresh: () => this.#refresh(),
-    download: response => this.#downloadResponse(response),
-  });
+  get #inspector() {
+    return this.renderRoot.querySelector("casl-request-inspector");
+  }
 
   get #authorization() {
     return this.renderRoot.querySelector("casl-authorization");
@@ -198,9 +177,6 @@ export class CaslPlayground extends LitElement {
   connectedCallback() {
     super.connectedCallback();
     this.#listeners = new AbortController();
-    navigator.serviceWorker?.addEventListener("message", this.#receive, {
-      signal: this.#listeners.signal,
-    });
     navigator.serviceWorker?.addEventListener("controllerchange", this.#controllerChanged, {
       signal: this.#listeners.signal,
     });
@@ -212,7 +188,6 @@ export class CaslPlayground extends LitElement {
     this.#load?.abort();
     this.#online = undefined;
     this.#opToken = undefined;
-    this.#inspector.cancelSend();
     this._dialogBusy = false;
     this.#authorization?.cancel();
     this.#closeDialog();
@@ -260,12 +235,7 @@ export class CaslPlayground extends LitElement {
       this.#authorization?.cancel();
       this.#closeDialog();
     }
-    if (selectionChanged) {
-      this.#inspector.selectionChanged();
-      if (sessionChanged) this.#inspector.clear();
-    }
     if (runtimeChanged || this.#connection === 0) {
-      if (this.#connection !== 0) this.#inspector.clear();
       void this.#start();
     }
     else if (selectionChanged) {
@@ -276,21 +246,13 @@ export class CaslPlayground extends LitElement {
   }
 
   #openDialog(dialog: Dialog) {
+    this.#inspector?.closeComposer();
     this._dialogError = "";
     this._dialog = dialog;
-    if (dialog.kind === "composer")
-      this.#emit("inspector", { interaction: "composer", open: true });
-    if (dialog.kind === "composer" && dialog.replay) {
-      this.#observe({ action: "dialog-open", dialog: "replay" }, dialog.replay.selection);
-    }
-    else {
-      this.#observe({ action: "dialog-open", dialog: dialog.kind });
-    }
+    this.#observe({ action: "dialog-open", dialog: dialog.kind });
   }
 
   #closeDialog() {
-    if (this._dialog?.kind === "composer")
-      this.#emit("inspector", { interaction: "composer", open: false });
     this._dialog = undefined;
     this._dialogError = "";
   }
@@ -319,12 +281,6 @@ export class CaslPlayground extends LitElement {
       }),
     );
   }
-
-  #receive = (event: MessageEvent) => {
-    if (event.data?.type !== traceMessage) return;
-    const trace = event.data.trace as HttpTrace;
-    if (this.#inspector.capture(trace)) this.#emit("request", { trace });
-  };
 
   #controllerChanged = () => {
     if (this.#online) void this.#start();
@@ -375,7 +331,7 @@ export class CaslPlayground extends LitElement {
         headers: { ...draft.headers, "x-playground-operation": operation },
       },
       signal,
-      id => this.#inspector.track(id),
+      id => this.#inspector?.track(id),
     );
   }
 
@@ -498,7 +454,7 @@ export class CaslPlayground extends LitElement {
     try {
       const response = await this.#observedRequest({ method: "POST", path: "/reset-all" }, "reset-all");
       if (this.#opToken === op) {
-        this.#inspector.select(response.headers.get("x-request-id") ?? undefined);
+        this.#inspector?.select(response.headers.get("x-request-id") ?? undefined);
       }
       await readResponse(response);
       if (this.#opToken !== op || !this.isConnected) return;
@@ -518,19 +474,9 @@ export class CaslPlayground extends LitElement {
     }
   }
 
-  async #downloadResponse(response: Response) {
-    if (!response.ok) await readResponse(response);
-    const url = URL.createObjectURL(await response.blob());
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "casl-playground.sql";
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
-
   async #download() {
     try {
-      await this.#downloadResponse(
+      await downloadResponse(
         await this.#observedRequest({ method: "GET", path: "/database" }, "download"),
       );
     }
@@ -540,14 +486,14 @@ export class CaslPlayground extends LitElement {
   }
 
   async #authorizationApplied({ response, restore }: AuthorizationAppliedEvent["detail"]) {
-    this.#inspector.select(response.headers.get("x-request-id") ?? undefined);
+    this.#inspector?.select(response.headers.get("x-request-id") ?? undefined);
     if (restore) this.#closeDialog();
     await this.#refresh();
   }
 
   async #entityRequest(draft: RequestDraft, operation: string) {
     const response = await this.#observedRequest(draft, operation);
-    this.#inspector.select(response.headers.get("x-request-id") ?? undefined);
+    this.#inspector?.select(response.headers.get("x-request-id") ?? undefined);
     await readResponse(response);
     await this.#refresh();
   }
@@ -577,8 +523,6 @@ export class CaslPlayground extends LitElement {
             () => void this.#authorization?.restore(),
           ),
         };
-      case "composer":
-        return this.#inspector.composerDialog(dialog, this.#users, view, this._dialogError);
     }
   }
 
@@ -715,7 +659,31 @@ export class CaslPlayground extends LitElement {
                 ></casl-schema-seeds>
               </casl-tabs>
             </div>
-            ${this.#inspector.render(this._area === "Inspector")}
+            <casl-request-inspector
+              data-active=${this._area === "Inspector"}
+              .apiBase=${this.apiBase}
+              .runtimeKey=${this.#connectionKey}
+              .selection=${this.#selection}
+              .ready=${this.#ready}
+              .users=${this.#users}
+              @inspector-request=${(event: InspectorRequestEvent) => {
+                const { draft, operation, selection } = event.detail;
+                event.response = operation === "list-users"
+                  ? this.#request(draft, operation, undefined, selection)
+                  : this.#observedRequest(draft, operation, selection);
+              }}
+              @inspector-refresh=${(event: InspectorRefreshEvent) => {
+                event.completion = this.#refresh();
+              }}
+              @inspector-capture=${(event: CustomEvent<HttpTrace>) =>
+                this.#emit("request", { trace: event.detail })}
+              @inspector-interaction=${(event: CustomEvent<Record<string, unknown>>) =>
+                this.#emit("inspector", event.detail)}
+              @inspector-observe=${(event: CustomEvent<{
+                observation: InspectorObservationDetail;
+                selection: Selection;
+              }>) => this.#observe(event.detail.observation, event.detail.selection)}
+            ></casl-request-inspector>
           </div>
           ${tools(
             this.#ready,
