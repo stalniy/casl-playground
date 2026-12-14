@@ -1,3 +1,4 @@
+import { defaultSeeds } from "../../src/api/services/seeds/default-data";
 import { html } from "lit";
 import { describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-lit/pure";
@@ -24,7 +25,7 @@ async function setup() {
     ready: true,
     blocked: false,
     scope: "first",
-    ability: scenario.ability(scenario.seed.identities[0]),
+    ability: scenario.ability(defaultSeeds.users[0]),
     entities: [],
     scenario,
     theme: "auto",

@@ -5,6 +5,7 @@ import type { Theme } from "./chrome";
 
 type Draft = {
   sql: string;
+  readonlySql: string;
   seeds: string;
   busy: boolean;
   error: string;
@@ -24,9 +25,12 @@ export class SchemaDrafts {
 
   constructor(private readonly host: Host) {}
 
-  load(scope: string, model: { sql: string; seeds: string }) {
-    if (!this.#drafts.has(scope)) this.#drafts.set(scope, {
+  load(scope: string, model: { sql: string; readonlySql: string; seeds: string }) {
+    const draft = this.#drafts.get(scope);
+    if (draft) draft.readonlySql = model.readonlySql;
+    else this.#drafts.set(scope, {
       sql: model.sql,
+      readonlySql: model.readonlySql,
       seeds: json(JSON.parse(model.seeds)),
       busy: false,
       error: "",
@@ -51,6 +55,7 @@ export class SchemaDrafts {
       active,
       theme,
       sql: draft?.sql ?? "",
+      readonlySql: draft?.readonlySql ?? "",
       seeds: draft?.seeds ?? "",
       busy: !draft || draft.busy,
       error: draft?.error ?? "",

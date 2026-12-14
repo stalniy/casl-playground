@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createApi } from "../src/api/routes";
 import { PostgresSessions } from "../src/api/db/postgres-sessions";
+import { postgresDefaultSql, readonlyDefaultSql } from "../src/api/db/postgres-schema";
 import type { ExecutionTrace } from "../src/api/trace";
 
 describe("PostgreSQL API", () => {
@@ -55,6 +56,11 @@ describe("PostgreSQL API", () => {
 
     const modelResult = await request("/model", "GET", undefined, "unknown");
     expect(modelResult.status, await modelResult.clone().text()).toBe(200);
+
+    expect(await modelResult.json()).toMatchObject({
+      sql: postgresDefaultSql,
+      readonlySql: readonlyDefaultSql,
+    });
 
     const abilityResult = await request("/ability", "GET", undefined, "unknown");
     expect(abilityResult.status, await abilityResult.clone().text()).toBe(400);

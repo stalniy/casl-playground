@@ -17,9 +17,10 @@ describe(SchemaDrafts.name, () => {
       applied,
       update: vi.fn(),
     });
-    const load = () => drafts.load(scope, { sql: "CREATE TABLE notes (id TEXT)", seeds: "{}" });
+    const load = () => drafts.load(scope, { sql: "CREATE TABLE notes (id TEXT)", readonlySql: "CREATE TABLE users (id TEXT)", seeds: "{}" });
     const view = () => drafts.view(true, "auto");
     load();
+    expect(view().readonlySql).toBe("CREATE TABLE users (id TEXT)");
     return {
       drafts,
       request,
@@ -50,6 +51,20 @@ describe(SchemaDrafts.name, () => {
     expect(state.view().sql).toBe("CREATE TABLE notes (id TEXT)");
     state.select("second");
     expect(state.view().busy).toBe(true);
+  });
+
+  it("refreshes readonly SQL from the API while retaining editable drafts", () => {
+    using state = setup();
+    state.view().updateSql("edited SQL");
+    state.drafts.load("first", {
+      sql: "server SQL",
+      readonlySql: "updated readonly SQL",
+      seeds: "{}",
+    });
+    expect(state.view()).toMatchObject({
+      sql: "edited SQL",
+      readonlySql: "updated readonly SQL",
+    });
   });
 
   it("validates and applies the same captured schema even if the draft changes during validation", async () => {

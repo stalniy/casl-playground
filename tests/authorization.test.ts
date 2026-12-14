@@ -7,10 +7,14 @@ import { accessibleBy } from "../src/api/db/predicate";
 import { createPostgresCandidate, postgresDefaultSql } from "../src/api/db/postgres-schema";
 import { introspectPostgres } from "../src/api/db/postgres-model";
 import type { DataModel } from "../src/api/db/model";
-import { defaultSeeds, seed } from "../src/api/services/seeds/default-data";
+import { defaultSeeds } from "../src/api/services/seeds/default-data";
 import { findScenario, scenarios } from "../src/scenarios";
 
 describe("Authorization", () => {
+  const projects = defaultSeeds.projects.map(project => ({
+    ...project,
+    memberships: defaultSeeds.project_memberships.filter(member => member.projectId === project.id),
+  }));
   let db: PGlite;
   let model: DataModel;
   beforeAll(async () => {
@@ -47,17 +51,17 @@ describe("Authorization", () => {
   describe.each(scenarios.map(scenario => [scenario.id, scenario] as const))(
     "%s",
     (_id: ScenarioId, scenario: Scenario) => {
-      it.each(scenario.seed.identities)("applies the expected grants to $name", (user: Identity) => {
-        const index = scenario.seed.identities.indexOf(user);
+      it.each(defaultSeeds.users)("applies the expected grants to $name", (user: Identity) => {
+        const index = defaultSeeds.users.indexOf(user);
         const ability = scenario.ability(user);
         const accessible = (action: Action, type: ResourceType) =>
-          (type === "Project" ? seed.projects : seed.workspaces)
+          (type === "Project" ? projects : defaultSeeds.workspaces)
             .filter(record => inspectAbility(ability, scenario.id, action, type, record).allowed)
             .map(record => record.id);
         expect(accessible("update", "Project")).toEqual(expectedUpdates[scenario.id][index]);
         const restricted = scenario.id === "abac" || scenario.id === "rebac";
         expect(accessible("read", "Project")).toEqual(
-          seed.projects
+          projects
             .filter(project => !restricted || project.tenantId === user.tenantId)
             .map(project => project.id),
         );
@@ -66,7 +70,7 @@ describe("Authorization", () => {
           ? ["alice", "noah"].includes(user.id)
           : user.role === "workspaceAdmin";
         const workspaces = workspaceAdmin
-          ? seed.workspaces
+          ? defaultSeeds.workspaces
               .filter(workspace => !restricted || workspace.tenantId === user.tenantId)
               .map(workspace => workspace.id)
           : [];
@@ -87,7 +91,7 @@ describe("Authorization", () => {
           ["WorkspaceMembership", "workspace_memberships"],
         ] as const) {
           const records = defaultSeeds[table];
-          for (const user of scenario.seed.identities) {
+          for (const user of defaultSeeds.users) {
             const ability = scenario.ability(user);
             const admin = scenario.id === "claims" || scenario.id === "actions"
               ? ["alice", "noah"].includes(user.id)
@@ -109,11 +113,11 @@ describe("Authorization", () => {
       });
 
       it("matches actual PostgreSQL queries", async () => {
-        for (const user of scenario.seed.identities) {
+        for (const user of defaultSeeds.users) {
           const ability = scenario.ability(user);
           for (const action of actions) {
             for (const type of subjects) {
-              const records = type === "Project" ? seed.projects : seed.workspaces;
+              const records = type === "Project" ? projects : defaultSeeds.workspaces;
               const expected = records
                 .filter(
                   record => inspectAbility(ability, scenario.id, action, type, record).allowed,
@@ -141,7 +145,7 @@ describe("Authorization", () => {
     cannot("read", "Project", { tenantId: "tenant-1" });
     can("read", "Project", { id: "atlas" });
     const ability = build();
-    const [atlas, studio] = seed.projects;
+    const [atlas, studio] = projects;
     expect(inspectAbility(ability, "abac", "read", "Project", atlas).allowed).toBe(true);
     expect(inspectAbility(ability, "abac", "read", "Project", studio)).toMatchObject({
       allowed: false,
@@ -169,9 +173,9 @@ describe("Authorization", () => {
       scenario = findScenario("rebac")!;
     });
     it("uses tenant and project administrator membership", () => {
-      const alice = seed.identities[0];
+      const alice = defaultSeeds.users[0];
       const ability = scenario.ability(alice);
-      const allowed = seed.projects.filter(
+      const allowed = projects.filter(
         project => inspectAbility(ability, "rebac", "update", "Project", project).allowed,
       );
       expect(allowed.map(project => project.id)).toEqual(["atlas", "studio"]);

@@ -4,7 +4,7 @@ import { createPostgresCandidate, postgresDefaultSql } from "../src/api/db/postg
 import { defaultSeeds } from "../src/api/services/seeds/default-data";
 import { introspectPostgres } from "../src/api/db/postgres-model";
 import { createDbAdapter } from "../src/api/db/createDbAdapter";
-import { entityContext } from "../src/api/services/entity-context";
+import { entitySchema } from "../src/api/services/entity-schema";
 import { traceAuthorization } from "../src/api/services/authorization";
 import { saveEmbedded, type RecordDraft } from "../src/api/services/embedded-save";
 import type { ExecutionTrace } from "../src/api/trace";
@@ -22,7 +22,7 @@ describe(saveEmbedded, () => {
         if (rules) rules(builder);
         else builder.can("manage", "all");
         const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
-        return { ctx: entityContext(createDbAdapter(db, trace), model, builder.build(), traceAuthorization("rebac", trace, model)), trace };
+        return { ctx: entitySchema(createDbAdapter(db, trace), model, builder.build(), traceAuthorization("rebac", trace, model)), trace };
       }
       function section(parent: string, operations: RecordDraft[]) {
         const entity = model.entities.find(item => item.table === parent)!;
@@ -216,7 +216,7 @@ describe(saveEmbedded, () => {
     try {
       const recursiveModel = await introspectPostgres(recursive);
       const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
-      const ctx = entityContext(createDbAdapter(recursive, trace), recursiveModel, createMongoAbility([{ action: "manage", subject: "all" }]), traceAuthorization("rebac", trace, recursiveModel));
+      const ctx = entitySchema(createDbAdapter(recursive, trace), recursiveModel, createMongoAbility([{ action: "manage", subject: "all" }]), traceAuthorization("rebac", trace, recursiveModel));
       const workspace = recursiveModel.entities.find(entity => entity.table === "workspaces")!;
       const project = recursiveModel.entities.find(entity => entity.table === "projects")!;
       const row = await saveEmbedded(ctx, "Workspace", {
@@ -255,7 +255,7 @@ describe(saveEmbedded, () => {
       builder.can("delete", "ProjectMembership");
       builder.can("update", "User", { project_memberships: { $elemMatch: { projectId: "atlas" } } });
       const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
-      const ctx = entityContext(createDbAdapter(database, trace), dataModel, builder.build(), traceAuthorization("rebac", trace, dataModel));
+      const ctx = entitySchema(createDbAdapter(database, trace), dataModel, builder.build(), traceAuthorization("rebac", trace, dataModel));
       const membership = (op: RecordDraft) => ({
         field: "members",
         foreignKey: project.embeddings![0].foreignKeys[0],

@@ -1,3 +1,4 @@
+import { defaultSeeds } from "../src/api/services/seeds/default-data";
 import { describe, expect, it } from "vitest";
 import { abilitySource } from "../src/components/playground/source";
 import { compileAbilitySource } from "../src/auth/compile-ability-source";
@@ -7,15 +8,14 @@ describe(compileAbilitySource, () => {
   describe.each(scenarios.map(scenario => [scenario.id, scenario] as const))("%s editor starter", (_id, scenario) => {
     it("produces the same CASL rules as the original source for every identity", () => {
       const edited = compileAbilitySource(abilitySource(scenario.id));
-      for (const user of scenario.seed.identities) {
+      for (const user of defaultSeeds.users) {
         expect(edited(user).rules).toEqual(scenario.ability(user).rules);
       }
     });
   });
 
   it("applies edits to the exported Claims starter with a typed builder", () => {
-    const claims = scenarios.find(scenario => scenario.id === "claims")!;
-    const alice = claims.seed.identities.find(user => user.id === "alice")!;
+    const alice = defaultSeeds.users.find(user => user.id === "alice")!;
     const draft = abilitySource("claims")
       .replace("{ can, build }", "{ can, cannot, build }")
       .replace("  return build();", "  cannot('update:project');\n  return build();");
@@ -29,8 +29,8 @@ describe(compileAbilitySource, () => {
     const source = abilitySource("abac");
     const abac = scenarios.find(scenario => scenario.id === "abac")!;
     expect(source).toMatch(/from ["']@casl\/ability["']/);
-    expect(compileAbilitySource(source)(abac.seed.identities[0]).rules)
-      .toEqual(abac.ability(abac.seed.identities[0]).rules);
+    expect(compileAbilitySource(source)(defaultSeeds.users[0]).rules)
+      .toEqual(abac.ability(defaultSeeds.users[0]).rules);
     expect(() => compileAbilitySource(source.replace("@casl/ability", "other-package")))
       .toThrow(/Only imports from/);
   });
@@ -39,7 +39,7 @@ describe(compileAbilitySource, () => {
     const source = `export function rulesFor() {
       return createMongoAbility([]);
     }`;
-    const user = scenarios.find(scenario => scenario.id === "abac")!.seed.identities[0];
+    const user = defaultSeeds.users[0];
 
     expect(() => compileAbilitySource(source)(user)).toThrow(/createMongoAbility/);
     expect(compileAbilitySource(`import { createMongoAbility } from '@casl/ability';\n${source}`)(user).rules)
@@ -50,7 +50,7 @@ describe(compileAbilitySource, () => {
     const source = `export function rulesFor() {
       return { can: () => true, rules: [] };
     }`;
-    const user = scenarios.find(scenario => scenario.id === "abac")!.seed.identities[0];
+    const user = defaultSeeds.users[0];
 
     expect(() => compileAbilitySource(source)(user)).toThrow("The ability definition must return a CASL ability.");
   });
@@ -66,7 +66,7 @@ describe(compileAbilitySource, () => {
       .replace("{ tenantId: user.tenantId }", "{ tenantId: user.tenantId } as const");
 
     const edited = compileAbilitySource(draft);
-    for (const user of abac.seed.identities) {
+    for (const user of defaultSeeds.users) {
       expect(edited(user).rules).toEqual(abac.ability(user).rules);
     }
   });
@@ -77,7 +77,7 @@ describe(compileAbilitySource, () => {
     function grant(action: string) { can(action, 'Project', { id: user['id'] }); }
     for (const action of actions) grant(action);
     return build();`);
-    const user = scenarios.find(scenario => scenario.id === "abac")!.seed.identities[0];
+    const user = defaultSeeds.users[0];
     expect(compileAbilitySource(draft)(user).rules.slice(-2)).toEqual([
       { action: "read", subject: "Project", conditions: { id: user.id } },
       { action: "update", subject: "Project", conditions: { id: user.id } },
@@ -108,7 +108,7 @@ describe(compileAbilitySource, () => {
     "setTimeout(() => {}, 0);",
   ])("blocks browser APIs during evaluation (%s)", (code) => {
     const draft = abilitySource("abac").replace("  return build();", `  ${code}\n  return build();`);
-    const user = scenarios.find(scenario => scenario.id === "abac")!.seed.identities[0];
+    const user = defaultSeeds.users[0];
     expect(() => compileAbilitySource(draft)(user)).toThrow();
   });
 
@@ -122,13 +122,13 @@ describe(compileAbilitySource, () => {
       .replace("AbilityBuilder,", "AbilityBuilder as Builder,")
       .replace("new AbilityBuilder<", "new Builder<");
     const scenario = scenarios.find(scenario => scenario.id === "abac")!;
-    expect(compileAbilitySource(draft)(scenario.seed.identities[0]).rules)
-      .toEqual(scenario.ability(scenario.seed.identities[0]).rules);
+    expect(compileAbilitySource(draft)(defaultSeeds.users[0]).rules)
+      .toEqual(scenario.ability(defaultSeeds.users[0]).rules);
   });
 
   it("isolates mutations to the simulated identity", () => {
     const draft = abilitySource("abac").replace("  return build();", "  user.id = 'changed';\n  return build();");
-    const user = { ...scenarios.find(scenario => scenario.id === "abac")!.seed.identities[0] };
+    const user = { ...defaultSeeds.users[0] };
     const original = { ...user };
     compileAbilitySource(draft)(user);
     expect(user).toEqual(original);

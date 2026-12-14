@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { PostgresSessions } from "../db/postgres-sessions";
 import type { UseSession } from "../session";
 import type { Api } from "../context";
+import { readonlyDefaultSql } from "../db/postgres-schema";
 import { body } from "../validation";
 
 const input = z.strictObject({
@@ -42,6 +43,6 @@ export function registerGetModel(app: Api, use: UseSession) {
     const saved = (await dbAdapter.query<{ sql: string; seeds: string }>(
       "SELECT sql, seeds FROM playground_model WHERE id = 1",
     )).rows[0];
-    return { ...model, ...saved };
+    return { ...model, ...saved, readonlySql: readonlyDefaultSql };
   })));
 }

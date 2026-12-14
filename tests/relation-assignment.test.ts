@@ -5,7 +5,7 @@ import { introspectPostgres } from "../src/api/db/postgres-model";
 import { createPostgresCandidate } from "../src/api/db/postgres-schema";
 import { createDbAdapter } from "../src/api/db/createDbAdapter";
 import { traceAuthorization } from "../src/api/services/authorization";
-import { entityContext } from "../src/api/services/entity-context";
+import { entitySchema } from "../src/api/services/entity-schema";
 import { entitiesService } from "../src/api/services/entities";
 import type { ExecutionTrace } from "../src/api/trace";
 import type { Identity } from "../src/app/domain";
@@ -32,7 +32,7 @@ CREATE TABLE children (id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text, name
       can("update", "Child");
       can("create", "Child");
       if (deny) cannot("update", "Child", { id: deny });
-      const ctx = entityContext(adapter, model, build(), traceAuthorization("abac", trace, model));
+      const ctx = entitySchema(adapter, model, build(), traceAuthorization("abac", trace, model));
       return entitiesService(ctx, defaultSeeds.users[0] as unknown as Identity, () => {});
     };
     const children = async () => (await db.query(

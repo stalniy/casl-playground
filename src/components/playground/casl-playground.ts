@@ -144,7 +144,7 @@ export class CaslPlayground extends LitElement {
   }
 
   get #users() {
-    return this.#directory?.users ?? this.#scenario.seed.identities;
+    return this.#directory?.users ?? [];
   }
 
   get #user() {
@@ -154,7 +154,7 @@ export class CaslPlayground extends LitElement {
   get #selection() {
     return {
       scenario: this.#scenario.id,
-      identity: this.#user.id,
+      identity: this.#user?.id ?? this.identity,
       session: this.session ?? this.#instance,
     } as const;
   }
@@ -373,15 +373,13 @@ export class CaslPlayground extends LitElement {
     try {
       const scope = this.#scopeKey;
 
-      const seedSelection = { ...this.#selection, identity: this.#scenario.seed.identities[0].id };
-
-      const directory = await this.#listUsers(seedSelection, controller.signal);
+      const directory = await this.#listUsers(this.#selection, controller.signal);
       if (controller.signal.aborted || scope !== this.#scopeKey) return;
       this._directory = { scope, data: directory };
       const abilityKey = this.#abilityKey;
       const [model, policy] = await Promise.all([
         this.#request({ method: "GET", path: "/model" }, "read-model", controller.signal).then(
-          readResponse<{ entities: Entity[]; sql: string; seeds: string }>,
+          readResponse<{ entities: Entity[]; sql: string; readonlySql: string; seeds: string }>,
         ),
         this.#request(
           { method: "GET", path: "/ability" },

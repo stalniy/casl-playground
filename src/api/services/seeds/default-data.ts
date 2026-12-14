@@ -1,4 +1,4 @@
-import type { Identity, Project, Seed } from "../../../app/domain";
+import type { Identity } from "../../../app/domain";
 
 const identities: Identity[] = [
   { id: "alice", name: "Alice Morgan", role: "projectAdmin", tenantId: "tenant-1" },
@@ -20,29 +20,40 @@ const projects: Project[] = [
   { id: "orbit-launch", name: "Orbit Launch", status: "active", workspaceId: "orbit", tenantId: "tenant-2", memberships: [{ userId: "noah", tenantId: "tenant-2", role: "projectAdmin" }] },
 ];
 
-export const seed: Seed = {
-  identities,
-  workspaces,
-  projects,
-  workspaceMembers: [
-    { workspaceId: "platform", userId: "alice", tenantId: "tenant-1" },
-    { workspaceId: "platform", userId: "maya", tenantId: "tenant-1" },
-    { workspaceId: "design", userId: "maya", tenantId: "tenant-1" },
-    { workspaceId: "orbit", userId: "noah", tenantId: "tenant-2" },
-  ],
-};
-
-export const defaultSeeds: Record<string, Record<string, unknown>[]> = {
-  users: seed.identities.map(user => ({ ...user })),
-  workspaces: seed.workspaces.map(workspace => ({ ...workspace })),
-  projects: seed.projects.map(project => ({
+export const defaultSeeds = {
+  users: identities.map(user => ({ ...user })),
+  workspaces: workspaces.map(workspace => ({ ...workspace })),
+  projects: projects.map(project => ({
     id: project.id,
     name: project.name,
     status: project.status,
     workspaceId: project.workspaceId,
     tenantId: project.tenantId,
   })),
-  project_memberships: seed.projects.flatMap(project =>
+  project_memberships: projects.flatMap(project =>
     project.memberships.map(member => ({ projectId: project.id, ...member }))),
-  workspace_memberships: seed.workspaceMembers,
-};
+  workspace_memberships: [
+    { workspaceId: "platform", userId: "alice", tenantId: "tenant-1" },
+    { workspaceId: "platform", userId: "maya", tenantId: "tenant-1" },
+    { workspaceId: "design", userId: "maya", tenantId: "tenant-1" },
+    { workspaceId: "orbit", userId: "noah", tenantId: "tenant-2" },
+  ],
+} satisfies Record<string, Record<string, unknown>[]>;
+
+interface Workspace {
+  id: string;
+  name: string;
+  tenantId: string;
+}
+
+interface Membership {
+  userId: string;
+  tenantId: string;
+  role: "projectAdmin";
+}
+
+interface Project extends Workspace {
+  workspaceId: string;
+  status: "active" | "planning" | "archived";
+  memberships: Membership[];
+}

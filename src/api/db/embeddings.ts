@@ -1,6 +1,6 @@
 import type { Entity } from "./model";
 
-export function resolveEmbeddings(entities: Entity[]) {
+export function parseEmbeddings(entities: Entity[]) {
   const identifier = String.raw`(?:"(?:[^"]|"")+"|[A-Za-z_\u0080-\uFFFF][\w$\u0080-\uFFFF]*)`;
   const entryPattern = new RegExp(`^\\s*(${identifier})\\s+as\\s+(${identifier})\\s*`, "i");
   const decode = (value: string) => value.startsWith("\"")

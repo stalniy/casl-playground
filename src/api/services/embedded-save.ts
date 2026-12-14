@@ -1,7 +1,7 @@
 import { HTTPException } from "hono/http-exception";
 import { databaseMutation } from "../db/createDbAdapter";
 import { keyId, type Entity, type Row } from "../db/model";
-import type { EntityContext } from "./entity-context";
+import type { EntitySchema } from "./entity-schema";
 
 export interface RecordDraft {
   action: "create" | "update" | "delete";
@@ -11,7 +11,7 @@ export interface RecordDraft {
 }
 
 export async function saveEmbedded(
-  ctx: EntityContext,
+  ctx: EntitySchema,
   name: string,
   draft: RecordDraft,
   actor: string,

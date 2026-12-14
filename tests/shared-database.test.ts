@@ -59,7 +59,7 @@ describe("Shared scenario database", () => {
     const app = playground();
     try {
       for (const scenario of scenarios) {
-        for (const user of scenario.seed.identities) {
+        for (const user of defaultSeeds.users) {
           const response = await app.request(
             "/ability",
             scenario.id,
@@ -88,7 +88,7 @@ describe("Shared scenario database", () => {
       const scenario = scenarios.find(scenario => scenario.id === "abac")!;
       expect(await (await app.request("/ability")).json()).toEqual({
         source: null,
-        rules: scenario.ability(scenario.seed.identities[0]).rules,
+        rules: scenario.ability(defaultSeeds.users[0]).rules,
       });
     }
     finally {

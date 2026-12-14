@@ -1,3 +1,4 @@
+import { defaultSeeds } from "../../src/api/services/seeds/default-data";
 import { ContextProvider } from "@lit/context";
 import { Client } from "../../src/app/client";
 import { clientContext } from "../../src/components/shared/client-context";
@@ -19,8 +20,8 @@ async function setup() {
   new ContextProvider(host, { context: clientContext, initialValue: client });
   const screen = render(html`
     <casl-request-inspector
-      .selection=${{ session: "test", scenario: scenario.id, identity: scenario.seed.identities[0].id }}
-      .users=${scenario.seed.identities}
+      .selection=${{ session: "test", scenario: scenario.id, identity: defaultSeeds.users[0].id }}
+      .users=${defaultSeeds.users}
       .ready=${true}
     ></casl-request-inspector>
   `, { container: host });

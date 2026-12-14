@@ -2,11 +2,11 @@ import { HTTPException } from "hono/http-exception";
 import type { Identity } from "../../app/domain";
 import { databaseMutation } from "../db/createDbAdapter";
 import { quote, type Entity, type Row } from "../db/model";
-import type { EntityContext } from "./entity-context";
+import type { EntitySchema } from "./entity-schema";
 import { saveEmbedded, type RecordDraft } from "./embedded-save";
 import { assignChildren } from "./relation-assignment";
 
-export function entitiesService(ctx: EntityContext, user: Identity, commit: () => void) {
+export function entitiesService(ctx: EntitySchema, user: Identity, commit: () => void) {
   async function decorate(entity: Entity, row: Row): Promise<Record<string, unknown>> {
     return {
       ...row,

@@ -1,9 +1,9 @@
 import { HTTPException } from "hono/http-exception";
 import { keyId, quote, type Entity, type Row } from "../db/model";
-import type { EntityContext } from "./entity-context";
+import type { EntitySchema } from "./entity-schema";
 
 export async function assignChildren(
-  ctx: EntityContext,
+  ctx: EntitySchema,
   parent: Entity,
   key: Row,
   child: Entity,
