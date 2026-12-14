@@ -1,15 +1,7 @@
-import type { ScenarioId, Seed } from "../app/domain";
+import type { Scenario } from "../app/domain";
+export type { Scenario } from "../app/domain";
 import { definitions } from "../auth/abilities";
 import { seed } from "./seed";
-
-export interface Scenario {
-  id: ScenarioId;
-  label: string;
-  description: string;
-  seed: Seed;
-  ability: (typeof definitions)[ScenarioId];
-  relationships?: true;
-}
 
 export const scenarios: Scenario[] = [
   {

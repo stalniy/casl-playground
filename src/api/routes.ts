@@ -47,5 +47,6 @@ export function createApi(basePath: string, sessions: PostgresSessions) {
   registerGenerateSeeds(app, sessions);
   registerPostResetAll(app, sessions);
   registerGetDatabase(app, useAuthorized);
+
   return app;
 }

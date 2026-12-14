@@ -1,6 +1,5 @@
 import { Ability, createMongoAbility } from "@casl/ability";
 import { HTTPException } from "hono/http-exception";
-import { compileAbilitySource } from "../auth/compile-ability-source";
 import type { ApiContext } from "./context";
 import { createDbAdapter } from "./db/createDbAdapter";
 import { introspectPostgres } from "./db/postgres-model";
@@ -29,15 +28,14 @@ async function requestServices(
   trace.steps.push({ kind: "identity", requested: currentUserId, user: user ?? null });
   if (!user && requireUser) throw new HTTPException(400, { message: "Unknown simulated identity." });
   const scenario = c.get("scenario");
-  const policyCache = cache.policy(scenario.id);
-  const policy = await policyService(dbAdapter.query, scenario.id, commit, policyCache);
-  const ability = !user
-    ? scenario.id === "claims"
+  const policy = policyService(dbAdapter.query, commit, cache);
+  await policy.load(scenario.id);
+  const createAppAbility = cache.abilityFor(scenario);
+  const ability = user
+    ? createAppAbility(user)
+    : scenario.id === "claims"
       ? new Ability<string>()
-      : createMongoAbility()
-    : await policyCache.ability(user, () => policy.source !== null
-        ? compileAbilitySource(policy.source)(user)
-        : scenario.ability(user));
+      : createMongoAbility();
   const auth = traceAuthorization(scenario.id, trace, cache.model);
 
   return {
