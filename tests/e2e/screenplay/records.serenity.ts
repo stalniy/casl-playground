@@ -12,7 +12,7 @@ import {
 } from "@serenity-js/web";
 
 export class RecordForm {
-  private dialog = () => PageElement.located(By.role("dialog"))
+  private dialog = () => PageElement.located(By.css("dialog.dynamic-dialog"))
     .of(PageElement.located(By.css("casl-dynamic-app"))).describedAs("record form");
 
   private group = (name: string) => this.dialog().element(By.role("group", { name, exact: true }));

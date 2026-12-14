@@ -9,7 +9,7 @@ import { InspectorRequestEvent } from "../../src/components/request-inspector/re
 vi.mock("../../src/runtime/register", () => ({
   connectRuntime: async () => { throw new Error("Runtime unavailable in this test"); },
 }));
-const execute = vi.spyOn(Client.prototype, "execute");
+const execute = vi.spyOn(Client.prototype, "fetch");
 
 async function setup() {
   const observations: CaslObserveDetail[] = [];

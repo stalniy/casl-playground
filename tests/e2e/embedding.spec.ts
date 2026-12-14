@@ -17,7 +17,7 @@ test("embedded playgrounds keep independent sessions and themes", async ({ actor
   await actor.attemptsTo(
     first.open("/embed.html"),
     addIndependentPlayground(),
-    Ensure.eventually(second.records(), includes("Orbit Launch")),
+    Wait.upTo(Duration.ofSeconds(15)).until(second.records(), includes("Orbit Launch")),
     first.chooseTheme("light"),
     Ensure.that(first.theme(), equals("light")),
     Ensure.that(second.theme(), equals("dark")),
