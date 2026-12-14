@@ -5,7 +5,7 @@ import {
   RequestInspectorElement,
   type InspectorRequestEvent,
   type InspectorRefreshEvent,
-} from "../../src/components/request-inspector/element";
+} from "../../src/components/request-inspector/request-inspector";
 import { scenarios } from "../../src/scenarios";
 import { defaultApiBase, traceMessage, type HttpTrace } from "../../src/runtime/protocol";
 

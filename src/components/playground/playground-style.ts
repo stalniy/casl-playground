@@ -14,19 +14,6 @@ export const playgroundStyle = css`
     max-width: 1480px;
     margin-inline: auto;
   }
-  .docs-link {
-    color: var(--accent);
-    font-size: .875rem;
-    text-underline-offset: .18em
-  }
-  .docs-link:hover {
-    color: var(--text)
-  }
-  .panel-head .docs-link, .trace-step-head .docs-link {
-    display: inline-flex;
-    align-items: center;
-    min-height: 1.5rem
-  }
   .main {
     padding: 1.4rem 1.5rem 1.75rem
   }

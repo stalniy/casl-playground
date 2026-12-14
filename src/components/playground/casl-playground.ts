@@ -14,8 +14,8 @@ import { SchemaDrafts } from "./schema-drafts";
 import {
   type InspectorRequestEvent,
   type InspectorRefreshEvent,
-} from "../request-inspector/element";
-import "../request-inspector/element";
+} from "../request-inspector/request-inspector";
+import "../request-inspector/request-inspector";
 import { downloadResponse } from "../shared/download-response";
 import { sharedStyles, panelStyles, dialogStyles } from "../shared/styles";
 import { json } from "../shared/json";
