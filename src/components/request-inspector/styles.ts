@@ -1,8 +1,23 @@
 import { css } from "lit";
 
 export const requestInspectorStyles = css`
-  .network {
+  :host {
+    display: block;
+    min-width: 0;
     grid-column: 1 / -1
+  }
+  .docs-link {
+    color: var(--accent);
+    font-size: .875rem;
+    text-underline-offset: .18em
+  }
+  .docs-link:hover {
+    color: var(--text)
+  }
+  .panel-head .docs-link, .trace-step-head .docs-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 1.5rem
   }
   .request-grid {
     display: grid;

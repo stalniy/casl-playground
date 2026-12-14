@@ -8,7 +8,8 @@ export function tools(
   reset: () => void,
   download: () => void,
 ) {
-  return html`<footer class="tools">
+  return html`
+    <footer class="tools">
       <small>Browser-local simulation · PGlite · IndexedDB</small>
       <div class="group">
         <button aria-haspopup="dialog" ?disabled=${!ready} @click=${reset}>
@@ -16,5 +17,6 @@ export function tools(
         </button>
         <button ?disabled=${!ready} @click=${download}>Download SQL</button>
       </div>
-    </footer>`;
+    </footer>
+  `;
 }
