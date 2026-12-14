@@ -1,6 +1,7 @@
+import { ContextProvider } from "@lit/context";
 import { LitElement, html, nothing, type PropertyValues } from "lit";
 import { Ability, createMongoAbility, type AnyAbility } from "@casl/ability";
-import { execute, readResponse, type RequestDraft, type Selection } from "../../app/client";
+import { Client, readResponse, type RequestDraft, type Selection } from "../../app/client";
 import type { AbilityDefinition, ScenarioId, UserDirectory } from "../../app/domain";
 import { defaultApiBase, type HttpTrace } from "../../runtime/protocol";
 import { connectRuntime } from "../../runtime/register";
@@ -18,6 +19,7 @@ import {
 import "../request-inspector/request-inspector";
 import { downloadResponse } from "../shared/download-response";
 import { sharedStyles, panelStyles, dialogStyles } from "../shared/styles";
+import { clientContext } from "../shared/client-context";
 import { json } from "../shared/json";
 import { type AuthorizationRequestEvent, type AuthorizationAppliedEvent, type AuthorizationView } from "./authorization";
 import "./authorization";
@@ -95,6 +97,13 @@ export class CaslPlayground extends LitElement {
     },
     update: () => this.requestUpdate(),
   });
+
+  readonly #client = new Client();
+
+  constructor() {
+    super();
+    new ContextProvider(this, { context: clientContext, initialValue: this.#client });
+  }
 
   #observedScenario?: ScenarioId;
   #approvedContextChange = false;
@@ -319,7 +328,7 @@ export class CaslPlayground extends LitElement {
   ) {
     if (operation === "compose" || operation === "replay")
       this.#observe({ event: "request", operation, scenario: selection.scenario });
-    return execute(
+    return this.#client.execute(
       this.apiBase,
       selection,
       {
@@ -327,7 +336,6 @@ export class CaslPlayground extends LitElement {
         headers: { ...draft.headers, "x-playground-operation": operation },
       },
       signal,
-      id => this.#inspector?.track(id),
     );
   }
 

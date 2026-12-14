@@ -1,3 +1,4 @@
+import { ContextConsumer } from "@lit/context";
 import { LitElement, html, nothing, type PropertyValues } from "lit";
 import { readResponse, replayDraft, type RequestDraft, type Selection } from "../../app/client";
 import type { Identity, UserDirectory } from "../../app/domain";
@@ -6,6 +7,7 @@ import { findScenario } from "../../scenarios";
 import { modal, syncDialog, type DialogActions, type DialogContent } from "../playground/dialog";
 import { docsLink, docsLinkStyles } from "../shared/docs-link";
 import { dialogStyles, panelStyles, sharedStyles } from "../shared/styles";
+import { clientContext } from "../shared/client-context";
 import { downloadResponse } from "../shared/download-response";
 import { requestComposer } from "./request-composer";
 import { requestDetail, type RequestDetail } from "./request-detail";
@@ -59,6 +61,19 @@ export class RequestInspectorElement extends LitElement {
   private _dialog?: ComposerDialog;
   private _error = "";
   #listeners?: AbortController;
+  #unsubscribeStart?: () => void;
+
+  constructor() {
+    super();
+    new ContextConsumer(this, {
+      context: clientContext,
+      subscribe: true,
+      callback: (client) => {
+        this.#unsubscribeStart?.();
+        this.#unsubscribeStart = client.onStart(id => this.#track(id));
+      },
+    });
+  }
 
   #traces: HttpTrace[] = [];
   #selected?: string;
@@ -88,6 +103,8 @@ export class RequestInspectorElement extends LitElement {
 
   disconnectedCallback() {
     this.#listeners?.abort();
+    this.#unsubscribeStart?.();
+    this.#unsubscribeStart = undefined;
     this.#sendToken = undefined;
     this.closeComposer();
     this.renderRoot.querySelector("dialog")?.close();
@@ -153,7 +170,7 @@ export class RequestInspectorElement extends LitElement {
     await event.completion;
   }
 
-  track(id: string) {
+  #track(id: string) {
     this.#handles.add(id);
     if (this.#handles.size > 200) this.#handles.delete(this.#handles.values().next().value!);
   }

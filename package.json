@@ -27,6 +27,7 @@
     "@electric-sql/pglite-tools": "^0.5.1",
     "@faker-js/faker": "^10.6.0",
     "@hono/service-worker": "^1.0.1",
+    "@lit/context": "^1.1.6",
     "@ucast/core": "^2.0.0",
     "@ucast/js": "^4.0.1",
     "@ucast/mongo": "^3.0.0",
