@@ -1,37 +1,36 @@
 import type { AnyAbility } from "@casl/ability";
-import type { Identity, ScenarioId } from "../../app/domain";
+import type { Identity, Scenario } from "../../app/domain";
 import type { DataModel } from "./model";
+import { compileAbilitySource } from "../../auth/compile-ability-source";
 
 export class SessionCache {
   model?: DataModel;
-  readonly #policies = new Map<ScenarioId, PolicyCache>();
+  readonly #abilityFactories = new Map<Scenario["id"], {
+    source: string | null;
+    createAbility: CreateAbility | undefined;
+  }>();
 
-  policy(scenario: ScenarioId) {
-    let cache = this.#policies.get(scenario);
-    if (!cache) {
-      cache = new PolicyCache();
-      this.#policies.set(scenario, cache);
-    }
-    return cache;
+  hasAbilityFactory(scenarioId: Scenario["id"]) {
+    return this.#abilityFactories.has(scenarioId);
+  }
+
+  abilityFor(scenario: Scenario): CreateAbility {
+    const entry = this.#abilityFactories.get(scenario.id);
+    return entry?.createAbility ?? scenario.ability;
+  }
+
+  setCreateAbility(scenarioId: Scenario["id"], createAbilitySource: string | null): void {
+    this.#abilityFactories.set(scenarioId, {
+      source: createAbilitySource,
+      createAbility: createAbilitySource === null
+        ? undefined
+        : compileAbilitySource(createAbilitySource),
+    });
+  }
+
+  sourceFor(scenarioId: Scenario["id"]): string | null {
+    return this.#abilityFactories.get(scenarioId)?.source ?? null;
   }
 }
 
-export class PolicyCache {
-  source?: string | null;
-  readonly abilities = new Map<string, { identity: string; ability: AnyAbility }>();
-
-  setPolicy(source: string | null) {
-    this.source = source;
-    this.abilities.clear();
-  }
-
-  async ability(user: Identity, build: () => AnyAbility | Promise<AnyAbility>) {
-    const identity = JSON.stringify(user);
-    const cached = this.abilities.get(user.id);
-    if (cached?.identity === identity) return cached.ability;
-    this.abilities.delete(user.id);
-    const ability = await build();
-    this.abilities.set(user.id, { identity, ability });
-    return ability;
-  }
-}
+type CreateAbility = (user: Identity) => AnyAbility;

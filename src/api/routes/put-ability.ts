@@ -10,6 +10,7 @@ export function registerPutAbility(app: Api, use: UseSession) {
       c,
       z.strictObject({ source: z.string().max(maxAbilitySourceLength) }),
     );
-    return c.json(await use(c, ({ policy }) => policy.save(source)));
+    const scenario = c.get("scenario");
+    return c.json(await use(c, ({ policy }) => policy.save(scenario.id, source)));
   });
 }

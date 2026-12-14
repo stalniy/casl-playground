@@ -1,37 +1,39 @@
-import { PolicyCache } from "../db/session-cache";
-import { databaseMutation, type DbAdapter } from "../db/createDbAdapter";
 import type { ScenarioId } from "../../app/domain";
 import { compileAbilitySource } from "../../auth/compile-ability-source";
+import { databaseMutation, type DbAdapter } from "../db/createDbAdapter";
+import type { SessionCache } from "../db/session-cache";
 
-export async function policyService(
+export function policyService(
   query: DbAdapter["query"],
-  scenario: ScenarioId,
   commit: () => void,
-  cache = new PolicyCache(),
+  cache: SessionCache,
 ) {
-  if (cache.source === undefined)
-    cache.source = (await query<{ source: string }>(
-      "SELECT source FROM playground_policy WHERE scenario_id = $1",
-      [scenario],
-    )).rows[0]?.source ?? null;
-  const source = cache.source;
   return {
-    source,
-    async save(source: string) {
-      await databaseMutation(async () => {
-        compileAbilitySource(source);
-      });
+    async load(scenarioId: ScenarioId): Promise<void> {
+      if (!cache.hasAbilityFactory(scenarioId)) {
+        const source = (await query<{ source: string }>(
+          "SELECT source FROM playground_policy WHERE scenario_id = $1",
+          [scenarioId],
+        )).rows[0]?.source ?? null;
+        cache.setCreateAbility(scenarioId, source);
+      }
+    },
+    sourceFor(scenarioId: ScenarioId) {
+      return cache.sourceFor(scenarioId);
+    },
+    async save(scenarioId: ScenarioId, source: string) {
+      await databaseMutation(async () => compileAbilitySource(source));
       await query(
         "INSERT INTO playground_policy (scenario_id, source) VALUES ($1, $2) ON CONFLICT(scenario_id) DO UPDATE SET source = excluded.source",
-        [scenario, source],
+        [scenarioId, source],
       );
-      cache.setPolicy(source);
+      cache.setCreateAbility(scenarioId, source);
       commit();
       return { source };
     },
-    async clear() {
-      await query("DELETE FROM playground_policy WHERE scenario_id = $1", [scenario]);
-      cache.setPolicy(null);
+    async clear(scenarioId: ScenarioId) {
+      await query("DELETE FROM playground_policy WHERE scenario_id = $1", [scenarioId]);
+      cache.setCreateAbility(scenarioId, null);
       commit();
     },
   };

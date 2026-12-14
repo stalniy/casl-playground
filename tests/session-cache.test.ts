@@ -8,7 +8,7 @@ import * as compiler from "../src/auth/compile-ability-source";
 import type { ExecutionTrace } from "../src/api/trace";
 
 describe("Session cache", () => {
-  it("caches schema, saved policy and identity abilities through commits and invalidates replacements", async () => {
+  it("caches schema and compiled policy factories through commits and invalidates replacements", async () => {
     const snapshots = new Map<string, Uint8Array>();
     const revisions = new Map<string, string>();
     const storage = {
@@ -55,22 +55,22 @@ describe("Session cache", () => {
       evaluate.mockClear();
       await request("/entities/Project");
       await request("/entities/Project", "GET", undefined, "noah");
-      expect(evaluate).toHaveBeenCalledTimes(2);
+      expect(evaluate).not.toHaveBeenCalled();
       const warm = await request("/entities/Project");
       expect(JSON.stringify(warm.sql)).not.toContain("playground_policy");
       expect(introspect).toHaveBeenCalledTimes(1);
-      expect(evaluate).toHaveBeenCalledTimes(2);
+      expect(evaluate).not.toHaveBeenCalled();
       const key = encodeURIComponent(JSON.stringify({ id: "alice" }));
       await request(`/entities/User/${key}`, "PATCH", { name: "Changed" });
       await request("/entities/Project", "GET", undefined, "noah");
-      expect(evaluate).toHaveBeenCalledTimes(2);
+      expect(evaluate).not.toHaveBeenCalled();
       await request("/entities/Project");
-      expect(evaluate).toHaveBeenCalledTimes(3);
+      expect(evaluate).not.toHaveBeenCalled();
       expect(introspect).toHaveBeenCalledTimes(1);
       await request("/ability", "PUT", { source: source + "\n" });
       evaluate.mockClear();
       await request("/entities/Project");
-      expect(evaluate).toHaveBeenCalledTimes(1);
+      expect(evaluate).not.toHaveBeenCalled();
       await request("/ability", "DELETE");
       evaluate.mockClear();
       await request("/entities/Project");
