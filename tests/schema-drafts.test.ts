@@ -9,9 +9,11 @@ describe(SchemaDrafts.name, () => {
       async () => Response.json({}),
     );
     const applied = vi.fn(async () => {});
+    const observe = vi.fn();
     const drafts = new SchemaDrafts({
       scope: () => scope,
       request,
+      observe,
       applied,
       update: vi.fn(),
     });
@@ -21,6 +23,7 @@ describe(SchemaDrafts.name, () => {
     return {
       drafts,
       request,
+      observe,
       applied,
       load,
       view,
@@ -89,5 +92,36 @@ describe(SchemaDrafts.name, () => {
     expect(state.view()).toMatchObject({ busy: false, seeds: "[]", error: "Seeds must be JSON collections by table." });
     state.view().updateSeeds("{}");
     expect(state.view().error).toBe("");
+  });
+  it.each(["invalid-seeds", "validation", "save", "network"])("reports one saving error for %s", async (failure) => {
+    using state = setup();
+    vi.stubGlobal("window", { confirm: vi.fn(() => true) });
+    if (failure === "invalid-seeds") state.view().updateSeeds("invalid JSON");
+    else if (failure === "validation")
+      state.request.mockResolvedValueOnce(Response.json({ error: "Invalid SQL" }, { status: 400 }));
+    else {
+      state.request.mockResolvedValueOnce(Response.json({}));
+      if (failure === "save")
+        state.request.mockResolvedValueOnce(Response.json({ error: "Save failed" }, { status: 500 }));
+      else state.request.mockRejectedValueOnce(new Error("Offline"));
+    }
+    await state.view().apply();
+    expect(state.observe).toHaveBeenCalledExactlyOnceWith("error");
+  });
+
+  it("records a persisted change once even if refreshing afterward fails", async () => {
+    using state = setup();
+    vi.stubGlobal("window", { confirm: vi.fn(() => true) });
+    state.applied.mockRejectedValueOnce(new Error("Refresh failed"));
+    await state.view().apply();
+    expect(state.observe).toHaveBeenCalledExactlyOnceWith("success");
+  });
+
+  it("does not track seed generation or cancelled saves", async () => {
+    using state = setup();
+    vi.stubGlobal("window", { confirm: vi.fn(() => false) });
+    await state.view().generate();
+    await state.view().apply();
+    expect(state.observe).not.toHaveBeenCalled();
   });
 });

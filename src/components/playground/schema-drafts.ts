@@ -16,6 +16,7 @@ interface Host {
   request: (draft: RequestDraft, operation: string) => Promise<Response>;
   applied: (response: Response) => Promise<void>;
   update: () => void;
+  observe?: (outcome: "success" | "error") => void;
 }
 
 export class SchemaDrafts {
@@ -69,6 +70,7 @@ export class SchemaDrafts {
     draft.error = "";
     draft.status = "";
     this.host.update();
+    let saved = false;
     try {
       const sql = draft.sql;
       if (!apply) {
@@ -96,11 +98,14 @@ export class SchemaDrafts {
         "apply-model",
       );
       await readResponse(response);
+      saved = true;
+      this.host.observe?.("success");
       if (!current()) return;
       await this.host.applied(response);
       draft.status = "Schema and seeds applied.";
     }
     catch (error) {
+      if (apply && !saved) this.host.observe?.("error");
       draft.error = error instanceof Error ? error.message : String(error);
     }
     finally {

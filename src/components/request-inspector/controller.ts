@@ -12,7 +12,6 @@ export type ComposerDialog = {
   replay?: { draft: RequestDraft; selection: Selection; users?: Identity[] };
 };
 export type ComposerOperation = "compose" | "replay";
-export type InspectorObservation = "clear" | "select" | "trace" | "headers-body";
 
 interface InspectorHost {
   apiBase: () => string;
@@ -20,13 +19,11 @@ interface InspectorHost {
   ready: () => boolean;
   update: () => void;
   emit: (detail: Record<string, unknown>) => void;
-  observe: (interaction: InspectorObservation) => void;
   composer: () => ComposerDialog | undefined;
   openComposer: (dialog: ComposerDialog) => void;
   updateComposer: (dialog: ComposerDialog) => void;
   closeComposer: () => void;
   setError: (message: string) => void;
-  invalid: (operation: ComposerOperation, selection: Selection) => void;
   listUsers: (selection: Selection) => Promise<Identity[]>;
   send: (
     draft: RequestDraft,
@@ -153,7 +150,6 @@ export class RequestInspector {
     }
     catch (error) {
       this.host.setError(error instanceof Error ? error.message : String(error));
-      this.host.invalid(operation, selection);
     }
   }
 
@@ -250,20 +246,17 @@ export class RequestInspector {
       clear: () => {
         this.clear();
         this.host.emit({ interaction: "clear" });
-        this.host.observe("clear");
       },
       openComposer: () => this.host.openComposer({ kind: "composer" }),
       replay: trace => void this.#replay(trace),
       select: (trace) => {
         this.select(trace.id);
         this.host.emit({ interaction: "select", requestId: trace.id });
-        this.host.observe("select");
       },
       selectDetail: (detail) => {
         if (this.#detail !== detail) {
           this.#detail = detail;
           this.host.update();
-          this.host.observe(detail === "Trace" ? "trace" : "headers-body");
         }
         this.host.emit({ interaction: "request-detail", detail });
       },
