@@ -2,7 +2,7 @@ import { LitElement, html, css, nothing } from "lit";
 import { sharedStyles } from "../shared/styles";
 import type { ScenarioId, Scenario } from "../../app/domain";
 import { scenarios } from "../../scenarios";
-import { scenarioDocsLink } from "../shared/docs-link";
+import { docsLinkStyles, scenarioDocsLink } from "../shared/docs-link";
 
 export class ScenarioPicker extends LitElement {
   static properties = {
@@ -11,7 +11,7 @@ export class ScenarioPicker extends LitElement {
 
   scenario!: Scenario;
 
-  static styles = [sharedStyles, css`
+  static styles = [sharedStyles, docsLinkStyles, css`
     :host {
       display: block;
       min-width: 0
@@ -46,14 +46,6 @@ export class ScenarioPicker extends LitElement {
     .scenario-info .docs-link {
       display: inline-block;
       max-width: 100%
-    }
-    .docs-link {
-      color: var(--accent);
-      font-size: .875rem;
-      text-underline-offset: .18em
-    }
-    .docs-link:hover {
-      color: var(--text)
     }
   `];
 

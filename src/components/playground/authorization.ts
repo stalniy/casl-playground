@@ -4,7 +4,7 @@ import type { Entity } from "../../api/db/model";
 import type { RequestDraft } from "../../app/client";
 import type { Scenario } from "../../app/domain";
 import { highlighted } from "../shared/code";
-import { docsLink } from "../shared/docs-link";
+import { docsLink, docsLinkStyles } from "../shared/docs-link";
 import { json } from "../shared/json";
 import { panelStyles, sharedStyles } from "../shared/styles";
 import "./ability-editor";
@@ -119,6 +119,7 @@ export class Authorization extends LitElement {
   static styles = [
     sharedStyles,
     panelStyles,
+    docsLinkStyles,
     css`
       :host {
         display: block;
@@ -126,14 +127,6 @@ export class Authorization extends LitElement {
       }
       .authorize[data-active=false] {
         display: none
-      }
-      .docs-link {
-        color: var(--accent);
-        font-size: .875rem;
-        text-underline-offset: .18em
-      }
-      .docs-link:hover {
-        color: var(--text)
       }
       .authorize .body {
         padding-bottom: .9rem;

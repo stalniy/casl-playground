@@ -4,7 +4,7 @@ import { render } from "vitest-browser-lit/pure";
 import { execute } from "../../src/app/client";
 import { CaslPlayground, type CaslObserveDetail } from "../../src/components/playground/casl-playground";
 import { AuthorizationRequestEvent } from "../../src/components/playground/authorization";
-import { InspectorRequestEvent } from "../../src/components/request-inspector/element";
+import { InspectorRequestEvent } from "../../src/components/request-inspector/request-inspector";
 
 vi.mock("../../src/runtime/register", () => ({
   connectRuntime: async () => { throw new Error("Runtime unavailable in this test"); },
@@ -39,14 +39,14 @@ beforeEach(() => {
 describe(CaslPlayground.name + " analytics", () => {
   it("records initial and subsequent scenario usage without runtime or identity events", async () => {
     using state = await setup();
-    expect(state.observations).toEqual([{ action: "scenario-used", scenario: "abac" }]);
+    expect(state.observations).toEqual([{ event: "scenario-used", scenario: "abac" }]);
     state.element.identity = "bob";
     await state.element.updateComplete;
     state.element.scenario = "rbac";
     await state.element.updateComplete;
     expect(state.observations).toEqual([
-      { action: "scenario-used", scenario: "abac" },
-      { action: "scenario-used", scenario: "rbac" },
+      { event: "scenario-used", scenario: "abac" },
+      { event: "scenario-used", scenario: "rbac" },
     ]);
   });
 
@@ -61,7 +61,7 @@ describe(CaslPlayground.name + " analytics", () => {
     state.inspector.dispatchEvent(request);
     await request.response;
     expect(state.observations.slice(1)).toEqual([
-      { action: "request", operation, scenario: "rbac" },
+      { event: "request", operation, scenario: "rbac" },
     ]);
   });
 
@@ -76,7 +76,7 @@ describe(CaslPlayground.name + " analytics", () => {
     state.authorization.dispatchEvent(request);
     await request.response?.catch(() => undefined);
     expect(state.observations.slice(1)).toEqual([
-      { action: "scenario-modified", scenario: "abac", outcome: status === 200 ? "success" : "error" },
+      { event: "scenario-modified", scenario: "abac", outcome: status === 200 ? "success" : "error" },
     ]);
   });
 
@@ -93,6 +93,6 @@ describe(CaslPlayground.name + " analytics", () => {
     const restore = new AuthorizationRequestEvent({ method: "DELETE", path: "/ability" }, "restore-ability");
     state.authorization.dispatchEvent(restore);
     await restore.response;
-    expect(state.observations).toEqual([{ action: "scenario-used", scenario: "abac" }]);
+    expect(state.observations).toEqual([{ event: "scenario-used", scenario: "abac" }]);
   });
 });
