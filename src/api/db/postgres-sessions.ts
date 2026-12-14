@@ -1,11 +1,11 @@
 import { PGlite } from "@electric-sql/pglite";
 import type { ScenarioId, Identity } from "../../app/domain";
-import type { Snapshots } from "./snapshots";
+import type { DbSnapshotRepository } from "../repositories/db-snapshot-repository";
 import { defaultSeeds } from "../services/seeds/default-data";
 import { createPostgresCandidate, postgresDefaultSql } from "./postgres-schema";
 import { introspectPostgres } from "./postgres-model";
 import { generateSeeds } from "../services/seeds/generate-seeds";
-import { SessionCache } from "./session-cache";
+import { SessionCache } from "../services/session-cache";
 
 type Lock = <T>(key: string, work: () => Promise<T>) => Promise<T>;
 
@@ -17,7 +17,7 @@ export class PostgresSessions {
   >();
 
   constructor(
-    private readonly snapshots: Snapshots,
+    private readonly snapshots: DbSnapshotRepository,
     private readonly crossWorkerLock?: Lock,
   ) {}
 

@@ -2,12 +2,12 @@ import { Ability, createMongoAbility } from "@casl/ability";
 import { HTTPException } from "hono/http-exception";
 import type { ApiContext } from "./context";
 import { createDbAdapter } from "./db/createDbAdapter";
+import { entityRepository } from "./repositories/entity-repository";
 import { introspectPostgres } from "./db/postgres-model";
-import type { SessionCache } from "./db/session-cache";
+import type { SessionCache } from "./services/session-cache";
 import type { PostgresSessions } from "./db/postgres-sessions";
 import { traceAuthorization } from "./services/authorization";
-import { entitySchema } from "./services/entity-schema";
-import { entitiesService } from "./services/entities";
+import { entityService, entitiesService } from "./services/entities";
 import { policyService } from "./services/policy";
 import { usersService } from "./services/users";
 
@@ -44,7 +44,11 @@ async function requestServices(
     policy,
     ability,
     users,
-    entities: entitiesService(entitySchema(dbAdapter, cache.model, ability, auth), user, commit),
+    entities: entitiesService(
+      entityService(entityRepository(dbAdapter, cache.model), ability, auth),
+      user,
+      commit,
+    ),
   };
 }
 

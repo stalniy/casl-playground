@@ -4,7 +4,8 @@ import { createPostgresCandidate, postgresDefaultSql } from "../src/api/db/postg
 import { defaultSeeds } from "../src/api/services/seeds/default-data";
 import { introspectPostgres } from "../src/api/db/postgres-model";
 import { createDbAdapter } from "../src/api/db/createDbAdapter";
-import { entitySchema } from "../src/api/services/entity-schema";
+import { entityRepository } from "../src/api/repositories/entity-repository";
+import { entityService } from "../src/api/services/entities";
 import { traceAuthorization } from "../src/api/services/authorization";
 import { saveEmbedded, type RecordDraft } from "../src/api/services/embedded-save";
 import type { ExecutionTrace } from "../src/api/trace";
@@ -22,7 +23,7 @@ describe(saveEmbedded, () => {
         if (rules) rules(builder);
         else builder.can("manage", "all");
         const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
-        return { ctx: entitySchema(createDbAdapter(db, trace), model, builder.build(), traceAuthorization("rebac", trace, model)), trace };
+        return { ctx: entityService(entityRepository(createDbAdapter(db, trace), model), builder.build(), traceAuthorization("rebac", trace, model)), trace };
       }
       function section(parent: string, operations: RecordDraft[]) {
         const entity = model.entities.find(item => item.table === parent)!;
@@ -99,6 +100,27 @@ describe(saveEmbedded, () => {
       ])],
     }, "alice")).rejects.toThrow(/duplicate key/i);
     expect((await db.query("SELECT * FROM projects WHERE name = 'Rollback'")).rows).toHaveLength(0);
+  });
+
+  it("rolls back the parent and earlier children when an inserted child fails authorization", async () => {
+    await using fixture = await setup();
+    const { db, context, section } = fixture;
+    const { ctx, trace } = context(({ can }) => {
+      can("create", "Project");
+      can("create", "ProjectMembership", { role: "projectAdmin" });
+    });
+    await expect(saveEmbedded(ctx, "Project", {
+      ...project("Authorization rollback"),
+      children: [section("projects", [
+        { action: "create", data: { tenantId: "tenant-1", userId: "alice" } },
+        { action: "create", data: { tenantId: "tenant-1", userId: "maya", role: "viewer" } },
+      ])],
+    }, "alice")).rejects.toMatchObject({ status: 403 });
+    expect((await db.query("SELECT * FROM projects WHERE name = 'Authorization rollback'"))
+      .rows).toHaveLength(0);
+    expect(trace.sql.filter(item => item.sql.startsWith("INSERT"))).toHaveLength(3);
+    expect(trace.sql.at(-1)?.sql).toBe("ROLLBACK");
+    expect(trace.authorization.some(item => item.stage === "object")).toBe(false);
   });
 
   it("rejects key changes, moved children and undeclared sections", async () => {
@@ -216,7 +238,7 @@ describe(saveEmbedded, () => {
     try {
       const recursiveModel = await introspectPostgres(recursive);
       const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
-      const ctx = entitySchema(createDbAdapter(recursive, trace), recursiveModel, createMongoAbility([{ action: "manage", subject: "all" }]), traceAuthorization("rebac", trace, recursiveModel));
+      const ctx = entityService(entityRepository(createDbAdapter(recursive, trace), recursiveModel), createMongoAbility([{ action: "manage", subject: "all" }]), traceAuthorization("rebac", trace, recursiveModel));
       const workspace = recursiveModel.entities.find(entity => entity.table === "workspaces")!;
       const project = recursiveModel.entities.find(entity => entity.table === "projects")!;
       const row = await saveEmbedded(ctx, "Workspace", {
@@ -255,7 +277,7 @@ describe(saveEmbedded, () => {
       builder.can("delete", "ProjectMembership");
       builder.can("update", "User", { project_memberships: { $elemMatch: { projectId: "atlas" } } });
       const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
-      const ctx = entitySchema(createDbAdapter(database, trace), dataModel, builder.build(), traceAuthorization("rebac", trace, dataModel));
+      const ctx = entityService(entityRepository(createDbAdapter(database, trace), dataModel), builder.build(), traceAuthorization("rebac", trace, dataModel));
       const membership = (op: RecordDraft) => ({
         field: "members",
         foreignKey: project.embeddings![0].foreignKeys[0],

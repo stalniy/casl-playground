@@ -27,10 +27,15 @@ export function traceAuthorization(scenario: ScenarioId, trace: ExecutionTrace, 
   }
 
   return {
+    scenario,
     check,
-    predicate(ability: AnyAbility, action: Action, type: ResourceType) {
-      check(ability, action, type);
-      const { sql, params } = accessibleBy(ability, scenario, action, type, model);
+    predicate(
+      ability: AnyAbility,
+      action: Action,
+      type: ResourceType,
+      options: { alias?: string; offset?: number } = {},
+    ) {
+      const { sql, params } = accessibleBy(ability, scenario, action, type, model, options);
       const target = ruleTarget(scenario, action, type);
       const filter: PredicateTrace = {
         stage: "sql-filter",

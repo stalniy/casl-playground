@@ -1,11 +1,11 @@
-export interface Snapshots {
+export interface DbSnapshotRepository {
   read(key: string): Promise<Uint8Array | undefined>;
   revision(key: string): Promise<string | undefined>;
   write(key: string, value: Uint8Array): Promise<string>;
   clear(prefix: string): Promise<void>;
 }
 
-export function indexedDbSnapshots(): Snapshots {
+export function dbSnapshotRepository(): DbSnapshotRepository {
   let opening: Promise<IDBDatabase> | undefined;
   function open() {
     opening ??= new Promise<IDBDatabase>((resolve, reject) => {

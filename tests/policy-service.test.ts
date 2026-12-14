@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { policyService } from "../src/api/services/policy";
-import { SessionCache } from "../src/api/db/session-cache";
+import { SessionCache } from "../src/api/services/session-cache";
 import type { DbAdapter } from "../src/api/db/createDbAdapter";
 import { scenarios } from "../src/scenarios";
 

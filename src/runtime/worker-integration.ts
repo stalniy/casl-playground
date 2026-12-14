@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { handle } from "@hono/service-worker";
 import { createApi } from "../api/routes";
 import { PostgresSessions } from "../api/db/postgres-sessions";
-import { indexedDbSnapshots } from "../api/db/snapshots";
+import { dbSnapshotRepository } from "../api/repositories/db-snapshot-repository";
 import type { ExecutionTrace } from "../api/trace";
 import { defaultApiBase, normalizeApiBase, traceMessage, type HttpTrace } from "./protocol";
 
@@ -50,7 +50,7 @@ export function createPlaygroundFetchHandler(
   const origin = worker.location.origin;
   const base = normalizeApiBase(options.apiBase ?? defaultApiBase);
   const sessions = new PostgresSessions(
-    indexedDbSnapshots(),
+    dbSnapshotRepository(),
     worker.navigator.locks
       ? (key, work) => worker.navigator.locks.request(key, work) as ReturnType<typeof work>
       : undefined,

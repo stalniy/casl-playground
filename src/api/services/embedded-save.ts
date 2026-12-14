@@ -1,7 +1,7 @@
 import { HTTPException } from "hono/http-exception";
 import { databaseMutation } from "../db/createDbAdapter";
 import { keyId, type Entity, type Row } from "../db/model";
-import type { EntitySchema } from "./entity-schema";
+import type { EntityOperations } from "./entities";
 
 export interface RecordDraft {
   action: "create" | "update" | "delete";
@@ -11,7 +11,7 @@ export interface RecordDraft {
 }
 
 export async function saveEmbedded(
-  ctx: EntitySchema,
+  ctx: EntityOperations,
   name: string,
   draft: RecordDraft,
   actor: string,
@@ -26,7 +26,7 @@ export async function saveEmbedded(
         return await work();
       }
       catch (error) {
-        throw new HTTPException(400, {
+        throw new HTTPException(error instanceof HTTPException ? error.status : 400, {
           message: `${entity.name}: ${error instanceof Error ? error.message : String(error)}`,
         });
       }
@@ -41,10 +41,10 @@ export async function saveEmbedded(
       try {
         if (root && op.action === "delete") throw new HTTPException(400, { message: "Invalid root operation." });
         if (op.action !== "create" && !op.key) throw unavailable();
-        const current = op.action === "create" ? undefined : await ctx.find(entity, op.key!);
+        const current = op.action === "create" ? undefined : await ctx.find(entity, op.key!, "read");
         if (op.action !== "create") {
-          if (!current || Object.entries(bound).some(([field, value]) => current[field] !== value)
-            || !await ctx.permit("read", entity, current)) throw unavailable();
+          if (!current || Object.entries(bound).some(([field, value]) => current[field] !== value))
+            throw unavailable();
           const id = `${entity.table}:${keyId(entity, current)}`;
           if (seen.has(id)) throw new HTTPException(400, { message: "Duplicate record operation." });
           seen.add(id);
@@ -56,17 +56,9 @@ export async function saveEmbedded(
           throw new HTTPException(400, { message: "The enclosing parent reference is fixed." });
         if (current && entity.key.some(field => field in data && data[field] !== current[field]))
           throw new HTTPException(400, { message: "Embedded primary keys cannot be changed." });
-        const values: Row = { ...data, ...bound };
-        if (!current) {
-          for (const column of entity.columns) {
-            if (column.name in values) continue;
-            values[column.name] = column.defaultValue === null
-              ? null
-              : (await ctx.query<Row>(
-                  `SELECT ${column.defaultValue} AS value`,
-                )).rows[0].value;
-          }
-        }
+        const values = current
+          ? { ...data, ...bound }
+          : await ctx.defaults(entity, { ...data, ...bound });
         const proposed = { ...current, ...values };
         if (op.action === "delete") {
           if (op.children?.length || Object.keys(data).length)
