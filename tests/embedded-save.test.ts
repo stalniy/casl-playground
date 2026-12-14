@@ -1,7 +1,7 @@
 import { AbilityBuilder, createMongoAbility } from "@casl/ability";
 import { describe, expect, it } from "vitest";
 import { createPostgresCandidate, postgresDefaultSql } from "../src/api/db/postgres-schema";
-import { defaultSeeds } from "../src/api/db/default-data";
+import { defaultSeeds } from "../src/api/services/seeds/default-data";
 import { introspectPostgres } from "../src/api/db/postgres-model";
 import { createDbAdapter } from "../src/api/db/createDbAdapter";
 import { entityContext } from "../src/api/services/entity-context";

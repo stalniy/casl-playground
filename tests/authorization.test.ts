@@ -1,15 +1,14 @@
 import { AbilityBuilder, createMongoAbility } from "@casl/ability";
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { Action, ResourceType, ScenarioId } from "../src/app/domain";
+import type { Action, Identity, ResourceType, Scenario, ScenarioId } from "../src/app/domain";
 import { inspectAbility } from "../src/auth/enforcement";
 import { accessibleBy } from "../src/api/db/predicate";
 import { createPostgresCandidate, postgresDefaultSql } from "../src/api/db/postgres-schema";
 import { introspectPostgres } from "../src/api/db/postgres-model";
 import type { DataModel } from "../src/api/db/model";
-import { defaultSeeds } from "../src/api/db/default-data";
+import { defaultSeeds, seed } from "../src/api/services/seeds/default-data";
 import { findScenario, scenarios } from "../src/scenarios";
-import { seed } from "../src/scenarios/seed";
 
 describe("Authorization", () => {
   let db: PGlite;
@@ -47,8 +46,8 @@ describe("Authorization", () => {
 
   describe.each(scenarios.map(scenario => [scenario.id, scenario] as const))(
     "%s",
-    (_id, scenario) => {
-      it.each(scenario.seed.identities)("applies the expected grants to $name", (user) => {
+    (_id: ScenarioId, scenario: Scenario) => {
+      it.each(scenario.seed.identities)("applies the expected grants to $name", (user: Identity) => {
         const index = scenario.seed.identities.indexOf(user);
         const ability = scenario.ability(user);
         const accessible = (action: Action, type: ResourceType) =>

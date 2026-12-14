@@ -3,7 +3,7 @@ import { createApi } from "../src/api/routes";
 import { PostgresSessions } from "../src/api/db/postgres-sessions";
 import * as schema from "../src/api/db/postgres-model";
 import { postgresDefaultSql } from "../src/api/db/postgres-schema";
-import { defaultSeeds } from "../src/api/db/default-data";
+import { defaultSeeds } from "../src/api/services/seeds/default-data";
 import * as compiler from "../src/auth/compile-ability-source";
 import type { ExecutionTrace } from "../src/api/trace";
 

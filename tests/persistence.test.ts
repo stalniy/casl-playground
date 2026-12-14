@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { PostgresSessions } from "../src/api/db/postgres-sessions";
 import type { Snapshots } from "../src/api/db/snapshots";
 
-import { defaultSeeds } from "../src/api/db/default-data";
+import { defaultSeeds } from "../src/api/services/seeds/default-data";
 import { postgresDefaultSql } from "../src/api/db/postgres-schema";
 
 describe("Session persistence", () => {

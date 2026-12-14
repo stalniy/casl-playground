@@ -1,4 +1,4 @@
-import { PGlite } from "@electric-sql/pglite";
+import { PGlite, type Transaction } from "@electric-sql/pglite";
 import { userSql, quote } from "./model";
 
 export async function createPostgresCandidate(
@@ -7,85 +7,100 @@ export async function createPostgresCandidate(
 ) {
   const db = await PGlite.create();
   try {
-    await db.exec(userSql);
-    await db.exec(sql);
-    const ids = await db.query<{
-      table_name: string;
-      data_type: string;
-      column_default: string | null;
-    }>(`
-      SELECT c.table_name, c.data_type, c.column_default
-      FROM information_schema.columns c
-      JOIN information_schema.table_constraints t ON t.table_schema = c.table_schema
-        AND t.table_name = c.table_name AND t.constraint_type = 'PRIMARY KEY'
-      JOIN information_schema.key_column_usage k ON k.constraint_schema = t.constraint_schema
-        AND k.constraint_name = t.constraint_name AND k.table_name = t.table_name
-        AND k.column_name = c.column_name
-      WHERE c.table_schema = 'public' AND c.column_name = 'id'
-        AND (SELECT count(*) FROM information_schema.key_column_usage p
-             WHERE p.constraint_schema = t.constraint_schema AND p.constraint_name = t.constraint_name
-               AND p.table_name = t.table_name) = 1`);
-    for (const id of ids.rows) {
-      if (
-        !["text", "character varying"].includes(id.data_type)
-        || !id.column_default
-      )
-        throw new Error(
-          `${id.table_name}.id must be text with a UUID-generating default.`,
-        );
-      const sample = (
-        await db.query<{ first: string; second: string }>(
-          `SELECT (${id.column_default})::text AS first, (${id.column_default})::text AS second`,
+    await db.transaction(async (tx) => {
+      await tx.exec(userSql);
+      await tx.exec(sql);
+      const ids = await tx.query<{
+        table_name: string;
+        data_type: string;
+        column_default: string | null;
+      }>(`
+        SELECT c.table_name, c.data_type, c.column_default
+        FROM information_schema.columns c
+        JOIN information_schema.table_constraints t ON t.table_schema = c.table_schema
+          AND t.table_name = c.table_name AND t.constraint_type = 'PRIMARY KEY'
+        JOIN information_schema.key_column_usage k ON k.constraint_schema = t.constraint_schema
+          AND k.constraint_name = t.constraint_name AND k.table_name = t.table_name
+          AND k.column_name = c.column_name
+        WHERE c.table_schema = 'public' AND c.column_name = 'id'
+          AND (SELECT count(*) FROM information_schema.key_column_usage p
+              WHERE p.constraint_schema = t.constraint_schema AND p.constraint_name = t.constraint_name
+                AND p.table_name = t.table_name) = 1`);
+      for (const id of ids.rows) {
+        if (
+          !["text", "character varying"].includes(id.data_type)
+          || !id.column_default
         )
-      ).rows[0];
-      const uuid
-        = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-      if (
-        !uuid.test(sample.first)
-        || !uuid.test(sample.second)
-        || sample.first === sample.second
-      )
-        throw new Error(
-          `${id.table_name}.id must be text with a UUID-generating default.`,
-        );
-    }
-    await db.exec(`
-      CREATE TABLE playground_model (id INTEGER PRIMARY KEY CHECK (id = 1), sql TEXT NOT NULL, seeds TEXT NOT NULL);
-      CREATE TABLE playground_policy (scenario_id TEXT PRIMARY KEY, source TEXT NOT NULL);
-    `);
-    await db.query("INSERT INTO playground_model VALUES (1, $1, $2)", [
-      sql,
-      JSON.stringify(seeds),
-    ]);
-    for (const [table, records] of Object.entries(seeds)) {
-      const columns = await db.query<{ column_name: string }>(
-        "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1",
-        [table],
-      );
-      for (const record of records) {
-        const fields = Object.keys(record);
-        const names = fields.map(
-          field =>
-            columns.rows.find(column => column.column_name === field)
-              ?.column_name
-              ?? columns.rows.find(
-                column =>
-                  column.column_name.toLowerCase() === field.toLowerCase(),
-              )?.column_name
-              ?? field,
-        );
-        const placeholders = fields.map((_, index) => `$${index + 1}`);
-        await db.query(
-          `INSERT INTO ${quote(table)} (${names.map(quote).join(", ")}) VALUES (${placeholders.join(", ")})`,
-          Object.values(record),
-        );
+          throw new Error(
+            `${id.table_name}.id must be text with a UUID-generating default.`,
+          );
+        const sample = (
+          await tx.query<{ first: string; second: string }>(
+            `SELECT (${id.column_default})::text AS first, (${id.column_default})::text AS second`,
+          )
+        ).rows[0];
+        const uuid
+          = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+        if (
+          !uuid.test(sample.first)
+          || !uuid.test(sample.second)
+          || sample.first === sample.second
+        )
+          throw new Error(
+            `${id.table_name}.id must be text with a UUID-generating default.`,
+          );
       }
-    }
+      await tx.exec(`
+        CREATE TABLE playground_model (id INTEGER PRIMARY KEY CHECK (id = 1), sql TEXT NOT NULL, seeds TEXT NOT NULL);
+        CREATE TABLE playground_policy (scenario_id TEXT PRIMARY KEY, source TEXT NOT NULL);
+      `);
+      await tx.query("INSERT INTO playground_model VALUES (1, $1, $2)", [
+        sql,
+        "{}",
+      ]);
+      await applySeeds(tx, seeds);
+    });
+
     return db;
   }
   catch (error) {
     await db.close();
     throw error;
+  }
+}
+
+export async function applySeeds(
+  db: PGlite | Transaction,
+  seeds: Record<string, Record<string, unknown>[]>,
+) {
+  await db.query("UPDATE playground_model SET seeds = $1 WHERE id = 1", [JSON.stringify(seeds)]);
+  for (const [table, records] of Object.entries(seeds)) {
+    const columns = await db.query<{ column_name: string; data_type: string }>(
+      "SELECT column_name, data_type FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1",
+      [table],
+    );
+    for (const record of records) {
+      const fields = Object.keys(record);
+      const names = fields.map(
+        field =>
+          columns.rows.find(column => column.column_name === field)
+            ?.column_name
+            ?? columns.rows.find(
+              column =>
+                column.column_name.toLowerCase() === field.toLowerCase(),
+            )?.column_name
+            ?? field,
+      );
+      const placeholders = names.map((name, index) =>
+        columns.rows.find(column => column.column_name === name)?.data_type === "bytea"
+        && typeof record[fields[index]] === "string"
+          ? `$${index + 1}::text::bytea`
+          : `$${index + 1}`);
+      await db.query(
+        `INSERT INTO ${quote(table)} (${names.map(quote).join(", ")}) VALUES (${placeholders.join(", ")})`,
+        Object.values(record),
+      );
+    }
   }
 }
 

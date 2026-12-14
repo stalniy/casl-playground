@@ -1,7 +1,6 @@
-import type { Scenario } from "../app/domain";
-export type { Scenario } from "../app/domain";
-import { definitions } from "../auth/abilities";
-import { seed } from "./seed";
+import type { Scenario } from "./app/domain";
+import { definitions } from "./auth/abilities";
+import { seed } from "./api/services/seeds/default-data";
 
 export const scenarios: Scenario[] = [
   {

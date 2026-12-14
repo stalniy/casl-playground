@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createApi } from "../src/api/routes";
 import { PostgresSessions } from "../src/api/db/postgres-sessions";
 import { postgresDefaultSql } from "../src/api/db/postgres-schema";
-import { defaultSeeds } from "../src/api/db/default-data";
+import { defaultSeeds } from "../src/api/services/seeds/default-data";
 import type { ScenarioId } from "../src/app/domain";
 import { scenarios } from "../src/scenarios";
 

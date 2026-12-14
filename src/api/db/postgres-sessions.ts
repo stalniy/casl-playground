@@ -1,10 +1,10 @@
 import { PGlite } from "@electric-sql/pglite";
 import type { ScenarioId, Identity } from "../../app/domain";
 import type { Snapshots } from "./snapshots";
-import { defaultSeeds } from "./default-data";
+import { defaultSeeds } from "../services/seeds/default-data";
 import { createPostgresCandidate, postgresDefaultSql } from "./postgres-schema";
 import { introspectPostgres } from "./postgres-model";
-import { generateSeeds } from "./generate-seeds";
+import { generateSeeds } from "../services/seeds/generate-seeds";
 import { SessionCache } from "./session-cache";
 
 type Lock = <T>(key: string, work: () => Promise<T>) => Promise<T>;
@@ -21,7 +21,7 @@ export class PostgresSessions {
     private readonly crossWorkerLock?: Lock,
   ) {}
 
-  #serialize<T>(session: string, work: () => Promise<T>): Promise<T> {
+  #lock<T>(session: string, work: () => Promise<T>): Promise<T> {
     const previous = this.#pending.get(session);
     const run = () =>
       this.crossWorkerLock
@@ -29,15 +29,11 @@ export class PostgresSessions {
         : work();
     const next = previous ? previous.then(run, run) : run();
     this.#pending.set(session, next);
-    void next.then(
-      () => {
-        if (this.#pending.get(session) === next) this.#pending.delete(session);
-      },
-      () => {
-        if (this.#pending.get(session) === next) this.#pending.delete(session);
-      },
-    );
-    return next;
+    return next.finally(() => {
+      if (this.#pending.get(session) === next) {
+        this.#pending.delete(session);
+      }
+    });
   }
 
   #key(session: string) {
@@ -52,14 +48,16 @@ export class PostgresSessions {
     }
     catch (error) {
       throw new Error(
-        `IndexedDB could not save the snapshot. ${error instanceof Error ? error.message : String(error)}`,
+        `IndexedDB could not save the pg database snapshot. ${error instanceof Error ? error.message : String(error)}`,
         { cause: error },
       );
     }
   }
 
   async #open(snapshot: Uint8Array) {
-    return PGlite.create({ loadDataDir: new Blob([new Uint8Array(snapshot)]) });
+    return PGlite.create({
+      loadDataDir: new Blob([new Uint8Array(snapshot)]),
+    });
   }
 
   async #load(key: string) {
@@ -88,7 +86,7 @@ export class PostgresSessions {
     session: string,
     work: (db: PGlite, commit: () => void, cache: SessionCache) => Promise<T>,
   ) {
-    return this.#serialize(session, async () => {
+    return this.#lock(session, async () => {
       const key = this.#key(session);
       const cached = await this.#load(key);
       const db = cached?.db
@@ -116,27 +114,23 @@ export class PostgresSessions {
     seeds: Record<string, Record<string, unknown>[]>,
     save = true,
   ) {
-    return this.#serialize(session, async () => {
+    return this.#lock(session, async () => {
       const candidate = await createPostgresCandidate(sql, seeds);
       let retained = false;
       try {
         const model = await introspectPostgres(candidate);
         const users = await candidate.query<Identity>(
-          "SELECT id, name, role, \"tenantId\" FROM users",
+          "SELECT id, name, role, \"tenantId\" FROM users LIMIT 5",
         );
-        if (
-          !users.rows.length
-          || users.rows.some(
-            user =>
-              !/^[a-zA-Z0-9_-]{1,80}$/.test(user.id)
-              || [user.name, user.role, user.tenantId].some(
-                value => !value?.trim(),
-              ),
-          )
-        )
+        const hasValidUsers = users.rows.length > 0
+          && users.rows.some(user => !/^[a-zA-Z0-9_-]{1,80}$/.test(user.id)
+            || [user.name, user.role, user.tenantId].every(value => value?.trim()));
+        if (!hasValidUsers) {
           throw new Error(
             "Provide at least one User with usable id, name, role, and tenantId.",
           );
+        }
+
         const previous = await this.#load(this.#key(session));
         if (previous) {
           const policies = await previous.db.query<{ scenario_id: ScenarioId; source: string }>(
@@ -165,19 +159,7 @@ export class PostgresSessions {
     const candidate = await createPostgresCandidate(sql, {});
     try {
       const model = await introspectPostgres(candidate);
-      const seeds = generateSeeds(model);
-      const users = model.entities.find(entity => entity.table === "users")!;
-      for (const user of seeds.users)
-        for (const field of ["role", "tenantId"]) {
-          const labels = users.columns.find(
-            column => column.name === field,
-          )?.enumValues;
-          if (labels?.length && !labels.includes(String(user[field])))
-            user[field] = labels[0];
-        }
-      const trial = await createPostgresCandidate(sql, seeds);
-      await trial.close();
-      return seeds;
+      return await generateSeeds(model);
     }
     finally {
       await candidate.close();
@@ -185,7 +167,7 @@ export class PostgresSessions {
   }
 
   resetAll(session: string) {
-    return this.#serialize(session, async () => {
+    return this.#lock(session, async () => {
       const prefix = `${session}/`;
       await this.snapshots.clear(prefix);
       for (const [key, cached] of this.#openDatabases) {
