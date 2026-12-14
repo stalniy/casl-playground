@@ -1,7 +1,7 @@
 import { html } from "lit";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-lit/pure";
-import { execute } from "../../src/app/client";
+import { Client } from "../../src/app/client";
 import { CaslPlayground, type CaslObserveDetail } from "../../src/components/playground/casl-playground";
 import { AuthorizationRequestEvent } from "../../src/components/playground/authorization";
 import { InspectorRequestEvent } from "../../src/components/request-inspector/request-inspector";
@@ -9,10 +9,7 @@ import { InspectorRequestEvent } from "../../src/components/request-inspector/re
 vi.mock("../../src/runtime/register", () => ({
   connectRuntime: async () => { throw new Error("Runtime unavailable in this test"); },
 }));
-vi.mock("../../src/app/client", async importOriginal => ({
-  ...await importOriginal<typeof import("../../src/app/client")>(),
-  execute: vi.fn(),
-}));
+const execute = vi.spyOn(Client.prototype, "execute");
 
 async function setup() {
   const observations: CaslObserveDetail[] = [];

@@ -1,3 +1,6 @@
+import { ContextProvider } from "@lit/context";
+import { Client } from "../../src/app/client";
+import { clientContext } from "../../src/components/shared/client-context";
 import { html } from "lit";
 import { describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-lit/pure";
@@ -11,15 +14,19 @@ import { defaultApiBase, traceMessage, type HttpTrace } from "../../src/runtime/
 
 async function setup() {
   const scenario = scenarios[3];
+  const host = document.body.appendChild(document.createElement("div"));
+  const client = new Client();
+  new ContextProvider(host, { context: clientContext, initialValue: client });
   const screen = render(html`<casl-request-inspector
       .selection=${{ session: "test", scenario: scenario.id, identity: scenario.seed.identities[0].id }}
       .users=${scenario.seed.identities}
       .ready=${true}
-    ></casl-request-inspector>`);
+    ></casl-request-inspector>`, { container: host });
   const element = screen.container.querySelector("casl-request-inspector")!;
   await element.updateComplete;
   return {
     screen,
+    client,
     element,
     [Symbol.dispose]() { screen.unmount(); },
   };
@@ -62,12 +69,62 @@ describe(RequestInspectorElement.name, () => {
     const rows = state.element.shadowRoot!.querySelectorAll(".request-row");
     expect(rows[1].getAttribute("aria-pressed")).toBe("true");
     expect(rows[0].getAttribute("aria-pressed")).toBe("false");
-    state.element.track("pending");
+    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      Response.json({}, { headers: { "x-casl-playground": "1" } }),
+    );
+    let pending = "";
+    const unsubscribe = state.client.onStart((id) => {
+      pending = id;
+    });
+    try {
+      await state.client.execute(defaultApiBase, state.element.selection!, {
+        method: "GET",
+        path: "/projects",
+      });
+    }
+    finally {
+      unsubscribe();
+      fetch.mockRestore();
+    }
     state.element.clear();
     capture(state.element, "first");
-    capture(state.element, "pending");
+    capture(state.element, pending);
     await state.element.updateComplete;
     expect(state.element.shadowRoot!.querySelectorAll(".request-row")).toHaveLength(0);
+  });
+
+  it("releases its client subscription on disconnect and restores it on reconnect", async () => {
+    using state = await setup();
+    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      Response.json({}, { headers: { "x-casl-playground": "1" } }),
+    );
+    try {
+      state.element.remove();
+      await state.client.execute(defaultApiBase, state.element.selection!, {
+        method: "GET",
+        path: "/projects",
+      });
+      const disconnectedId = new Headers(fetch.mock.calls[0][1]!.headers).get("x-request-id")!;
+      state.screen.container.appendChild(state.element);
+      await state.element.updateComplete;
+      await state.client.execute(defaultApiBase, state.element.selection!, {
+        method: "GET",
+        path: "/projects",
+      });
+      const reconnectedId = new Headers(fetch.mock.calls[1][1]!.headers).get("x-request-id")!;
+      state.element.clear();
+      const captured = vi.fn();
+      state.element.addEventListener("inspector-capture", captured);
+      capture(state.element, disconnectedId);
+      capture(state.element, reconnectedId);
+      await state.element.updateComplete;
+      expect(state.element.shadowRoot!.querySelectorAll(".request-row")).toHaveLength(1);
+      expect(captured).toHaveBeenCalledOnce();
+      expect((captured.mock.calls[0][0] as CustomEvent<HttpTrace>).detail.id).toBe(disconnectedId);
+    }
+    finally {
+      fetch.mockRestore();
+    }
   });
 
   it("owns composer validation and requests sending and refreshing through DOM events", async () => {

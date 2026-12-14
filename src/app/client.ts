@@ -23,34 +23,43 @@ export function endpoint(basePath: string, path: string) {
   return url;
 }
 
-export async function execute(
-  base: string,
-  selection: Selection,
-  request: RequestDraft,
-  signal?: AbortSignal,
-  onStart?: (id: string) => void,
-) {
-  const url = endpoint(base, request.path);
-  const headers = new Headers(request.headers);
-  headers.set("x-playground-session", selection.session);
-  headers.set("x-playground-scenario", selection.scenario);
-  headers.set("x-playground-identity", selection.identity);
-  const id = crypto.randomUUID();
-  headers.set("x-request-id", id);
-  onStart?.(id);
-  const body = request.method === "GET" || request.method === "HEAD" ? undefined : request.body;
-  if (body !== undefined && !headers.has("content-type"))
-    headers.set("content-type", "application/json");
-  const response = await fetch(url, {
-    method: request.method,
-    headers,
-    body,
-    signal,
-    cache: "no-store",
-  });
-  if (response.headers.get("x-casl-playground") !== "1")
-    throw new Error("The request did not reach the playground Service Worker.");
-  return response;
+export class Client {
+  readonly #events = new EventTarget();
+
+  onStart(callback: (id: string) => void) {
+    const listener = (event: Event) => callback((event as CustomEvent<string>).detail);
+    this.#events.addEventListener("start", listener);
+    return () => this.#events.removeEventListener("start", listener);
+  }
+
+  async execute(
+    base: string,
+    selection: Selection,
+    request: RequestDraft,
+    signal?: AbortSignal,
+  ) {
+    const url = endpoint(base, request.path);
+    const headers = new Headers(request.headers);
+    headers.set("x-playground-session", selection.session);
+    headers.set("x-playground-scenario", selection.scenario);
+    headers.set("x-playground-identity", selection.identity);
+    const id = crypto.randomUUID();
+    headers.set("x-request-id", id);
+    this.#events.dispatchEvent(new CustomEvent("start", { detail: id }));
+    const body = request.method === "GET" || request.method === "HEAD" ? undefined : request.body;
+    if (body !== undefined && !headers.has("content-type"))
+      headers.set("content-type", "application/json");
+    const response = await fetch(url, {
+      method: request.method,
+      headers,
+      body,
+      signal,
+      cache: "no-store",
+    });
+    if (response.headers.get("x-casl-playground") !== "1")
+      throw new Error("The request did not reach the playground Service Worker.");
+    return response;
+  }
 }
 
 export async function readResponse<T>(response: Response) {
