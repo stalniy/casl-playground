@@ -1,17 +1,17 @@
 import type { AnyAbility } from "@casl/ability";
-import { LitElement, html, css, nothing } from "lit";
-import type { RequestDraft } from "../../app/client";
-import type { Scenario } from "../../scenarios";
+import { LitElement, css, html, nothing } from "lit";
 import type { Entity } from "../../api/db/model";
+import type { RequestDraft } from "../../app/client";
+import type { Scenario } from "../../app/domain";
 import { highlighted } from "../shared/code";
 import { docsLink } from "../shared/docs-link";
-import { sharedStyles, panelStyles } from "../shared/styles";
 import { json } from "../shared/json";
-import type { Theme } from "./chrome";
-import { AuthorizationDrafts } from "./authorization-drafts";
-import { abilitySource } from "./source";
+import { panelStyles, sharedStyles } from "../shared/styles";
 import "./ability-editor";
+import { AuthorizationDrafts } from "./authorization-drafts";
+import type { Theme } from "./chrome";
 import "./scenario-picker";
+import { abilitySource } from "./source";
 
 export interface AuthorizationEditorView {
   active: boolean;

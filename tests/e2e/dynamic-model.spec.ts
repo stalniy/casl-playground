@@ -1,10 +1,35 @@
 import { Ensure, equals, includes, not } from "@serenity-js/assertions";
 import { isEnabled } from "@serenity-js/web";
 import { test } from "./screenplay/test";
-import { attemptToDeleteUser, deletionStatus, saveAbility, sessionHeaders } from "./screenplay/api";
+import {
+  attemptToDeleteUser,
+  deletionStatus,
+  generateModelSeeds,
+  saveAbility,
+  sessionHeaders,
+} from "./screenplay/api";
 import { answerNextConfirmation } from "./screenplay/browser";
 import { schemaEditor as editor } from "./screenplay/editors.serenity";
 import { playground } from "./screenplay/playground.serenity";
+
+test("generates realistic seeds inside the service worker", async ({ actor }) => {
+  await actor.attemptsTo(
+    playground.open(),
+    Ensure.that(
+      generateModelSeeds(`
+        ALTER TABLE users ADD COLUMN email TEXT NOT NULL;
+        CREATE TABLE teams (
+          code TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          "ownerId" TEXT NOT NULL REFERENCES users(id)
+        );
+      `).as(seeds =>
+        /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(seeds.users[0].email))
+        && seeds.users.some(user => user.id === seeds.teams[0].ownerId)),
+      equals(true),
+    ),
+  );
+});
 
 test("generated entities, identity protection, and schema activation", async ({ actor }) => {
   await actor.attemptsTo(

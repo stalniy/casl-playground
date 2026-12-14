@@ -5,7 +5,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { abilityTypes } from "../src/auth/ability-types";
 import { abilitySource } from "../src/components/playground/source";
 import { createPostgresCandidate, postgresDefaultSql } from "../src/api/db/postgres-schema";
-import { defaultSeeds } from "../src/api/db/default-data";
+import { defaultSeeds } from "../src/api/services/seeds/default-data";
 import { introspectPostgres } from "../src/api/db/postgres-model";
 import type { Entity } from "../src/api/db/model";
 import { scenarios } from "../src/scenarios";

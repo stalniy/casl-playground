@@ -1,7 +1,7 @@
 import { LitElement, html, css, nothing } from "lit";
 import { sharedStyles } from "../shared/styles";
-import type { ScenarioId } from "../../app/domain";
-import { scenarios, type Scenario } from "../../scenarios";
+import type { ScenarioId, Scenario } from "../../app/domain";
+import { scenarios } from "../../scenarios";
 import { scenarioDocsLink } from "../shared/docs-link";
 
 export class ScenarioPicker extends LitElement {

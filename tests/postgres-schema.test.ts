@@ -3,7 +3,7 @@ import {
   createPostgresCandidate,
   postgresDefaultSql,
 } from "../src/api/db/postgres-schema";
-import { defaultSeeds } from "../src/api/db/default-data";
+import { defaultSeeds } from "../src/api/services/seeds/default-data";
 import { introspectPostgres } from "../src/api/db/postgres-model";
 
 describe("PostgreSQL schema", () => {
@@ -106,8 +106,34 @@ describe("PostgreSQL schema", () => {
         .find(column => column.name === field)).toMatchObject({ type: "text" });
     }
     const seeds = await sessions.generate(sql);
-    expect(seeds.users).toEqual(defaultSeeds.users);
+    expect(seeds.users).toEqual(defaultSeeds.users.map(({ id, role, tenantId }) => ({
+      id,
+      name: expect.any(String),
+      role,
+      tenantId,
+    })));
   }, 30000);
+
+  it("returns generated seeds for editing and validates them when applied", async () => {
+    const { PostgresSessions } = await import("../src/api/db/postgres-sessions");
+    const sessions = new PostgresSessions({
+      read: async () => undefined,
+      revision: async () => undefined,
+      write: async () => "unused",
+      clear: async () => {},
+    });
+    const sql = `CREATE TABLE scores (
+      id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+      score INTEGER NOT NULL CHECK (score < 0)
+    );`;
+    const seeds = await sessions.generate(sql);
+    expect(seeds.scores.length).toBeGreaterThan(0);
+    await expect(sessions.apply("generated", sql, seeds, false))
+      .rejects.toThrow("check constraint");
+    for (const row of seeds.scores) row.score = -1;
+    const model = await sessions.apply("generated", sql, seeds, false);
+    expect(model.entities.some(entity => entity.table === "scores")).toBe(true);
+  });
 
   it("does not convert user fields just because enums are defined", async () => {
     const db = await createPostgresCandidate(

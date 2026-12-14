@@ -25,6 +25,7 @@
     "@casl/ability": "^7.1.3",
     "@electric-sql/pglite": "^0.6.1",
     "@electric-sql/pglite-tools": "^0.5.1",
+    "@faker-js/faker": "^10.6.0",
     "@hono/service-worker": "^1.0.1",
     "@ucast/core": "^2.0.0",
     "@ucast/js": "^4.0.1",
