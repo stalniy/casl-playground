@@ -76,7 +76,7 @@ describe("PostgreSQL schema", () => {
           ?.foreignKeys,
       ).toEqual(
         expect.arrayContaining([
-          expect.objectContaining({ columns: ["projectId"], target: "projects" }),
+          expect.objectContaining({ columns: ["projectId", "tenantId"], target: "projects" }),
         ]),
       );
     }

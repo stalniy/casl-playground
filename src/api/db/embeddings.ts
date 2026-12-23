@@ -1,6 +1,6 @@
 import { EntityType } from "../../app/domain";
 
-const IDENTIFIER_PATTERN = String.raw`(?:"(?:[^"]|"")+"|[A-Za-z_\u0080-\uFFFF][\w$\u0080-\uFFFF]*)`;
+import { declarationMarkers, IDENTIFIER_PATTERN, parseIdentifier } from "./table-comments";
 const EMBEDDING_ENTRY_PATTERN = new RegExp(`^\\s*(${IDENTIFIER_PATTERN})\\s+as\\s+(${IDENTIFIER_PATTERN})\\s*`, "i");
 const FORBIDDEN_FIELD_NAMES = new Set(["__proto__", "prototype", "constructor"]);
 
@@ -9,7 +9,8 @@ export function parseEmbeddings(entities: EntityType[]) {
     parent.embeddings = [];
     if (!parent.comment) continue;
 
-    const marker = parent.comment.match(/@embed\b/);
+    const markers = declarationMarkers(parent.comment, "embed");
+    const marker = markers[0];
     if (!marker) continue;
 
     const invalid = (message: string) => new Error(`Invalid @embed on ${parent.table}: ${message}`);
@@ -72,7 +73,7 @@ export function parseEmbeddings(entities: EntityType[]) {
 
       rest = rest.slice(match[0].length).trimStart();
       if (rest.startsWith(")")) {
-        if (/@embed\b/.test(rest.slice(1))) {
+        if (markers.length > 1) {
           throw invalid("Specify embedded tables via comma: @embed(table1 as referenceField, table2 as referenceField2)");
         }
         break;
@@ -85,10 +86,4 @@ export function parseEmbeddings(entities: EntityType[]) {
       rest = rest.slice(1);
     }
   }
-}
-
-function parseIdentifier(value: string) {
-  return value.startsWith("\"")
-    ? value.slice(1, -1).replaceAll("\"\"", "\"")
-    : value.replace(/[A-Z]/g, letter => letter.toLowerCase());
 }

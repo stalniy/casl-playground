@@ -173,7 +173,7 @@ export const enableUserMembershipForms = () => Task.where(
     if (response.status !== 200) throw new Error(response.text);
     const model = JSON.parse(response.text) as { sql: string; seeds: string };
     return {
-      sql: `${model.sql}\nCOMMENT ON TABLE users IS '@embed(project_memberships as memberships)';`,
+      sql: `${model.sql}\nCOMMENT ON TABLE users IS '@embed(project_memberships as memberships) @bind("tenantId" = user.tenantId)';`,
       seeds: JSON.parse(model.seeds),
     };
   })),

@@ -1,7 +1,14 @@
-import type { RecordDraft, EmbeddedRecordDraft, EntityType, Row } from "../../app/domain";
+import type { RecordDraft, EmbeddedRecordDraft, EntityType, Identity, Row } from "../../app/domain";
 import type { DbAdapter } from "../db/createDbAdapter";
 import { quote } from "../db/postgres-schema";
-import { assertUnchangedKeys, entityFields, updateValues, type EntitySchema } from "../domain/entity-schema";
+import {
+  assertUnchangedBindings,
+  assertUnchangedKeys,
+  boundCreateValues,
+  entityFields,
+  updateValues,
+  type EntitySchema,
+} from "../domain/entity-schema";
 
 export type RecordPredicate = (alias: string, offset: number) => {
   sql: string;
@@ -20,7 +27,7 @@ export class AggregateRootUnavailableError extends Error {
   }
 }
 
-export function entityRepository(db: DbAdapter, entitySchema: EntitySchema) {
+export function entityRepository(db: DbAdapter, entitySchema: EntitySchema, user?: Identity) {
   return {
     async find(
       entityType: EntityType,
@@ -152,8 +159,8 @@ export function entityRepository(db: DbAdapter, entitySchema: EntitySchema) {
       return db.transaction(async (dbInTx) => {
         if (draft.action !== "create") throw new Error("Expected a create draft.");
         validateDraft(entitySchema, entityType, draft);
-        const records = entityRepository(dbInTx, entitySchema);
-        const supplied = draft.data ?? {};
+        const records = entityRepository(dbInTx, entitySchema, user);
+        const supplied = boundCreateValues(entityType, draft.data ?? {}, user);
         const data = await records.defaults(entityType, supplied);
         for (const column of entityType.columns) {
           const value = data[column.name];
@@ -165,9 +172,11 @@ export function entityRepository(db: DbAdapter, entitySchema: EntitySchema) {
         if (!root) {
           throw new AggregateRootUnavailableError(entityType);
         }
-        await saveChildren(records, entitySchema, entityType, root, draft);
+        assertUnchangedBindings(entityType, supplied, root);
+        await saveChildren(records, entitySchema, entityType, root, draft, user);
         const saved = await records.find(entityType, root);
         if (!saved) throw new Error(`${entityType.name}: Record unavailable.`);
+        assertUnchangedBindings(entityType, supplied, saved);
         return saved;
       });
     },
@@ -180,7 +189,7 @@ export function entityRepository(db: DbAdapter, entitySchema: EntitySchema) {
       return db.transaction(async (dbInTx) => {
         if (draft.action !== "update") throw new Error("Expected an update draft.");
         validateDraft(entitySchema, entityType, draft);
-        const records = entityRepository(dbInTx, entitySchema);
+        const records = entityRepository(dbInTx, entitySchema, user);
         const current = await records.find(entityType, draft.key, where);
         if (!current) throw new AggregateRootUnavailableError(entityType);
         const data = updateValues(entityType, current, draft.data ?? {}, false);
@@ -192,9 +201,11 @@ export function entityRepository(db: DbAdapter, entitySchema: EntitySchema) {
           throw new AggregateRootUnavailableError(entityType);
         }
         assertUnchangedKeys(entityType, current, root, false);
-        await saveChildren(records, entitySchema, entityType, root, draft);
+        assertUnchangedBindings(entityType, current, root);
+        await saveChildren(records, entitySchema, entityType, root, draft, user);
         const saved = await records.find(entityType, root);
         if (!saved) throw new Error(`${entityType.name}: Record unavailable.`);
+        assertUnchangedBindings(entityType, current, saved);
         return saved;
       });
     },
@@ -322,6 +333,7 @@ async function saveChildren(
   entityType: EntityType,
   parent: Row,
   draft: RecordDraft,
+  user?: Identity,
 ) {
   const children = resolveEmbeddedOperations(entitySchema, entityType, draft);
   for (const { child, fk, operations } of children) {
@@ -340,16 +352,19 @@ async function saveChildren(
       }
       let row: Row | undefined;
       let current: Row | undefined;
+      let expected: Row;
       if (operation.action === "create") {
-        const data = { ...operation.data };
-        fk.columns.forEach((column, i) => {
-          data[column] = values[i];
-        });
+        const supplied = boundCreateValues(child, operation.data ?? {}, user);
+        const parentValues = Object.fromEntries(fk.columns.map((column, i) => [column, values[i]]));
+        assertUnchangedBindings(child, supplied, parentValues);
+        const data = { ...supplied, ...parentValues };
+        expected = data;
         row = await repo.create(child, data, link);
       }
       else {
         current = await repo.find(child, operation.key, link);
         if (!current) throw unavailable();
+        expected = current;
         const data = updateValues(child, current, operation.data ?? {}, true);
         row = await repo.update(child, current, data, link);
       }
@@ -357,7 +372,8 @@ async function saveChildren(
       const linked = await repo.find(child, row, link);
       if (!linked) throw unavailable();
       if (current) assertUnchangedKeys(child, current, linked, true);
-      await saveChildren(repo, entitySchema, child, linked, operation);
+      assertUnchangedBindings(child, expected, linked);
+      await saveChildren(repo, entitySchema, child, linked, operation, user);
     }
   }
 }

@@ -1,6 +1,6 @@
 import type { Column, EmbeddedRecordDraft, EntityType, ForeignKey, RecordDraft, Row, Value } from "../../app/domain";
 import { recordKey } from "../../utils";
-import { embeddedRows, matchesReference } from "./references";
+import { embeddedRows, managedFields, matchesReference } from "./references";
 
 export type FormNode = {
   id: number;
@@ -74,7 +74,9 @@ export class RecordForm {
   #serialize(node: FormNode, data: FormData): RecordDraft {
     const { entity, row } = node;
     const values: Row = {};
+    const managed = managedFields(entity, node.bound);
     for (const column of entity.columns) {
+      if (managed.has(column.name)) continue;
       const name = fieldName(node, column.name);
       if (!data.has(name)) continue;
       const raw = String(data.get(name));
@@ -105,7 +107,7 @@ export class RecordForm {
         ? JSON.parse(raw) as Value[]
         : fk.columns.map(() => null);
       fk.columns.forEach((column, i) => {
-        values[column] = selected[i];
+        if (!managed.has(column)) values[column] = selected[i];
       });
     }
     const changed = Object.fromEntries(Object.entries(values)

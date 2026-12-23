@@ -2,6 +2,7 @@ import type { PGlite, Transaction } from "@electric-sql/pglite";
 import type { Column, EntityType, ForeignKey } from "../../app/domain";
 
 import { parseEmbeddings } from "../db/embeddings";
+import { parseBindings } from "../db/bindings";
 import { EntitySchema } from "../domain/entity-schema";
 
 export async function findEntitySchema(db: PGlite | Transaction): Promise<EntitySchema> {
@@ -125,6 +126,7 @@ export async function findEntitySchema(db: PGlite | Transaction): Promise<Entity
     );
   }
   parseEmbeddings(entityTypes);
+  parseBindings(entityTypes);
 
   return new EntitySchema(entityTypes);
 }

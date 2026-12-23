@@ -37,6 +37,15 @@ COMMENT ON TABLE users IS '@embed(project_memberships as memberships)';
 
 Only declared collections appear as embedded forms. Embedded records inherit their enclosing parent’s permissions. Reading a parent reveals its embedded records, and creating or updating a parent allows the corresponding embedded changes. Embedded records are excluded from the application’s entity navigation and ability subjects. Additions, edits, and removals are staged until Save and commit atomically. Cancel discards the draft. Existing child keys and the enclosing parent reference are fixed; replace a membership with Remove and Add to change its referenced user or project. Nested declarations expand until an entity repeats on the form path.
 
+Use a table comment to bind columns to the acting user's identity when creating records, including embedded records:
+
+```sql
+COMMENT ON TABLE documents IS '@bind("tenantId" = user.tenantId, "createdBy" = user.id)';
+COMMENT ON TABLE projects IS '@embed(project_memberships as members) @bind("tenantId" = user.tenantId)';
+```
+
+Bindings support `user.id`, `user.name`, `user.role`, and `user.tenantId`. Use a single comma-separated `@bind` declaration per table. Bound columns are hidden in create and edit forms, populated by the API before create authorization, and immutable after creation. Explicit values must match the binding on create or the stored value on update. Seed records still supply their own values. The default schema binds tenant IDs on all tables and uses a composite foreign key to keep project membership tenants equal to their project tenant. Enclosing parent references are assigned automatically and hidden in embedded forms.
+
 ## API
 
 The default API base is `/api/casl-playground`. Requests carry `x-playground-session`, `x-playground-scenario`, and `x-playground-identity` headers. The browser Service Worker serves the API; the [request inspector](#use-the-playground) can create requests without setting headers manually.
