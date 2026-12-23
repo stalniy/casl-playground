@@ -105,7 +105,7 @@ export class Playground {
 
   chooseEntity = (entity: string) => Task.where(
     `#actor views ${entity} records`,
-    Click.on(this.navigation().elements(By.role("button", { name: new RegExp(`^${entity} `) }))
+    Click.on(this.navigation().elements(By.role("button", { name: new RegExp(`^${entity}(?: |$)`) }))
       .first()),
     Wait.until(this.root().element(By.role("heading", {
       level: 3,

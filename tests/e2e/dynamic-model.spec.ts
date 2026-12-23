@@ -1,9 +1,10 @@
 import { Ensure, equals, includes, not } from "@serenity-js/assertions";
-import { isEnabled } from "@serenity-js/web";
+import { Click, isEnabled } from "@serenity-js/web";
 import { test } from "./screenplay/test";
 import {
   attemptToDeleteUser,
   deletionStatus,
+  entityReads,
   generateModelSeeds,
   saveAbility,
   sessionHeaders,
@@ -11,6 +12,33 @@ import {
 import { answerNextConfirmation } from "./screenplay/browser";
 import { schemaEditor as editor } from "./screenplay/editors.serenity";
 import { playground } from "./screenplay/playground.serenity";
+import { recordForm } from "./screenplay/records.serenity";
+
+test("loads the selected entity, batches related titles, and loads dropdowns on edit", async ({ actor }) => {
+  await actor.attemptsTo(
+    playground.open(),
+    Ensure.that(entityReads(), equals(["projects", "workspaces?filters.key=platform,design"])),
+    Ensure.that(playground.records(), includes("Restricted record")),
+    playground.chooseEntity("Workspace"),
+    Ensure.that(entityReads(), equals([
+      "projects",
+      "workspaces?filters.key=platform,design",
+      "workspaces",
+    ])),
+    playground.chooseEntity("Project"),
+    recordForm.open("Atlas API", "Project"),
+    Ensure.that(entityReads().as(reads => reads.slice(-2).sort()), equals(["users", "workspaces"])),
+    recordForm.add("ProjectMembership"),
+    recordForm.choose("userId → User", "[\"maya\"]", "New ProjectMembership"),
+    recordForm.cancel(),
+    playground.chooseIdentity("eli"),
+    Ensure.eventually(playground.records(), includes("Platform")),
+    Click.on(playground.createAction("Project")),
+    recordForm.choose("workspaceId → Workspace", "[\"design\"]"),
+    Ensure.that(entityReads().as(reads => reads.slice(-2).sort()), equals(["users", "workspaces"])),
+    recordForm.cancel(),
+  );
+});
 
 test("generates realistic seeds inside the service worker", async ({ actor }) => {
   await actor.attemptsTo(
