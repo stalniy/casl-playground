@@ -182,8 +182,8 @@ describe("PostgreSQL API", () => {
     const sessions = new PostgresSessions();
     const api = createApi("/api", sessions);
     for (const scenario of ["abac", "rebac"]) {
-      const result = await api.fetch(
-        new Request("http://localhost/api/entities/projects", {
+      const request = (query = "") => api.fetch(
+        new Request(`http://localhost/api/entities/projects${query}`, {
           headers: {
             "x-playground-session": "test",
             "x-playground-scenario": scenario,
@@ -192,12 +192,29 @@ describe("PostgreSQL API", () => {
         }),
         { trace: { sql: [], steps: [], authorization: [] } },
       );
+      const result = await request();
       expect(result.status, await result.clone().text()).toBe(200);
       expect((await result.json()).map((row: { id: string }) => row.id)).toEqual([
         "atlas",
         "beacon",
         "studio",
       ]);
+      const filtered = await request("?filters.key=atlas,beacon,orbit-launch,missing");
+      expect(filtered.status, await filtered.clone().text()).toBe(200);
+      expect(await filtered.json()).toEqual([
+        expect.objectContaining({ id: "atlas", $permissions: { update: true, delete: false } }),
+        expect.objectContaining({
+          id: "beacon",
+          $permissions: { update: scenario === "abac", delete: false },
+        }),
+      ]);
+      const unmatched = await request("?filters.key=missing");
+      expect(unmatched.status).toBe(200);
+      expect(await unmatched.json()).toEqual([]);
+      const byColumns = await request("?filters.key=atlas,studio&filters.status=active");
+      expect(byColumns.status, await byColumns.clone().text()).toBe(200);
+      expect(await byColumns.json()).toEqual([expect.objectContaining({ id: "atlas" })]);
+      expect((await request("?filters.unknown=anything")).status).toBe(400);
     }
     const updateTrace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
     const updated = await api.fetch(

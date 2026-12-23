@@ -37,12 +37,23 @@ export function entitiesService(
   }
 
   return {
-    async list(name: string) {
+    async list(name: string, filters: Record<string, string[]> = {}) {
       const entityType = aggregateRoot(name);
+      const columnFilters = Object.entries(filters).map(([field, values]): [string, string[]] => {
+        if (field === "key" && entityType.key.length !== 1) {
+          throw new HTTPException(400, { message: "Filter composite keys by their individual columns." });
+        }
+        const column = field === "key" ? entityType.key[0] : field;
+        if (!entityType.columns.some(item => item.name === column)) {
+          throw new HTTPException(400, { message: `Unknown filter column: ${column}.` });
+        }
+        return [column, values];
+      });
       return entityRepository.list(
         entityType,
         auth.accessibleBy(ability, "read").ofType(entityType.name),
         permissions(entityType.name),
+        columnFilters,
       );
     },
 

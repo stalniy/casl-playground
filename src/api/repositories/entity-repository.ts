@@ -42,14 +42,21 @@ export function entityRepository(db: DbAdapter, entitySchema: EntitySchema) {
       entityType: EntityType,
       where: RecordPredicate,
       permissionsField?: PermissionPredicates,
+      columnFilters: [string, string[]][] = [],
     ): Promise<RowWithPermissions[]> {
       const filter = where(entityType.table, 0);
       const params = [...filter.params];
+      const predicates = [`(${filter.sql})`];
+      for (const [column, values] of columnFilters) {
+        const placeholders = values.map((_, index) => `$${params.length + index + 1}`);
+        params.push(...values);
+        predicates.push(`${quote(entityType.table)}.${quote(column)} IN (${placeholders.join(", ")})`);
+      }
       const fields = selectFields(entitySchema, entityType, params, permissionsField);
       const { rows } = await db.query<RowWithPermissions>(
         `SELECT ${fields} `
         + `FROM ${quote(entityType.table)} `
-        + `WHERE ${filter.sql} `
+        + `WHERE ${predicates.join(" AND ")} `
         + `ORDER BY ${entityType.key.map(quote).join(", ")}`,
         params,
       );

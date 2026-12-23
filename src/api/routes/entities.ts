@@ -38,8 +38,13 @@ export function registerEntities(app: Api, useAuthorized: UseSession) {
       return await entities.save(c.req.param("entity"), draft);
     }));
   });
-  app.get("/entities/:entity", async c =>
-    c.json(await useAuthorized(c, ({ entities }) => entities.list(c.req.param("entity")))));
+  app.get("/entities/:entity", async (c) => {
+    const filters = Object.fromEntries(Object.entries(c.req.queries())
+      .filter(([name]) => name.startsWith("filters."))
+      .map(([name, values]) => [name.slice("filters.".length), values.flatMap(value => value.split(","))]));
+    return c.json(await useAuthorized(c, ({ entities }) =>
+      entities.list(c.req.param("entity"), filters)));
+  });
   app.get("/entities/:entity/:key", async c =>
     c.json(await useAuthorized(c, ({ entities }) => entities.get(c.req.param("entity"), validate(keySchema, c.req.param("key"))))));
   app.delete("/entities/:entity/:key", async (c) => {

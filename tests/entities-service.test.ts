@@ -100,6 +100,26 @@ describe("Entity authorization", () => {
     })).toMatchObject({ enabled: true, revision: 1, scores: [1, 2], amount: "12.30", payload: { label: "test" } });
   });
 
+  it("filters numeric primary keys and individual composite key columns", async () => {
+    await using fixture = await setup(({ can }) => {
+      can("read", "Item", { tenant: "a" });
+      can("update", "Item", { code: 2 });
+      can("read", "DocumentGrant");
+    }, "abac", `
+      CREATE TABLE items (code integer PRIMARY KEY, tenant text);
+      INSERT INTO items VALUES (1, 'a'), (2, 'a'), (3, 'b'), (4, 'a');
+    `);
+    const { service } = fixture;
+    expect(await service.list("Item", { key: ["1", "2", "3"] })).toEqual([
+      { code: 1, tenant: "a", $permissions: { update: false, delete: false } },
+      { code: 2, tenant: "a", $permissions: { update: true, delete: false } },
+    ]);
+    await expect(service.list("DocumentGrant", { key: ["allowed"] }))
+      .rejects.toMatchObject({ status: 400 });
+    expect(await service.list("DocumentGrant", { document_id: ["allowed"], user_id: ["alice"] }))
+      .toEqual([expect.objectContaining({ document_id: "allowed", user_id: "alice" })]);
+  });
+
   it("checks current and proposed attributes and guards the update in SQL", async () => {
     await using fixture = await setup(({ can, cannot }) => {
       can("read", "Document");
