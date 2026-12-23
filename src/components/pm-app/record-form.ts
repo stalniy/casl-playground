@@ -1,4 +1,4 @@
-import type { Column, EntityType, ForeignKey, RecordDraft, Row, Value } from "../../app/domain";
+import type { Column, EmbeddedRecordDraft, EntityType, ForeignKey, RecordDraft, Row, Value } from "../../app/domain";
 import { recordKey } from "../../utils";
 import { embeddedRows, matchesReference } from "./references";
 
@@ -73,7 +73,6 @@ export class RecordForm {
 
   #serialize(node: FormNode, data: FormData): RecordDraft {
     const { entity, row } = node;
-    if (node.removed) return { action: "delete", key: recordKey(entity, row!) as Row };
     const values: Row = {};
     for (const column of entity.columns) {
       const name = fieldName(node, column.name);
@@ -111,17 +110,20 @@ export class RecordForm {
     }
     const changed = Object.fromEntries(Object.entries(values)
       .filter(([field, value]) => !row || row[field] !== value));
-    return {
-      action: row ? "update" : "create",
-      ...(row ? { key: recordKey(entity, row) as Row } : {}),
+    const fields = {
       ...(Object.keys(changed).length ? { data: changed } : {}),
       children: node.sections.map(section => ({
         field: section.field,
         foreignKey: section.fk.id,
         operations: section.nodes.filter(child => !child.removed || child.row)
-          .map(child => this.#serialize(child, data))
+          .map((child): EmbeddedRecordDraft => child.removed
+            ? { action: "delete", key: recordKey(child.entity, child.row!) as Row }
+            : this.#serialize(child, data))
           .filter(op => op.action !== "update" || op.data || op.children?.some(section => section.operations.length)),
       })).filter(section => section.operations.length),
     };
+    return row
+      ? { action: "update", key: recordKey(entity, row) as Row, ...fields }
+      : { action: "create", ...fields };
   }
 }

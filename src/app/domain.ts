@@ -69,9 +69,19 @@ export interface EntitySchema {
 export type Value = string | number | boolean | null | Value[] | { [key: string]: Value };
 export type Row = Record<string, Value>;
 
-export interface RecordDraft {
-  action: "create" | "update" | "delete";
-  key?: Row;
+interface RecordDraftFields {
   data?: Row;
-  children?: { field: string; foreignKey: number; operations: RecordDraft[] }[];
+  children?: { field: string; foreignKey: number; operations: EmbeddedRecordDraft[] }[];
 }
+
+export interface CreateRecordDraft extends RecordDraftFields {
+  action: "create";
+}
+
+export interface UpdateRecordDraft extends RecordDraftFields {
+  action: "update";
+  key: Row;
+}
+
+export type RecordDraft = CreateRecordDraft | UpdateRecordDraft;
+export type EmbeddedRecordDraft = RecordDraft | { action: "delete"; key: Row };

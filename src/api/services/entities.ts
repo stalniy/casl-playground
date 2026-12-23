@@ -2,7 +2,8 @@ import type { AnyAbility } from "@casl/ability";
 import { HTTPException } from "hono/http-exception";
 import type { Action, EntityType, RecordDraft, Row } from "../../app/domain";
 import { ruleTarget } from "../../auth/enforcement";
-import type { EntityRepository } from "../repositories/entity-repository";
+import { AggregateRootUnavailableError, type EntityRepository } from "../repositories/entity-repository";
+import { databaseMutation } from "../db/createDbAdapter";
 import type { traceAuthorization } from "./authorization";
 
 import type { EntitySchema } from "../domain/entity-schema";
@@ -12,8 +13,6 @@ export function entitiesService(
   entitySchema: EntitySchema,
   ability: AnyAbility,
   auth: ReturnType<typeof traceAuthorization>,
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Reserved for the save implementation.
-  actor: string,
 ) {
   function hasRelationalConditions(action: Action, entity: EntityType) {
     const target = ruleTarget(auth.scenario, action, entity.name);
@@ -38,12 +37,6 @@ export function entitiesService(
   }
 
   return {
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Save is not implemented yet.
-    async save(name: string, draft: RecordDraft) {
-      const entityType = aggregateRoot(name);
-      throw new Error("Not implemented");
-    },
-
     async list(name: string) {
       const entityType = aggregateRoot(name);
       return entityRepository.list(
@@ -79,5 +72,39 @@ export function entitiesService(
         throw new HTTPException(403, { message: "Delete denied." });
       }
     },
+
+    async save(name: string, draft: RecordDraft) {
+      const entityType = aggregateRoot(name);
+
+      return databaseMutation(async () => {
+        try {
+          switch (draft.action) {
+            case "create":
+              return await entityRepository.createAggregateRoot(
+                entityType,
+                draft,
+                auth.accessibleBy(ability, "create").ofType(entityType.name),
+              );
+            case "update":
+              return await entityRepository.updateAggregateRoot(
+                entityType,
+                draft,
+                auth.accessibleBy(ability, "update").ofType(entityType.name),
+              );
+            default:
+              throw new Error("Unexpected save action.");
+          }
+        }
+        catch (error) {
+          if (error instanceof AggregateRootUnavailableError) {
+            throw new HTTPException(403, {
+              message: draft.action === "create" ? "Create denied." : "Update denied.",
+            });
+          }
+          throw error;
+        }
+      });
+    },
+
   };
 }

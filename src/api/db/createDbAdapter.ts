@@ -1,4 +1,4 @@
-import { PGlite, type Transaction } from "@electric-sql/pglite";
+import { PGlite, type Results, type Transaction } from "@electric-sql/pglite";
 import { pgDump } from "@electric-sql/pglite-tools/pg_dump";
 import { HTTPException } from "hono/http-exception";
 import type { ExecutionTrace, SqlTrace } from "../trace";
@@ -8,14 +8,19 @@ export function createDbAdapter(
   db: PGlite | Transaction,
   trace: ExecutionTrace,
   database?: PGlite,
-) {
+): DbAdapter {
+  function traceQuery(sql: string, params: unknown[] = []) {
+    const entry: SqlTrace = { sql, params: params as Value[] };
+    trace.sql.push(entry);
+    trace.steps.push({ kind: "sql", statement: entry });
+    return entry;
+  }
+
   async function query<T extends Record<string, unknown> = Record<string, unknown>>(
     sql: string,
     params: unknown[] = [],
   ) {
-    const entry: SqlTrace = { sql, params: params as Value[] };
-    trace.sql.push(entry);
-    trace.steps.push({ kind: "sql", statement: entry });
+    const entry = traceQuery(sql, params);
     try {
       return await db.query<T>(sql, params);
     }
@@ -25,18 +30,20 @@ export function createDbAdapter(
     }
   }
 
-  return {
+  const adapter: DbAdapter = {
     query,
-    async transaction<T>(work: () => Promise<T>) {
-      if ("rollback" in db) return work();
-      await query("BEGIN");
+    async transaction<T>(work: (adapter: DbAdapter) => Promise<T>) {
+      if ("rollback" in db) return work(adapter);
       try {
-        const result = await work();
-        await query("COMMIT");
+        const result = await db.transaction(async (tx) => {
+          traceQuery("BEGIN");
+          return work(createDbAdapter(tx, trace, db));
+        });
+        traceQuery("COMMIT");
         return result;
       }
       catch (error) {
-        await query("ROLLBACK");
+        traceQuery("ROLLBACK");
         throw error;
       }
     },
@@ -67,6 +74,7 @@ export function createDbAdapter(
       }
     },
   };
+  return adapter;
 }
 
 export async function databaseMutation<T>(work: () => Promise<T>) {
@@ -81,4 +89,11 @@ export async function databaseMutation<T>(work: () => Promise<T>) {
   }
 }
 
-export type DbAdapter = ReturnType<typeof createDbAdapter>;
+export interface DbAdapter {
+  query<T extends Record<string, unknown> = Record<string, unknown>>(
+    sql: string,
+    params?: unknown[],
+  ): Promise<Results<T>>;
+  transaction<T>(work: (adapter: DbAdapter) => Promise<T>): Promise<T>;
+  dump(): Promise<string>;
+}

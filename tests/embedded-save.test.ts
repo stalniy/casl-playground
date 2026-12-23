@@ -7,7 +7,7 @@ import { createDbAdapter } from "../src/api/db/createDbAdapter";
 import { entityRepository } from "../src/api/repositories/entity-repository";
 import { entitiesService } from "../src/api/services/entities";
 import { traceAuthorization } from "../src/api/services/authorization";
-import type { RecordDraft } from "../src/api/services/embedded-save";
+import type { CreateRecordDraft, EmbeddedRecordDraft, RecordDraft } from "../src/app/domain";
 import type { ExecutionTrace } from "../src/api/trace";
 
 describe("Embedded save", () => {
@@ -34,7 +34,7 @@ describe("Embedded save", () => {
         );
         return { service, trace };
       }
-      function section(parent: string, operations: RecordDraft[]) {
+      function section(parent: string, operations: EmbeddedRecordDraft[]) {
         const entity = model.entities.find(item => item.table === parent)!;
         const embedding = entity.embeddings![0];
         return { field: embedding.field, foreignKey: embedding.foreignKeys[0], operations };
@@ -51,7 +51,7 @@ describe("Embedded save", () => {
       throw error;
     }
   }
-  function project(name: string): RecordDraft {
+  function project(name: string): CreateRecordDraft {
     return { action: "create", data: { name, tenantId: "tenant-1", workspaceId: "platform", status: "active" } };
   }
 
@@ -206,7 +206,7 @@ describe("Embedded save", () => {
       { action: "update", key: { projectId: "atlas", userId: "alice" }, data: { userId: "bob" } },
       { action: "delete", key: { projectId: "beacon", userId: "alice" } },
       { action: "delete", key: { projectId: "missing", userId: "alice" } },
-    ] as RecordDraft[]) {
+    ] as EmbeddedRecordDraft[]) {
       await expect(service.save("Project", {
         action: "update",
         key: { id: "atlas" },
@@ -217,7 +217,7 @@ describe("Embedded save", () => {
       action: "update",
       key: { id: "platform" },
       children: [{ field: "members", foreignKey: 0, operations: [] }],
-    })).rejects.toThrow("Invalid embedded section");
+    })).rejects.toThrow("Invalid embedding");
   });
 
   it("denies child-only operations without parent update permission", async () => {
@@ -297,7 +297,7 @@ describe("Embedded save", () => {
     for (const operation of [
       { action: "create", data: { tenantId: "tenant-1", userId: "eli" } },
       { action: "delete", key: { projectId: "beacon", userId: "maya" } },
-    ] as RecordDraft[]) {
+    ] as EmbeddedRecordDraft[]) {
       await expect(denied.service.save("Project", {
         action: "update",
         key: { id: "beacon" },
@@ -368,12 +368,12 @@ describe("Embedded save", () => {
         } },
       ]);
       const eliService = entitiesService(records, dataModel, eliAbility, auth, "eli");
-      const membership = (op: RecordDraft) => ({
+      const membership = (op: EmbeddedRecordDraft) => ({
         field: "members",
         foreignKey: project.embeddings![0].foreignKeys[0],
         operations: [op],
       });
-      const projectSection = (op: RecordDraft) => ({
+      const projectSection = (op: EmbeddedRecordDraft) => ({
         field: "projects",
         foreignKey: workspace.embeddings!.find(item => item.field === "projects")!.foreignKeys[0],
         operations: [{ action: "update" as const, key: { id: "atlas" }, children: [membership(op)] }],

@@ -1,4 +1,4 @@
-import { type EntityType, type Row } from "../../app/domain";
+import type { RecordDraft, EmbeddedRecordDraft, EntityType, Row } from "../../app/domain";
 import type { DbAdapter } from "../db/createDbAdapter";
 import { quote } from "../db/postgres-schema";
 import type { EntitySchema } from "../domain/entity-schema";
@@ -13,79 +13,15 @@ export type RowWithPermissions = Row & {
   $permissions?: Record<"update" | "delete", boolean>;
 };
 
-export function entityRepository(adapter: DbAdapter, entitySchema: EntitySchema) {
-  const { query, transaction } = adapter;
-
-  function selectFields(
-    entityType: EntityType,
-    params: unknown[],
-    permissions?: PermissionPredicates,
-    alias = entityType.table,
-    path: string[] = [],
-  ): string {
-    const fields = [`${quote(alias)}.*`];
-    if (permissions) {
-      const update = permissions.update(alias, params.length);
-      params.push(...update.params);
-      const remove = permissions.delete(alias, params.length);
-      params.push(...remove.params);
-      fields.push(`jsonb_build_object('update', COALESCE((${update.sql}), false), 'delete', COALESCE((${remove.sql}), false)) AS "$permissions"`);
-    }
-
-    const nextPath = [...path, entityType.table];
-    for (const embedding of entityType.embeddings ?? []) {
-      const embeddedType = entitySchema.getEntityTypeOrThrow(embedding.entityTypeName);
-      if (nextPath.includes(embeddedType.table)) continue;
-      const childAlias = alias === "__embedded" ? "__child" : "__embedded";
-      const foreignKeys = embeddedType.foreignKeys
-        .filter(fk => embedding.foreignKeys.includes(fk.id));
-      const links = foreignKeys.map((fk) => {
-        const columns = fk.columns.map((column, i) =>
-          `${quote(childAlias)}.${quote(column)} = ${quote(alias)}.${quote(fk.targetColumns[i])}`);
-        return `(${columns.join(" AND ")})`;
-      }).join(" OR ");
-      const childFields = selectFields(
-        embeddedType,
-        params,
-        undefined,
-        childAlias,
-        nextPath,
-      );
-      const order = embeddedType.key.map(key => `${quote(childAlias)}.${quote(key)}`).join(", ");
-      fields.push(`(SELECT COALESCE(json_agg("__embedded_row".*), '[]'::json)
-        FROM (
-          SELECT ${childFields}
-          FROM ${quote(embeddedType.table)} AS ${quote(childAlias)}
-          WHERE ${links}
-          ORDER BY ${order}
-        ) AS "__embedded_row") AS ${quote(embedding.field)}`);
-    }
-    return fields.join(", ");
+export class AggregateRootUnavailableError extends Error {
+  constructor(entityType: EntityType) {
+    super(`${entityType.name}: Record unavailable.`);
+    this.name = "AggregateRootUnavailableError";
   }
+}
 
-  const proposedQuery = (
-    entity: EntityType,
-    current: Row,
-    data: Row,
-    predicate: RecordPredicate,
-  ) => {
-    const key = keyWhere(entity, current, "__current", 1);
-    const params: unknown[] = [recordJson(entity, data), ...key.params];
-    const before = predicate("__current", params.length);
-    params.push(...before.params);
-    const after = predicate(entity.table, params.length);
-    params.push(...after.params);
-    return {
-      sql: `SELECT ${quote(entity.table)}.*
-FROM ${quote(entity.table)} AS "__current"
-CROSS JOIN LATERAL jsonb_populate_record("__current", $1::jsonb) AS ${quote(entity.table)}
-WHERE ${key.sql} AND (${before.sql}) AND (${after.sql})`,
-      params,
-    };
-  };
-
+export function entityRepository(db: DbAdapter, entitySchema: EntitySchema) {
   return {
-    transaction,
     async find(
       entityType: EntityType,
       key: Row,
@@ -95,8 +31,8 @@ WHERE ${key.sql} AND (${before.sql}) AND (${after.sql})`,
       const keyFilter = keyWhere(entityType, key);
       const filter = where?.(entityType.table, keyFilter.params.length);
       const params = [...keyFilter.params, ...(filter?.params ?? [])];
-      const fields = selectFields(entityType, params, permissionsField);
-      const { rows } = await query<RowWithPermissions>(
+      const fields = selectFields(entitySchema, entityType, params, permissionsField);
+      const { rows } = await db.query<RowWithPermissions>(
         `SELECT ${fields} FROM ${quote(entityType.table)} WHERE ${keyFilter.sql}${filter ? ` AND (${filter.sql})` : ""}`,
         params,
       );
@@ -109,12 +45,12 @@ WHERE ${key.sql} AND (${before.sql}) AND (${after.sql})`,
     ): Promise<RowWithPermissions[]> {
       const filter = where(entityType.table, 0);
       const params = [...filter.params];
-      const fields = selectFields(entityType, params, permissionsField);
-      const { rows } = await query<RowWithPermissions>(
-        `SELECT ${fields} ` +
-        `FROM ${quote(entityType.table)} ` +
-        `WHERE ${filter.sql} ` +
-        `ORDER BY ${entityType.key.map(quote).join(", ")}`,
+      const fields = selectFields(entitySchema, entityType, params, permissionsField);
+      const { rows } = await db.query<RowWithPermissions>(
+        `SELECT ${fields} `
+        + `FROM ${quote(entityType.table)} `
+        + `WHERE ${filter.sql} `
+        + `ORDER BY ${entityType.key.map(quote).join(", ")}`,
         params,
       );
       return rows;
@@ -128,14 +64,14 @@ WHERE ${key.sql} AND (${before.sql}) AND (${after.sql})`,
             values[column.name] = null;
             return;
           }
-          const { rows } = await query<Row>(`SELECT ${column.defaultValue} AS value`);
+          const { rows } = await db.query<Row>(`SELECT ${column.defaultValue} AS value`);
           values[column.name] = rows[0].value;
         });
 
       await Promise.all(defaultValues);
       return values;
     },
-    async insert(entityType: EntityType, data: Row, where?: RecordPredicate) {
+    async create(entityType: EntityType, data: Row, where?: RecordPredicate) {
       const fields = entityFields(entityType, data);
 
       if (!fields.length) {
@@ -144,18 +80,18 @@ WHERE ${key.sql} AND (${before.sql}) AND (${after.sql})`,
 
       if (where) {
         const filter = where(entityType.table, 1);
-        const { rows } = await query<Row>(
-          `INSERT INTO ${quote(entityType.table)} (${fields.map(quote).join(", ")}) ` +
-          `SELECT ${fields.map(field => `${quote(entityType.table)}.${quote(field)}`).join(", ")} ` +
-          `FROM jsonb_populate_record(NULL::${quote(entityType.table)}, $1::jsonb) AS ${quote(entityType.table)} ` +
-          `WHERE ${filter.sql} ` +
-          `RETURNING *`,
+        const { rows } = await db.query<Row>(
+          `INSERT INTO ${quote(entityType.table)} (${fields.map(quote).join(", ")}) `
+          + `SELECT ${fields.map(field => `${quote(entityType.table)}.${quote(field)}`).join(", ")} `
+          + `FROM jsonb_populate_record(NULL::${quote(entityType.table)}, $1::jsonb) AS ${quote(entityType.table)} `
+          + `WHERE ${filter.sql} `
+          + `RETURNING *`,
           [recordJson(entityType, data), ...filter.params],
         );
         return rows[0];
       }
 
-      const { rows } = await query<Row>(
+      const { rows } = await db.query<Row>(
         `INSERT INTO ${quote(entityType.table)} ${fields.length ? `(${fields.map(quote).join(", ")}) VALUES (${fields.map((_, i) => `$${i + 1}`).join(", ")})` : "DEFAULT VALUES"} RETURNING *`,
         fields.map(field => data[field]),
       );
@@ -168,15 +104,15 @@ WHERE ${key.sql} AND (${before.sql}) AND (${after.sql})`,
 
       const initialParamOffset = predicate ? 1 : fields.length;
       const key = keyWhere(entityType, current, entityType.table, initialParamOffset);
-      let sql = `UPDATE ${quote(entityType.table)} ` +
-        `SET ${fields.map((field, i) => `${quote(field)} = ${predicate ? `"__proposed".${quote(field)}` : `$${i + 1}`}`).join(", ")} ` +
-        (predicate ? 'FROM "__proposed" ' : '') +
-        `WHERE ${key.sql} ` +
-        `RETURNING ${quote(entityType.table)}.*`;
+      const sql = `UPDATE ${quote(entityType.table)} `
+        + `SET ${fields.map((field, i) => `${quote(field)} = ${predicate ? `"__proposed".${quote(field)}` : `$${i + 1}`}`).join(", ")} `
+        + (predicate ? "FROM \"__proposed\" " : "")
+        + `WHERE ${key.sql} `
+        + `RETURNING ${quote(entityType.table)}.*`;
 
       if (predicate) {
         const proposed = proposedQuery(entityType, current, data, predicate);
-        const { rows } = await query<Row>(
+        const { rows } = await db.query<Row>(
           `WITH "__proposed" AS (${proposed.sql})\n${sql}`,
           proposed.params,
         );
@@ -184,7 +120,7 @@ WHERE ${key.sql} AND (${before.sql}) AND (${after.sql})`,
         return rows[0];
       }
 
-      const { rows } = await query<Row>(
+      const { rows } = await db.query<Row>(
         sql,
         [...fields.map(field => data[field]), ...key.params],
       );
@@ -194,16 +130,262 @@ WHERE ${key.sql} AND (${before.sql}) AND (${after.sql})`,
     async remove(entity: EntityType, row: Row, where?: RecordPredicate) {
       const key = keyWhere(entity, row);
       const filter = where?.(entity.table, key.params.length);
-      const { rows } = await query<Row>(
+      const { rows } = await db.query<Row>(
         `DELETE FROM ${quote(entity.table)} WHERE ${key.sql}${filter ? ` AND (${filter.sql})` : ""} RETURNING *`,
         [...key.params, ...filter?.params ?? []],
       );
       return rows[0];
     },
+
+    async createAggregateRoot(
+      entityType: EntityType,
+      draft: RecordDraft,
+      where?: RecordPredicate,
+    ): Promise<Row> {
+      return db.transaction(async (dbInTx) => {
+        if (draft.action !== "create") throw new Error("Expected a create draft.");
+        validateDraft(entitySchema, entityType, draft);
+        const records = entityRepository(dbInTx, entitySchema);
+        const supplied = draft.data ?? {};
+        const data = await records.defaults(entityType, supplied);
+        for (const column of entityType.columns) {
+          const value = data[column.name];
+          if (!(column.name in supplied) && /^jsonb?$/.test(column.type) && typeof value === "string")
+            data[column.name] = JSON.stringify(value);
+        }
+        const created = await records.create(entityType, data, where);
+        const root = created && await records.find(entityType, created, where);
+        if (!root) {
+          throw new AggregateRootUnavailableError(entityType);
+        }
+        await saveChildren(records, entitySchema, entityType, root, draft);
+        const saved = await records.find(entityType, root);
+        if (!saved) throw new Error(`${entityType.name}: Record unavailable.`);
+        return saved;
+      });
+    },
+
+    async updateAggregateRoot(
+      entityType: EntityType,
+      draft: RecordDraft,
+      where?: RecordPredicate,
+    ): Promise<Row> {
+      return db.transaction(async (dbInTx) => {
+        if (draft.action !== "update") throw new Error("Expected an update draft.");
+        validateDraft(entitySchema, entityType, draft);
+        const records = entityRepository(dbInTx, entitySchema);
+        const current = await records.find(entityType, draft.key, where);
+        if (!current) throw new AggregateRootUnavailableError(entityType);
+        const data = updateValues(entityType, current, draft.data ?? {}, false);
+        const updated = await records.update(entityType, current, data, where);
+        const root = Object.keys(data).length && updated
+          ? await records.find(entityType, updated, where)
+          : updated;
+        if (!root) {
+          throw new AggregateRootUnavailableError(entityType);
+        }
+        assertUnchangedKeys(entityType, current, root, false);
+        await saveChildren(records, entitySchema, entityType, root, draft);
+        const saved = await records.find(entityType, root);
+        if (!saved) throw new Error(`${entityType.name}: Record unavailable.`);
+        return saved;
+      });
+    },
   };
 }
 
 export type EntityRepository = ReturnType<typeof entityRepository>;
+
+function selectFields(
+  entitySchema: EntitySchema,
+  entityType: EntityType,
+  params: unknown[],
+  permissions?: PermissionPredicates,
+  alias = entityType.table,
+  path: string[] = [],
+): string {
+  const fields = [`${quote(alias)}.*`];
+  if (permissions) {
+    const update = permissions.update(alias, params.length);
+    params.push(...update.params);
+    const remove = permissions.delete(alias, params.length);
+    params.push(...remove.params);
+    fields.push(`jsonb_build_object('update', COALESCE((${update.sql}), false), 'delete', COALESCE((${remove.sql}), false)) AS "$permissions"`);
+  }
+
+  const nextPath = [...path, entityType.table];
+  for (const embedding of entityType.embeddings ?? []) {
+    const embeddedType = entitySchema.getEntityTypeOrThrow(embedding.entityTypeName);
+    if (nextPath.includes(embeddedType.table)) continue;
+    const childAlias = alias === "__embedded" ? "__child" : "__embedded";
+    const foreignKeys = embeddedType.foreignKeys
+      .filter(fk => embedding.foreignKeys.includes(fk.id));
+    const links = foreignKeys.map((fk) => {
+      const columns = fk.columns.map((column, i) =>
+        `${quote(childAlias)}.${quote(column)} = ${quote(alias)}.${quote(fk.targetColumns[i])}`);
+      return `(${columns.join(" AND ")})`;
+    }).join(" OR ");
+    const childFields = selectFields(
+      entitySchema,
+      embeddedType,
+      params,
+      undefined,
+      childAlias,
+      nextPath,
+    );
+    const order = embeddedType.key.map(key => `${quote(childAlias)}.${quote(key)}`).join(", ");
+    fields.push(`(SELECT COALESCE(json_agg("__embedded_row".*), '[]'::json)
+        FROM (
+          SELECT ${childFields}
+          FROM ${quote(embeddedType.table)} AS ${quote(childAlias)}
+          WHERE ${links}
+          ORDER BY ${order}
+        ) AS "__embedded_row") AS ${quote(embedding.field)}`);
+  }
+  return fields.join(", ");
+}
+
+const proposedQuery = (
+  entity: EntityType,
+  current: Row,
+  data: Row,
+  predicate: RecordPredicate,
+) => {
+  const key = keyWhere(entity, current, "__current", 1);
+  const params: unknown[] = [recordJson(entity, data), ...key.params];
+  const before = predicate("__current", params.length);
+  params.push(...before.params);
+  const after = predicate(entity.table, params.length);
+  params.push(...after.params);
+  return {
+    sql: `SELECT ${quote(entity.table)}.*
+FROM ${quote(entity.table)} AS "__current"
+CROSS JOIN LATERAL jsonb_populate_record("__current", $1::jsonb) AS ${quote(entity.table)}
+WHERE ${key.sql} AND (${before.sql}) AND (${after.sql})`,
+    params,
+  };
+};
+
+function resolveEmbeddedOperations(
+  entitySchema: EntitySchema,
+  entityType: EntityType,
+  draft: RecordDraft,
+) {
+  return (draft.children ?? []).map((childDraft) => {
+    const embedding = entityType.embeddings?.find(item =>
+      item.field === childDraft.field && item.foreignKeys.includes(childDraft.foreignKey));
+    const child = embedding
+      ? entitySchema.getEntityTypeOrThrow(embedding.entityTypeName)
+      : undefined;
+    const fk = child?.foreignKeys.find(item =>
+      item.id === childDraft.foreignKey && item.target === entityType.table);
+    if (!child || !fk) {
+      throw new Error(`Invalid embedding for field ${childDraft.field} with foreign key ${childDraft.foreignKey} on ${entityType.name}.`);
+    }
+    return { child, fk, operations: childDraft.operations };
+  });
+}
+
+function validateDraft(
+  entitySchema: EntitySchema,
+  entityType: EntityType,
+  draft: EmbeddedRecordDraft,
+) {
+  if (draft.action !== "create") keyWhere(entityType, draft.key);
+  if (draft.action === "delete") return;
+  const result = entitySchema.getRecordSchema(entityType.name).safeParse(draft.data ?? {});
+  if (!result.success) {
+    throw new Error(`${entityType.name}: ${result.error.issues.map(issue => issue.message).join(", ")}`);
+  }
+  for (const { child, operations } of resolveEmbeddedOperations(entitySchema, entityType, draft)) {
+    for (const operation of operations) {
+      if (draft.action === "create" && operation.action !== "create") {
+        throw new Error("New records can only contain new embedded records.");
+      }
+      validateDraft(entitySchema, child, operation);
+    }
+  }
+}
+
+function immutableFields(entityType: EntityType, embedded: boolean) {
+  const immutable = new Set(entityType.key);
+  if (embedded) {
+    for (const fk of entityType.foreignKeys)
+      for (const column of fk.columns) immutable.add(column);
+  }
+  return immutable;
+}
+
+function assertUnchangedKeys(entityType: EntityType, current: Row, data: Row, embedded: boolean) {
+  for (const field of immutableFields(entityType, embedded)) {
+    if (field in data && !sameKeyValue(data[field], current[field])) {
+      throw new Error(`${entityType.name}: ${embedded ? "Embedded primary and foreign keys" : "Primary keys"} cannot be changed.`);
+    }
+  }
+}
+
+function updateValues(entityType: EntityType, current: Row, data: Row, embedded: boolean) {
+  assertUnchangedKeys(entityType, current, data, embedded);
+  const immutable = immutableFields(entityType, embedded);
+  return Object.fromEntries(entityFields(entityType, data)
+    .filter(field => !immutable.has(field))
+    .map(field => [field, data[field]]));
+}
+
+async function saveChildren(
+  repo: Pick<EntityRepository, "create" | "find" | "update" | "remove">,
+  entitySchema: EntitySchema,
+  entityType: EntityType,
+  parent: Row,
+  draft: RecordDraft,
+) {
+  const children = resolveEmbeddedOperations(entitySchema, entityType, draft);
+  for (const { child, fk, operations } of children) {
+    const values = fk.targetColumns.map(column => parent[column]);
+    const link: RecordPredicate = (alias, offset) => ({
+      sql: fk.columns.map((column, i) =>
+        `${quote(alias)}.${quote(column)} = $${offset + i + 1}`).join(" AND "),
+      params: values,
+    });
+    for (const operation of operations) {
+      const unavailable = () => new Error(`${child.name}: Record unavailable.`);
+      if (values.some(value => value == null)) throw unavailable();
+      if (operation.action === "delete") {
+        if (!await repo.remove(child, operation.key, link)) throw unavailable();
+        continue;
+      }
+      let row: Row | undefined;
+      let current: Row | undefined;
+      if (operation.action === "create") {
+        const data = { ...operation.data };
+        fk.columns.forEach((column, i) => {
+          data[column] = values[i];
+        });
+        row = await repo.create(child, data, link);
+      }
+      else {
+        current = await repo.find(child, operation.key, link);
+        if (!current) throw unavailable();
+        const data = updateValues(child, current, operation.data ?? {}, true);
+        row = await repo.update(child, current, data, link);
+      }
+      if (!row) throw unavailable();
+      const linked = await repo.find(child, row, link);
+      if (!linked) throw unavailable();
+      if (current) assertUnchangedKeys(child, current, linked, true);
+      await saveChildren(repo, entitySchema, child, linked, operation);
+    }
+  }
+}
+
+function sameKeyValue(left: unknown, right: unknown) {
+  if (left === right) return true;
+  if (left == null || right == null) return false;
+  if (typeof left === "object" || typeof right === "object") {
+    return JSON.stringify(left) === JSON.stringify(right);
+  }
+  return String(left) === String(right);
+}
 
 function keyWhere(entity: EntityType, key: Row, alias = entity.table, offset = 0) {
   if (entity.key.some(field => key[field] === undefined || key[field] === null)) {
@@ -215,11 +397,12 @@ function keyWhere(entity: EntityType, key: Row, alias = entity.table, offset = 0
   };
 }
 
+const JSON_TYPES = new Set(["json", "jsonb"]);
 function recordJson(entityType: EntityType, data: Row) {
   const values = { ...data };
   for (const column of entityType.columns) {
     const value = values[column.name];
-    if (/^jsonb?$/.test(column.type) && typeof value === "string")
+    if (JSON_TYPES.has(column.type) && typeof value === "string")
       values[column.name] = JSON.parse(value);
   }
   return JSON.stringify(values, (_, value: unknown) => {
@@ -233,6 +416,5 @@ function recordJson(entityType: EntityType, data: Row) {
 
 function entityFields(entityType: EntityType, data: Row) {
   const knownColumns = new Set(entityType.columns.map(column => column.name));
-
   return Object.keys(data).filter(field => knownColumns.has(field));
 }

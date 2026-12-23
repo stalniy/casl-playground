@@ -72,6 +72,25 @@ describe(RecordForm.name, () => {
     });
   });
 
+  it("serializes explicit primary key values as data when creating records", () => {
+    const form = new RecordForm(entities, entities[0]);
+    const data = new FormData();
+    data.set("tenant", "a");
+    data.set("code", "one");
+    const section = form.root.sections[0];
+    form.add(form.root, section);
+    data.set(fieldName(section.nodes[0], "id"), "new-member");
+    expect(form.draft(data)).toEqual({
+      action: "create",
+      data: key,
+      children: [{ field: "members", foreignKey: 1, operations: [{
+        action: "create",
+        data: { id: "new-member" },
+        children: [],
+      }] }],
+    });
+  });
+
   it("serializes array fields and preserves invalid numeric input for validation", () => {
     const entity: EntityType = {
       ...parent,

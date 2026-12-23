@@ -1,10 +1,46 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { Hono } from "hono";
+import { HTTPException } from "hono/http-exception";
 import { createApi } from "../src/api/routes";
+import { registerEntities } from "../src/api/routes/entities";
+import type { Environment } from "../src/api/context";
 import { PostgresSessions } from "../src/api/db/postgres-sessions";
 import { postgresDefaultSql, readonlyDefaultSql } from "../src/api/db/postgres-schema";
 import type { ExecutionTrace } from "../src/api/trace";
 
 describe("PostgreSQL API", () => {
+  it("validates action-specific keys for root and embedded save operations", async () => {
+    const api = new Hono<Environment>();
+    const useAuthorized = vi.fn(async (): Promise<never> => {
+      throw new HTTPException(403);
+    });
+    registerEntities(api, useAuthorized);
+    const save = (draft: unknown) => api.request("/entities/Project", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(draft),
+    });
+    const deletion = { action: "delete", key: { id: "atlas" } };
+    expect((await save(deletion)).status).toBe(400);
+    for (const invalid of [{ action: "create", key: { id: "atlas" } }, { action: "update" }]) {
+      expect((await save(invalid)).status).toBe(400);
+      expect((await save({
+        action: "update",
+        key: { id: "atlas" },
+        children: [{ field: "members", foreignKey: 1, operations: [invalid] }],
+      })).status).toBe(400);
+    }
+    expect(useAuthorized).not.toHaveBeenCalled();
+    expect((await save({ action: "create", data: { id: "atlas" } })).status).toBe(403);
+    const update = {
+      action: "update",
+      key: { id: "atlas" },
+      children: [{ field: "members", foreignKey: 1, operations: [deletion] }],
+    };
+    expect((await save(update)).status).toBe(403);
+    expect(useAuthorized).toHaveBeenCalledTimes(2);
+  });
+
   it("runs PostgreSQL requests and restores the exported SQL", async () => {
     const sessions = new PostgresSessions();
     const api = createApi("/api", sessions);

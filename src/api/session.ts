@@ -50,7 +50,6 @@ async function requestServices(
       cache.entitySchema,
       ability,
       auth,
-      currentUserId,
     ),
   };
 }

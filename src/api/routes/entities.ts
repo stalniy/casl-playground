@@ -2,19 +2,25 @@ import { z } from "zod";
 import type { Api } from "../context";
 import type { UseSession } from "../session";
 import { body, validate } from "../validation";
-import type { RecordDraft, Row } from "../../app/domain";
+import type { EmbeddedRecordDraft, RecordDraft, Row } from "../../app/domain";
 
 const rowSchema = z.record(z.string(), z.json());
-const recordDraft: z.ZodType<RecordDraft> = z.lazy(() => z.strictObject({
-  action: z.enum(["create", "update", "delete"]),
-  key: rowSchema.optional(),
+const draftFields = {
   data: rowSchema.optional(),
-  children: z.array(z.strictObject({
+  children: z.lazy(() => z.array(z.strictObject({
     field: z.string(),
     foreignKey: z.number().int(),
-    operations: z.array(recordDraft),
-  })).optional(),
-}));
+    operations: z.array(embeddedRecordDraft),
+  }))).optional(),
+};
+const recordDraft: z.ZodType<RecordDraft> = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("create"), ...draftFields }),
+  z.strictObject({ action: z.literal("update"), key: rowSchema, ...draftFields }),
+]);
+const embeddedRecordDraft: z.ZodType<EmbeddedRecordDraft> = z.union([
+  recordDraft,
+  z.strictObject({ action: z.literal("delete"), key: rowSchema }),
+]);
 
 const keySchema = z.string().transform((raw) => {
   try {
