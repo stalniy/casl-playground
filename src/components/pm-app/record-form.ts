@@ -1,6 +1,6 @@
 import type { Column, EntityType, ForeignKey, RecordDraft, Row, Value } from "../../app/domain";
 import { recordKey } from "../../utils";
-import { matchesReference } from "./references";
+import { embeddedRows, matchesReference } from "./references";
 
 export type FormNode = {
   id: number;
@@ -26,7 +26,6 @@ export class RecordForm {
 
   constructor(
     private readonly entities: EntityType[],
-    private readonly records: Record<string, Row[]>,
     entity: EntityType,
     row?: Row,
   ) {
@@ -58,7 +57,7 @@ export class RecordForm {
       if (nextPath.includes(child.table)) continue;
       for (const fk of child.foreignKeys.filter(item => embedding.foreignKeys.includes(item.id))) {
         const records = row
-          ? (this.records[child.table] ?? []).filter(candidate =>
+          ? embeddedRows(row, embedding.field).filter(candidate =>
               matchesReference(fk, candidate, entity, row))
           : [];
         node.sections.push({

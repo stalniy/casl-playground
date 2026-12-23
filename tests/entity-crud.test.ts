@@ -30,7 +30,7 @@ CREATE TABLE children (id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text, name
       can("update", "Child");
       can("create", "Child");
       return entitiesService(
-        entityRepository(adapter),
+        entityRepository(adapter, model),
         model,
         build(),
         traceAuthorization("abac", trace, model),

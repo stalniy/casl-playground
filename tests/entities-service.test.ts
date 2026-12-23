@@ -47,7 +47,7 @@ describe("Entity authorization", () => {
       const builder = new AbilityBuilder(createMongoAbility);
       rules(builder);
       const service = entitiesService(
-        entityRepository(createDbAdapter(db, trace)),
+        entityRepository(createDbAdapter(db, trace), model),
         model,
         builder.build(),
         traceAuthorization(scenario, trace, model),
@@ -176,6 +176,85 @@ describe("Entity authorization", () => {
     });
     expect(trace.sql).toHaveLength(2);
     expect(trace.sql[1].params).toEqual(["nullable", "a", "Allowed", "published"]);
+  });
+
+  it("loads complete aggregate embeddings using only root permissions", async () => {
+    await using fixture = await setup(({ can }) => {
+      can("read", "Document", { tenant: "a" });
+      can("update", "Document", { title: "Allowed" });
+    }, "rebac", `
+      ALTER TABLE documents ADD UNIQUE (tenant, title);
+      CREATE TABLE notes (
+        code text PRIMARY KEY, document_id text REFERENCES documents(id),
+        tenant text, title text, visible boolean NOT NULL,
+        FOREIGN KEY (tenant, title) REFERENCES documents(tenant, title)
+      );
+      COMMENT ON TABLE documents IS '@embed(document_grants as grants, notes as notes)';
+      COMMENT ON TABLE document_grants IS '@embed(grant_tags as tags)';
+      INSERT INTO documents (id, title) VALUES ('empty', 'Empty');
+      INSERT INTO document_grants VALUES ('allowed', 'bob'), ('allowed', 'hidden');
+      INSERT INTO notes VALUES
+        ('both', 'allowed', 'a', 'Allowed', true),
+        ('composite', NULL, 'a', 'Allowed', true),
+        ('hidden', 'allowed', NULL, NULL, false),
+        ('unrelated', 'blocked', NULL, NULL, true);
+      ALTER TABLE notes ADD previous text REFERENCES notes(code);
+      COMMENT ON TABLE notes IS '@embed(notes as history)';
+    `);
+    const { service, trace } = fixture;
+    const rows = await service.list("Document");
+    expect(rows).toEqual([
+      expect.objectContaining({
+        id: "allowed",
+        $permissions: { update: true, delete: false },
+        grants: [
+          {
+            document_id: "allowed",
+            user_id: "alice",
+            tags: [{ document_id: "allowed", user_id: "alice", tag: "edit" }],
+          },
+          { document_id: "allowed", user_id: "bob", tags: [] },
+          { document_id: "allowed", user_id: "hidden", tags: [] },
+        ],
+        notes: [
+          {
+            code: "both",
+            document_id: "allowed",
+            tenant: "a",
+            title: "Allowed",
+            visible: true,
+            previous: null,
+          },
+          {
+            code: "composite",
+            document_id: null,
+            tenant: "a",
+            title: "Allowed",
+            visible: true,
+            previous: null,
+          },
+          {
+            code: "hidden",
+            document_id: "allowed",
+            tenant: null,
+            title: null,
+            visible: false,
+            previous: null,
+          },
+        ],
+      }),
+      expect.objectContaining({ id: "empty", grants: [], notes: [] }),
+    ]);
+    expect(trace.sql).toHaveLength(1);
+    expect(trace.sql[0].sql).toContain("json_agg");
+    expect(await service.get("Document", { id: "allowed" })).toEqual(rows[0]);
+    expect(trace.sql).toHaveLength(2);
+    expect(trace.authorization.every(item => item.subject === "Document")).toBe(true);
+    await expect(service.list("DocumentGrant")).rejects.toMatchObject({ status: 400 });
+    await expect(service.get("document_grants", { document_id: "allowed", user_id: "alice" }))
+      .rejects.toMatchObject({ status: 400 });
+    await expect(service.delete("Note", { code: "both" })).rejects.toMatchObject({ status: 400 });
+    expect(trace.sql).toHaveLength(2);
   });
 
   it("executes relational deletes in SQL without a runtime object check", async () => {

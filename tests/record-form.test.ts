@@ -31,8 +31,9 @@ describe(RecordForm.name, () => {
     { ...parent, foreignKeys: [{ id: 2, columns: ["lead"], target: "members", targetColumns: ["id"], unique: false }] },
     child,
   ];
-  const row = { tenant: "a", code: "one" };
-  const records = {
+  const key = { tenant: "a", code: "one" };
+  const row = {
+    ...key,
     members: [
       { id: "included", tenant: "a", team: "one", score: 1 },
       { id: "other-tenant", tenant: "b", team: "one", score: 2 },
@@ -41,7 +42,7 @@ describe(RecordForm.name, () => {
   };
 
   it("matches every column of a reference and stops embedding cycles for existing and added rows", () => {
-    const form = new RecordForm(entities, records, entities[0], row);
+    const form = new RecordForm(entities, entities[0], row);
     const section = form.root.sections[0];
     expect(section.nodes.map(node => node.row?.id)).toEqual(["included"]);
     expect(section.nodes[0].sections).toEqual([]);
@@ -52,7 +53,7 @@ describe(RecordForm.name, () => {
   });
 
   it("preserves restricted references and sends only changed values beneath an unchanged parent", () => {
-    const form = new RecordForm(entities, records, entities[0], row);
+    const form = new RecordForm(entities, entities[0], row);
     const member = form.root.sections[0].nodes[0];
     const data = new FormData();
     data.set("tenant", "a");
@@ -61,7 +62,7 @@ describe(RecordForm.name, () => {
     data.set(fieldName(member, "score"), "4");
     expect(form.draft(data)).toEqual({
       action: "update",
-      key: row,
+      key,
       children: [{ field: "members", foreignKey: 1, operations: [{
         action: "update",
         key: { id: "included" },
@@ -77,7 +78,7 @@ describe(RecordForm.name, () => {
       columns: [...parent.columns, column("scores", "integer[]"), column("ratio", "double precision"), column("payload", "jsonb")],
       embeddings: [],
     };
-    const form = new RecordForm([entity], {}, entity, {
+    const form = new RecordForm([entity], entity, {
       ...row,
       scores: [1],
       ratio: 1.5,
@@ -91,7 +92,7 @@ describe(RecordForm.name, () => {
   });
 
   it("omits discarded new children and sends explicit deletes for removed existing children", () => {
-    const form = new RecordForm(entities, records, entities[0], row);
+    const form = new RecordForm(entities, entities[0], row);
     const section = form.root.sections[0];
     form.add(form.root, section);
     section.nodes.forEach((node) => {

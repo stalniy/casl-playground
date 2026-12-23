@@ -219,7 +219,6 @@ export class DynamicApp extends LitElement {
     this.mutation = mutation;
     this.#form = mutation && new RecordForm(
       this.view!.entities,
-      this.view!.records,
       mutation.entity,
       mutation.row,
     );
@@ -522,7 +521,7 @@ export class DynamicApp extends LitElement {
                                 </button>
                                 <button
                                   aria-label="Edit ${entity.name}"
-                                  ?disabled=${!this.#can("update", entity, row) && !entity.embeddings?.length}
+                                  ?disabled=${!this.#can("update", entity, row)}
                                   @click=${() => this.#open({ entity, row })}
                                 >
                                   ${icon("edit")}

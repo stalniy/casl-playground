@@ -30,14 +30,22 @@ export function entitiesService(
     delete: auth.accessibleBy(ability, "delete").ofType(name),
   });
 
+  function aggregateRoot(name: string) {
+    const entity = entitySchema.getEntityTypeOrThrow(name);
+    if (entitySchema.isEmbeddedEntity(entity.name))
+      throw new HTTPException(400, { message: "Embedded records must be accessed through their aggregate root." });
+    return entity;
+  }
+
   return {
     // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Save is not implemented yet.
     async save(name: string, draft: RecordDraft) {
+      const entityType = aggregateRoot(name);
       throw new Error("Not implemented");
     },
 
     async list(name: string) {
-      const entityType = entitySchema.getEntityTypeOrThrow(name);
+      const entityType = aggregateRoot(name);
       return entityRepository.list(
         entityType,
         auth.accessibleBy(ability, "read").ofType(entityType.name),
@@ -46,7 +54,7 @@ export function entitiesService(
     },
 
     async get(name: string, key: Row) {
-      const entityType = entitySchema.getEntityTypeOrThrow(name);
+      const entityType = aggregateRoot(name);
       const row = await entityRepository.find(
         entityType,
         key,
@@ -58,21 +66,18 @@ export function entitiesService(
     },
 
     async delete(name: string, key: Row) {
-      const entityType = entitySchema.getEntityTypeOrThrow(name);
-      await entityRepository.transaction(async () => {
-        if (!hasRelationalConditions("delete", entityType)) {
-          const row = await entityRepository.find(entityType, key);
-          if (!row) throw new HTTPException(404, { message: "Record not found." });
-          if (!check("delete", entityType, row))
-            throw new HTTPException(403, { message: "Delete denied." });
-        }
-
-        const isRemoved = await entityRepository.remove(entityType, key, auth.accessibleBy(ability, "delete").ofType(entityType.name));
-        if (!isRemoved) {
+      const entityType = aggregateRoot(name);
+      if (!hasRelationalConditions("delete", entityType)) {
+        const row = await entityRepository.find(entityType, key);
+        if (!row) throw new HTTPException(404, { message: "Record not found." });
+        if (!check("delete", entityType, row))
           throw new HTTPException(403, { message: "Delete denied." });
-        }
-      });
-      return null;
+      }
+
+      const isRemoved = await entityRepository.remove(entityType, key, auth.accessibleBy(ability, "delete").ofType(entityType.name));
+      if (!isRemoved) {
+        throw new HTTPException(403, { message: "Delete denied." });
+      }
     },
   };
 }

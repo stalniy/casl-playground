@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-lit/pure";
 import type { EntityType, ForeignKey } from "../../src/app/domain";
 import { DynamicApp, type DynamicView } from "../../src/components/pm-app/dynamic-app";
+import { indexAggregateRecords } from "../../src/components/pm-app/references";
 
 function entity(name: string, table: string, fields: string[], key = ["id"]): EntityType {
   return {
@@ -56,16 +57,24 @@ function setup() {
   ];
   const user = { id: "alice", name: "Alice", role: "projectAdmin", tenantId: "tenant-1" };
   const request = vi.fn<DynamicView["request"]>();
+  const schema = { entities: [project, membership, note, audit], rootEntityTypes: [project] };
+  const records = indexAggregateRecords(schema, {
+    projects: [{
+      id: "atlas",
+      name: "Atlas API",
+      members: [{
+        projectId: "atlas",
+        userId: "alice",
+        audit: null,
+        history: [{ code: "entry", projectId: "atlas", userId: "alice", previous: null }],
+      }],
+      notes: [{ code: "note", source: "atlas", target: "atlas" }],
+    }],
+  });
   const screen = render(html`<casl-dynamic-app .view=${{
     active: true,
-    entities: [project, membership, note, audit],
-    rootEntityTypes: [project],
-    records: {
-      projects: [{ id: "atlas", name: "Atlas API" }],
-      project_memberships: [{ projectId: "atlas", userId: "alice", audit: null }],
-      notes: [{ code: "note", source: "atlas", target: "atlas" }],
-      audit_entries: [{ code: "entry", projectId: "atlas", userId: "alice", previous: null }],
-    },
+    ...schema,
+    records,
     users: [user],
     user,
     ability: createMongoAbility([{ action: "manage", subject: "Project" }]),

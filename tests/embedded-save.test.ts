@@ -26,7 +26,7 @@ describe("Embedded save", () => {
         else builder.can("manage", "all");
         const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
         const service = entitiesService(
-          entityRepository(createDbAdapter(db, trace)),
+          entityRepository(createDbAdapter(db, trace), model),
           model,
           builder.build(),
           traceAuthorization("rebac", trace, model),
@@ -97,7 +97,7 @@ describe("Embedded save", () => {
     expect(trace.authorization.every(item => item.subject !== "ProjectMembership")).toBe(true);
   });
 
-  it("loads embedded rows through readable parents and rejects standalone mutations", async () => {
+  it("loads embedded rows through readable aggregate roots and rejects standalone operations", async () => {
     await using fixture = await setup();
     const { service, trace } = fixture.context(({ can, cannot }) => {
       can(["read", "update"], "Project", { id: "atlas" });
@@ -106,17 +106,20 @@ describe("Embedded save", () => {
       can(["update", "delete"], "ProjectMembership");
     });
     const key = { projectId: "atlas", userId: "alice" };
-    expect(await service.list("ProjectMembership")).toEqual([
-      expect.objectContaining({ ...key, $permissions: { update: true, delete: true } }),
-      expect.objectContaining({ projectId: "beacon", userId: "maya", $permissions: { update: false, delete: false } }),
-    ]);
-    expect(await service.get("ProjectMembership", key)).toMatchObject(key);
-    await expect(service.get("ProjectMembership", { projectId: "studio", userId: "alice" }))
-      .rejects.toMatchObject({ status: 403 });
+    expect(await service.list("Project")).toEqual([expect.objectContaining({
+      id: "atlas",
+      members: expect.arrayContaining([expect.objectContaining(key)]),
+      $permissions: { update: true, delete: false },
+    })]);
+    expect(await service.get("User", { id: "maya" })).toMatchObject({
+      memberships: expect.arrayContaining([expect.objectContaining({ userId: "maya" })]),
+    });
+    await expect(service.list("ProjectMembership")).rejects.toMatchObject({ status: 400 });
+    await expect(service.get("ProjectMembership", key)).rejects.toMatchObject({ status: 400 });
     await expect(service.save("ProjectMembership", { action: "update", key, data: { role: "viewer" } }))
-      .rejects.toThrow("Embedded records must be saved through their parent");
+      .rejects.toMatchObject({ status: 400 });
     await expect(service.delete("project_memberships", key))
-      .rejects.toThrow("Embedded records must be saved through their parent");
+      .rejects.toMatchObject({ status: 400 });
     expect(trace.authorization.every(item => item.subject !== "ProjectMembership")).toBe(true);
   });
 
@@ -310,7 +313,7 @@ describe("Embedded save", () => {
       const recursiveModel = await findEntitySchema(recursive);
       const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
       const service = entitiesService(
-        entityRepository(createDbAdapter(recursive, trace)),
+        entityRepository(createDbAdapter(recursive, trace), recursiveModel),
         recursiveModel,
         createMongoAbility([{ action: "create", subject: "Workspace" }]),
         traceAuthorization("rebac", trace, recursiveModel),
@@ -354,7 +357,7 @@ describe("Embedded save", () => {
         project_memberships: { $elemMatch: { userId: "alice", projectId: "atlas" } },
       } } });
       const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
-      const records = entityRepository(createDbAdapter(database, trace));
+      const records = entityRepository(createDbAdapter(database, trace), dataModel);
       const ability = builder.build();
       const auth = traceAuthorization("rebac", trace, dataModel);
       const service = entitiesService(records, dataModel, ability, auth, "alice");

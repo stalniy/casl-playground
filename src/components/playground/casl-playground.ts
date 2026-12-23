@@ -14,6 +14,7 @@ import { defaultApiBase, persistenceHeader, type HttpTrace } from "../../runtime
 import { connectRuntime } from "../../runtime/register";
 import { findScenario, scenarios } from "../../scenarios";
 import "../pm-app/dynamic-app";
+import { indexAggregateRecords } from "../pm-app/references";
 import "../shared/tabs";
 import "./schema-seeds";
 import "./header";
@@ -427,7 +428,7 @@ export class CaslPlayground extends LitElement {
         rootEntityTypes: [...model.rootEntityTypes].sort(compareEntities),
       };
       const entries = await Promise.all(
-        model.entities.map(
+        model.rootEntityTypes.map(
           async entity =>
             [
               entity.table,
@@ -440,7 +441,7 @@ export class CaslPlayground extends LitElement {
         ),
       );
       if (controller.signal.aborted || scope !== this.#scopeKey) return;
-      this._records = Object.fromEntries(entries);
+      this._records = indexAggregateRecords(model, Object.fromEntries(entries));
       this.#loadedAbility = {
         key: abilityKey,
         value: this.#scenario.id === "claims"
