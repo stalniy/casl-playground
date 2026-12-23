@@ -1,13 +1,15 @@
 import type { Faker } from "@faker-js/faker";
 import { faker } from "@faker-js/faker/locale/en";
-import type { DataModel, Entity } from "../../db/model";
+import type { EntityType } from "../../../app/domain";
+import { EntitySchema } from "../../domain/entity-schema";
 import { defaultSeeds } from "./default-data";
 import { dateHint, seedValue } from "./seed-value";
 
-export async function generateSeeds(model: DataModel) {
+export async function generateSeeds(schema: EntitySchema) {
   const seeds: Record<string, Record<string, unknown>[]> = {};
-  const remaining = new Set(model.entities.map(entity => entity.table));
-  const byTable = new Map(model.entities.map(entity => [entity.table, entity]));
+  const entityTypes = schema.getEntityTypes();
+  const remaining = new Set(entityTypes.map(entity => entity.table));
+  const byTable = new Map(entityTypes.map(entity => [entity.table, entity]));
   while (remaining.size) {
     const next = [...remaining].find(table =>
       byTable
@@ -28,9 +30,9 @@ export async function generateSeeds(model: DataModel) {
 }
 
 function sampleRows(
-  entity: Entity,
+  entity: EntityType,
   seeds: Record<string, Record<string, unknown>[]>,
-  byTable: Map<string, Entity>,
+  byTable: Map<string, EntityType>,
 ) {
   const count = faker.number.int({ min: 3, max: 15 });
   const rows: Record<string, unknown>[] = [];
@@ -46,9 +48,9 @@ function sampleRows(
 }
 
 function sample(
-  entity: Entity,
+  entity: EntityType,
   seeds: Record<string, Record<string, unknown>[]>,
-  byTable: Map<string, Entity>,
+  byTable: Map<string, EntityType>,
   faker: Faker,
   defaults: Record<string, unknown> = {},
 ) {

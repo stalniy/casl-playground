@@ -1,26 +1,32 @@
-import type { RecordDraft } from "../../api/services/embedded-save";
-import { recordKey, type Entity, type ForeignKey, type Row } from "../../api/db/model";
-import { matchesReference } from "./references";
+import type { Column, EmbeddedRecordDraft, EntityType, ForeignKey, RecordDraft, Row, Value } from "../../app/domain";
+import { recordKey } from "../../utils";
+import { embeddedRows, matchesReference } from "./references";
 
 export type FormNode = {
   id: number;
-  entity: Entity;
+  entity: EntityType;
   row?: Row;
   bound?: ForeignKey;
   parent?: FormNode;
   removed?: boolean;
-  sections: { field: string; child: Entity; fk: ForeignKey; nodes: FormNode[] }[];
+  sections: { field: string; child: EntityType; fk: ForeignKey; nodes: FormNode[] }[];
 };
 export const fieldName = (node: FormNode, field: string) => node.bound ? `${node.id}:${field}` : field;
+
+export function inputValue(column: Column, row?: Row) {
+  const value = row?.[column.name];
+  if (value == null) return "";
+  if (column.type.endsWith("[]") || /^jsonb?$/.test(column.type)) return JSON.stringify(value);
+  return String(value);
+}
 
 export class RecordForm {
   readonly root: FormNode;
   #nextId = 0;
 
   constructor(
-    private readonly entities: Entity[],
-    private readonly records: Record<string, Row[]>,
-    entity: Entity,
+    private readonly entities: EntityType[],
+    entity: EntityType,
     row?: Row,
   ) {
     this.root = this.#node(entity, row);
@@ -38,7 +44,7 @@ export class RecordForm {
   }
 
   #node(
-    entity: Entity,
+    entity: EntityType,
     row?: Row,
     path: string[] = [],
     bound?: ForeignKey,
@@ -51,7 +57,7 @@ export class RecordForm {
       if (nextPath.includes(child.table)) continue;
       for (const fk of child.foreignKeys.filter(item => embedding.foreignKeys.includes(item.id))) {
         const records = row
-          ? (this.records[child.table] ?? []).filter(candidate =>
+          ? embeddedRows(row, embedding.field).filter(candidate =>
               matchesReference(fk, candidate, entity, row))
           : [];
         node.sections.push({
@@ -67,15 +73,27 @@ export class RecordForm {
 
   #serialize(node: FormNode, data: FormData): RecordDraft {
     const { entity, row } = node;
-    if (node.removed) return { action: "delete", key: recordKey(entity, row!) as Row };
     const values: Row = {};
     for (const column of entity.columns) {
       const name = fieldName(node, column.name);
       if (!data.has(name)) continue;
       const raw = String(data.get(name));
+      if (row && raw === inputValue(column, row)) continue;
       if (!raw && column.defaultValue !== null && !row) continue;
       if (!raw && !column.notNull) values[column.name] = null;
-      else if (/INT|REAL|NUM|DEC/i.test(column.type) && raw) values[column.name] = Number(raw);
+      else if (column.type.endsWith("[]") && raw.startsWith("[")) {
+        try {
+          values[column.name] = JSON.parse(raw);
+        }
+        catch {
+          values[column.name] = raw;
+        }
+      }
+      else if (raw && /^(smallint|integer|bigint|numeric|decimal|real|double precision|float)/i
+        .test(column.type) && !column.type.endsWith("[]")) {
+        const number = Number(raw);
+        values[column.name] = Number.isFinite(number) && raw.trim() ? number : raw;
+      }
       else values[column.name] = raw;
     }
     for (const fk of entity.foreignKeys) {
@@ -84,7 +102,7 @@ export class RecordForm {
       const raw = String(data.get(name));
       if (raw === "__preserve") continue;
       const selected = raw
-        ? JSON.parse(raw) as (string | number | null)[]
+        ? JSON.parse(raw) as Value[]
         : fk.columns.map(() => null);
       fk.columns.forEach((column, i) => {
         values[column] = selected[i];
@@ -92,17 +110,20 @@ export class RecordForm {
     }
     const changed = Object.fromEntries(Object.entries(values)
       .filter(([field, value]) => !row || row[field] !== value));
-    return {
-      action: row ? "update" : "create",
-      ...(row ? { key: recordKey(entity, row) as Row } : {}),
+    const fields = {
       ...(Object.keys(changed).length ? { data: changed } : {}),
       children: node.sections.map(section => ({
         field: section.field,
         foreignKey: section.fk.id,
         operations: section.nodes.filter(child => !child.removed || child.row)
-          .map(child => this.#serialize(child, data))
+          .map((child): EmbeddedRecordDraft => child.removed
+            ? { action: "delete", key: recordKey(child.entity, child.row!) as Row }
+            : this.#serialize(child, data))
           .filter(op => op.action !== "update" || op.data || op.children?.some(section => section.operations.length)),
       })).filter(section => section.operations.length),
     };
+    return row
+      ? { action: "update", key: recordKey(entity, row) as Row, ...fields }
+      : { action: "create", ...fields };
   }
 }

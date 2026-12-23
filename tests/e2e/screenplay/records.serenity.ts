@@ -20,11 +20,13 @@ export class RecordForm {
   private field = (name: string, group?: string) => (group ? this.group(group) : this.dialog())
     .element(By.role("combobox", { name }));
 
+  editAction = (record: string, entity: string) => PageElement.located(By.css("casl-dynamic-app"))
+    .element(By.cssContainingText("tbody tr", record))
+    .element(By.role("button", { name: `Edit ${entity}`, exact: true }));
+
   open = (record: string, entity: string) => Task.where(
     `#actor edits ${record}`,
-    Click.on(PageElement.located(By.css("casl-dynamic-app"))
-      .element(By.cssContainingText("tbody tr", record))
-      .element(By.role("button", { name: `Edit ${entity}`, exact: true }))),
+    Click.on(this.editAction(record, entity)),
     Wait.until(this.dialog(), isVisible()),
   );
 

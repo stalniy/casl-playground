@@ -1,39 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { createApi } from "../src/api/routes";
-import { PostgresSessions } from "../src/api/db/postgres-sessions";
+import { persistentSessions } from "./persistent-sessions";
 import { postgresDefaultSql } from "../src/api/db/postgres-schema";
 import { defaultSeeds } from "../src/api/services/seeds/default-data";
 import type { ScenarioId } from "../src/app/domain";
 import { scenarios } from "../src/scenarios";
 
 function playground() {
-  const values = new Map<string, Uint8Array>();
-  const revisions = new Map<string, string>();
-  const snapshots = {
-    read: async (key: string) => values.get(key),
-    revision: async (key: string) => revisions.get(key),
-    write: async (key: string, value: Uint8Array) => {
-      values.set(key, value);
-      const revision = crypto.randomUUID();
-      revisions.set(key, revision);
-      return revision;
-    },
-    clear: async (prefix: string) => {
-      for (const key of values.keys()) {
-        if (key.startsWith(prefix)) {
-          values.delete(key);
-          revisions.delete(key);
-        }
-      }
-    },
-  };
-  let sessions = new PostgresSessions(snapshots);
+  const storage = persistentSessions();
   return {
-    values,
-    reload() { sessions = new PostgresSessions(snapshots); },
-    close: () => sessions.resetAll("shared"),
+    reload: () => storage.reload(),
+    close: () => storage.close(),
     request(path: string, scenario: ScenarioId = "abac", method = "GET", data?: unknown, session = "shared", identity = "alice") {
-      return createApi("/api", sessions).fetch(new Request(`http://localhost/api${path}`, {
+      return createApi("/api", storage.sessions).fetch(new Request(`http://localhost/api${path}`, {
         method,
         headers: {
           "x-playground-session": session,
@@ -112,11 +91,13 @@ describe("Shared scenario database", () => {
       expect((await projects("rbac")).every(row => row.tenantId === "tenant-1")).toBe(true);
       expect((await projects("rbac", "noah")).every(row => row.tenantId === "tenant-2")).toBe(true);
       expect((await projects("abac")).some(row => row.tenantId === "tenant-2")).toBe(true);
-      const key = encodeURIComponent(JSON.stringify({ id: "atlas" }));
-      expect((await app.request(`/entities/Project/${key}`, "abac", "PATCH", { name: "Shared edit" })).status).toBe(200);
+      expect((await app.request("/entities/Project", "abac", "PUT", {
+        action: "update",
+        key: { id: "atlas" },
+        data: { name: "Shared edit" },
+      })).status).toBe(200);
       expect((await projects("rbac")).find(row => row.id === "atlas")?.name).toBe("Shared edit");
-      expect([...app.values.keys()]).toEqual(["shared/postgres-v2"]);
-      app.reload();
+      await app.reload();
       expect((await projects("rbac")).find(row => row.id === "atlas")?.name).toBe("Shared edit");
       expect(await (await app.request("/ability", "abac")).json()).toMatchObject({ source: allowed });
       expect(await (await app.request("/ability", "rbac")).json()).toMatchObject({ source: restricted });
@@ -159,7 +140,7 @@ describe("Shared scenario database", () => {
         const response = await app.request(path, "abac", method, incompatible);
         expect(response.status).toBe(200);
       }
-      app.reload();
+      await app.reload();
       expect(await (await app.request("/ability", "rbac")).json()).toMatchObject({ source: rbac });
       const model = await (await app.request("/model", "rbac")).json();
       expect(model.entities.find((entity: { name: string }) => entity.name === "Project").columns)

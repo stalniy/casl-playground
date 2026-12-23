@@ -27,6 +27,7 @@ async function setup() {
     scope: "first",
     ability: scenario.ability(defaultSeeds.users[0]),
     entities: [],
+    rootEntityTypes: [],
     scenario,
     theme: "auto",
   } satisfies AuthorizationView}></casl-authorization>`);

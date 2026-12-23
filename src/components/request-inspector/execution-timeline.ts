@@ -1,5 +1,5 @@
 import { html, nothing } from "lit";
-import type { ExecutionStep } from "../../api/trace";
+import type { ExecutionStep } from "../../api";
 import type { HttpTrace } from "../../runtime/protocol";
 import { highlighted } from "../shared/code";
 import { docsLink } from "../shared/docs-link";
@@ -106,11 +106,13 @@ export function executionTimeline(trace: HttpTrace) {
     if (previousIsUi && (uiPermission || step.kind === "sql")) previous.push(step);
     else groups.push([step]);
   }
-  return html`<ol class="execution-trace" aria-label="Request execution trace">
+  return html`
+    <ol class="execution-trace" aria-label="Request execution trace">
       ${groups.map((steps) => {
         const step = steps[0];
         const uiPermission = step.kind === "check" && step.decision.purpose === "ui-permission";
-        return html`<li
+        return html`
+          <li
             data-step=${step.kind}
             data-purpose=${uiPermission ? "ui-permission" : nothing}
           >${uiPermission
@@ -118,7 +120,10 @@ export function executionTimeline(trace: HttpTrace) {
                 <summary>UI permissions · ${steps.filter(item => item.kind === "check").length} checks</summary>
                 ${steps.map(item => html`<div class="ui-permission-step">${traceStep(item, trace)}</div>`)}
               </details>`
-            : traceStep(step, trace)}</li>`;
+            : traceStep(step, trace)}
+          </li>
+        `;
       })}
-    </ol>`;
+    </ol>
+  `;
 }

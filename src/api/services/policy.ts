@@ -5,7 +5,6 @@ import type { SessionCache } from "./session-cache";
 
 export function policyService(
   query: DbAdapter["query"],
-  commit: () => void,
   cache: SessionCache,
 ) {
   return {
@@ -28,13 +27,11 @@ export function policyService(
         [scenarioId, source],
       );
       cache.setCreateAbility(scenarioId, source);
-      commit();
       return { source };
     },
     async clear(scenarioId: ScenarioId) {
       await query("DELETE FROM playground_policy WHERE scenario_id = $1", [scenarioId]);
       cache.setCreateAbility(scenarioId, null);
-      commit();
     },
   };
 }

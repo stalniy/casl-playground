@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type { PostgresSessions } from "./db/postgres-sessions";
 import { findScenario } from "../scenarios";
+import { persistenceHeader } from "../runtime/protocol";
 import { bindSession } from "./session";
 import type { Environment } from "./context";
 import { identifier, validate } from "./validation";
@@ -33,6 +34,7 @@ export function createApi(basePath: string, sessions: PostgresSessions) {
     c.set("scenario", scenario);
     c.set("identity", validate(identifier, c.req.header("x-playground-identity")));
     await next();
+    c.header(persistenceHeader, sessions.persistenceFailed(session) ? "failed" : "ok");
   });
 
   const { use, useAuthorized } = bindSession(sessions);
@@ -44,7 +46,7 @@ export function createApi(basePath: string, sessions: PostgresSessions) {
   registerEntities(app, useAuthorized);
   registerGetModel(app, use);
   registerApplyModel(app, sessions);
-  registerGenerateSeeds(app, sessions);
+  registerGenerateSeeds(app);
   registerPostResetAll(app, sessions);
   registerGetDatabase(app, useAuthorized);
 

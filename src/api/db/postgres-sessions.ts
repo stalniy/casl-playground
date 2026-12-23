@@ -1,181 +1,111 @@
-import { PGlite } from "@electric-sql/pglite";
-import type { ScenarioId, Identity } from "../../app/domain";
-import type { DbSnapshotRepository } from "../repositories/db-snapshot-repository";
+import { PGlite, type Transaction } from "@electric-sql/pglite";
 import { defaultSeeds } from "../services/seeds/default-data";
-import { createPostgresCandidate, postgresDefaultSql } from "./postgres-schema";
-import { introspectPostgres } from "./postgres-model";
-import { generateSeeds } from "../services/seeds/generate-seeds";
+import { initializePostgresDb, postgresDefaultSql } from "./postgres-schema";
+import { replaceModel, validateDraft } from "../services/model";
 import { SessionCache } from "../services/session-cache";
 
-type Lock = <T>(key: string, work: () => Promise<T>) => Promise<T>;
+interface Session {
+  db: PGlite;
+  cache: SessionCache;
+}
 
 export class PostgresSessions {
-  readonly #pending = new Map<string, Promise<unknown>>();
-  readonly #openDatabases = new Map<
-    string,
-    { db: PGlite; revision: string | undefined; cache: SessionCache }
-  >();
+  readonly #openDatabases = new Map<string, Promise<Session>>();
+  readonly #failedPersistence = new Set<string>();
 
   constructor(
-    private readonly snapshots: DbSnapshotRepository,
-    private readonly crossWorkerLock?: Lock,
+    private readonly openDatabase: (
+      session: string,
+      reportPersistence: (persisted: boolean) => void,
+    ) => Promise<PGlite> = () => PGlite.create(),
   ) {}
 
-  #lock<T>(session: string, work: () => Promise<T>): Promise<T> {
-    const previous = this.#pending.get(session);
-    const run = () =>
-      this.crossWorkerLock
-        ? this.crossWorkerLock(`casl-playground:pg:${session}`, work)
-        : work();
-    const next = previous ? previous.then(run, run) : run();
-    this.#pending.set(session, next);
-    return next.finally(() => {
-      if (this.#pending.get(session) === next) {
-        this.#pending.delete(session);
-      }
+  async #open(session: string): Promise<Session> {
+    const db = await this.openDatabase(session, (persisted) => {
+      if (persisted) this.#failedPersistence.delete(session);
+      else this.#failedPersistence.add(session);
     });
-  }
-
-  #key(session: string) {
-    return `${session}/postgres-v2`;
-  }
-
-  async #persist(key: string, db: PGlite) {
     try {
-      const dump = await db.dumpDataDir();
-      const bytes = new Uint8Array(await dump.arrayBuffer());
-      return await this.snapshots.write(key, bytes);
+      await db.transaction(async (tx) => {
+        const { rows } = await tx.query<{ initialized: boolean }>(
+          "SELECT to_regclass('public.playground_model') IS NOT NULL AS initialized",
+        );
+        if (!rows[0].initialized) await initializePostgresDb(tx, postgresDefaultSql, defaultSeeds);
+      });
+      await db.syncToFs();
+      return { db, cache: new SessionCache() };
     }
     catch (error) {
-      throw new Error(
-        `IndexedDB could not save the pg database snapshot. ${error instanceof Error ? error.message : String(error)}`,
-        { cause: error },
-      );
+      await db.close();
+      throw error;
     }
   }
 
-  async #open(snapshot: Uint8Array) {
-    return PGlite.create({
-      loadDataDir: new Blob([new Uint8Array(snapshot)]),
-    });
-  }
-
-  async #load(key: string) {
-    const revision = await this.snapshots.revision(key);
-    const cached = this.#openDatabases.get(key);
-    if (cached && cached.revision === revision) return cached;
-    if (cached) {
-      this.#openDatabases.delete(key);
-      await cached.db.close();
-    }
-    const snapshot = await this.snapshots.read(key);
-    if (!snapshot) return undefined;
-    const opened = { db: await this.#open(snapshot), revision, cache: new SessionCache() };
-    this.#openDatabases.set(key, opened);
-    return opened;
-  }
-
-  async #replace(key: string, db: PGlite, cache = new SessionCache()) {
-    const revision = await this.#persist(key, db);
-    const previous = this.#openDatabases.get(key);
-    this.#openDatabases.set(key, { db, revision, cache });
-    if (previous && previous.db !== db) await previous.db.close();
-  }
-
-  use<T>(
-    session: string,
-    work: (db: PGlite, commit: () => void, cache: SessionCache) => Promise<T>,
-  ) {
-    return this.#lock(session, async () => {
-      const key = this.#key(session);
-      const cached = await this.#load(key);
-      const db = cached?.db
-        ?? await createPostgresCandidate(postgresDefaultSql, defaultSeeds);
-      const cache = cached?.cache ?? new SessionCache();
-      let changed = false;
-      try {
-        const result = await work(db, () => {
-          changed = true;
-        }, cache);
-        if (changed || !cached) await this.#replace(key, db, cache);
-        return result;
-      }
-      catch (error) {
-        this.#openDatabases.delete(key);
-        await db.close();
+  #get(session: string) {
+    let opening = this.#openDatabases.get(session);
+    if (!opening) {
+      opening = this.#open(session).catch((error) => {
+        this.#openDatabases.delete(session);
         throw error;
-      }
-    });
+      });
+      this.#openDatabases.set(session, opening);
+    }
+    return opening;
   }
 
-  apply(
+  async use<T>(
+    session: string,
+    work: (tx: Transaction, cache: SessionCache, db: PGlite) => Promise<T>,
+  ) {
+    const current = await this.#get(session);
+    try {
+      const result = await current.db.transaction(async (tx) => {
+        try {
+          return await work(tx, current.cache, current.db);
+        }
+        catch (error) {
+          current.cache.clear();
+          throw error;
+        }
+      });
+      await current.db.syncToFs();
+      return result;
+    }
+    catch (error) {
+      current.cache.clear();
+      throw error;
+    }
+  }
+
+  persistenceFailed(session: string) {
+    return this.#failedPersistence.has(session);
+  }
+
+  async apply(
     session: string,
     sql: string,
     seeds: Record<string, Record<string, unknown>[]>,
     save = true,
   ) {
-    return this.#lock(session, async () => {
-      const candidate = await createPostgresCandidate(sql, seeds);
-      let retained = false;
-      try {
-        const model = await introspectPostgres(candidate);
-        const users = await candidate.query<Identity>(
-          "SELECT id, name, role, \"tenantId\" FROM users LIMIT 5",
-        );
-        const hasValidUsers = users.rows.length > 0
-          && users.rows.some(user => !/^[a-zA-Z0-9_-]{1,80}$/.test(user.id)
-            || [user.name, user.role, user.tenantId].every(value => value?.trim()));
-        if (!hasValidUsers) {
-          throw new Error(
-            "Provide at least one User with usable id, name, role, and tenantId.",
-          );
-        }
-
-        const previous = await this.#load(this.#key(session));
-        if (previous) {
-          const policies = await previous.db.query<{ scenario_id: ScenarioId; source: string }>(
-            "SELECT scenario_id, source FROM playground_policy",
-          );
-          for (const { scenario_id, source } of policies.rows) {
-            await candidate.query(
-              "INSERT INTO playground_policy (scenario_id, source) VALUES ($1, $2)",
-              [scenario_id, source],
-            );
-          }
-        }
-        if (save) {
-          await this.#replace(this.#key(session), candidate);
-          retained = true;
-        }
-        return model;
-      }
-      finally {
-        if (!retained) await candidate.close();
-      }
+    if (!save) return validateDraft(sql, seeds);
+    return this.use(session, async (tx, cache) => {
+      const model = await replaceModel(tx, sql, seeds, true);
+      cache.clear();
+      return model;
     });
   }
 
-  async generate(sql: string) {
-    const candidate = await createPostgresCandidate(sql, {});
-    try {
-      const model = await introspectPostgres(candidate);
-      return await generateSeeds(model);
-    }
-    finally {
-      await candidate.close();
-    }
+  async resetAll(session: string) {
+    await this.use(session, async (tx, cache) => {
+      await replaceModel(tx, postgresDefaultSql, defaultSeeds, false);
+      cache.clear();
+    });
   }
 
-  resetAll(session: string) {
-    return this.#lock(session, async () => {
-      const prefix = `${session}/`;
-      await this.snapshots.clear(prefix);
-      for (const [key, cached] of this.#openDatabases) {
-        if (key.startsWith(prefix)) {
-          this.#openDatabases.delete(key);
-          await cached.db.close();
-        }
-      }
-    });
+  async close() {
+    const sessions = await Promise.all(this.#openDatabases.values());
+    await Promise.all(sessions.map(({ db }) => db.close()));
+    this.#openDatabases.clear();
+    this.#failedPersistence.clear();
   }
 }

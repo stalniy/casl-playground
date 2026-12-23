@@ -1,11 +1,27 @@
-import { defineConfig } from "vite";
+import { defineConfig, minify } from "vite";
 import { resolve } from "node:path";
+import { readFile } from "node:fs/promises";
 
 const contentSecurityPolicy = "connect-src 'self'; script-src 'self' 'unsafe-eval' 'unsafe-inline'";
 
 export default defineConfig({
   base: "./",
+  optimizeDeps: {
+    exclude: ["monaco-editor/languages/features/typescript/lib/typescriptServices.js"],
+  },
   plugins: [{
+    name: "typescript-compiler-dev",
+    apply: "serve",
+    enforce: "pre",
+    async load(id) {
+      const file = id.split("?")[0];
+      if (file.endsWith("/languages/features/typescript/lib/typescriptServices.js")) {
+        const { code, errors } = await minify(file, await readFile(file, "utf8"), { module: true });
+        if (errors.length) this.error(errors.map(error => error.message).join("\n"));
+        return { code, map: { mappings: "" } };
+      }
+    },
+  }, {
     name: "shared-typescript-worker",
     enforce: "pre",
     transform(source, id) {

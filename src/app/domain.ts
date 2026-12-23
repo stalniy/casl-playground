@@ -28,3 +28,60 @@ export interface AbilityDefinition {
   source: string | null;
   rules: RawRuleOf<AnyAbility>[];
 }
+
+export interface Column {
+  name: string;
+  type: string;
+  notNull: boolean;
+  primaryKey: number;
+  defaultValue: string | null;
+  enumValues: string[] | null;
+}
+export interface ForeignKey {
+  id: number;
+  columns: string[];
+  target: string;
+  targetColumns: string[];
+  unique: boolean;
+}
+export interface Embedding {
+  field: string;
+  entityTypeName: string;
+  table: string;
+  foreignKeys: number[];
+}
+export interface EntityType {
+  name: string;
+  table: string;
+  columns: Column[];
+  key: string[];
+  unique?: string[][];
+  checks?: string[];
+  foreignKeys: ForeignKey[];
+  comment?: string | null;
+  embeddings?: Embedding[];
+}
+export interface EntitySchema {
+  entities: EntityType[];
+  rootEntityTypes: EntityType[];
+}
+
+export type Value = string | number | boolean | null | Value[] | { [key: string]: Value };
+export type Row = Record<string, Value>;
+
+interface RecordDraftFields {
+  data?: Row;
+  children?: { field: string; foreignKey: number; operations: EmbeddedRecordDraft[] }[];
+}
+
+export interface CreateRecordDraft extends RecordDraftFields {
+  action: "create";
+}
+
+export interface UpdateRecordDraft extends RecordDraftFields {
+  action: "update";
+  key: Row;
+}
+
+export type RecordDraft = CreateRecordDraft | UpdateRecordDraft;
+export type EmbeddedRecordDraft = RecordDraft | { action: "delete"; key: Row };

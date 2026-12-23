@@ -1,5 +1,4 @@
-import type { Value } from "./db/model";
-import type { Identity, ScenarioId } from "../app/domain";
+import type { Value, Identity, ScenarioId } from "../app/domain";
 import type { AbilityDecision } from "../auth/enforcement";
 
 export type { AbilityDecision };

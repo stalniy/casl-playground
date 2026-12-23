@@ -4,9 +4,13 @@ import { languages, Range, type editor } from "monaco-editor/editor/editor.api.j
 import { AbilityEditor } from "../../src/components/playground/ability-editor";
 import { setupEditor } from "./setup-editor";
 import { getTypeScriptWorker } from "monaco-editor/languages/features/typescript/register.js";
-import type { Entity } from "../../src/api/db/model";
+import type { EntityType } from "../../src/app/domain";
 
-const entity = (name: string, table: string, columns: [string, string, string[]?][]): Entity => ({
+const entity = (
+  name: string,
+  table: string,
+  columns: [string, string, string[]?][],
+): EntityType => ({
   name,
   table,
   key: ["id"],
@@ -14,7 +18,7 @@ const entity = (name: string, table: string, columns: [string, string, string[]?
   columns: columns.map(([name, type, enumValues]) => ({
     name,
     type,
-    enumValues,
+    enumValues: enumValues ?? null,
     notNull: true,
     primaryKey: 0,
     defaultValue: null,
@@ -104,10 +108,16 @@ can('read', 'Project', { title: 'Hello' });`;
     using second = await setupEditor("ability", source, entities);
     await expect.poll(() => diagnostics(first.model)).toEqual([]);
     await expect.poll(() => diagnostics(second.model)).toEqual([]);
-    (first.element as AbilityEditor).entities = [
+    const firstEditor = first.element as AbilityEditor;
+    firstEditor.rootEntityTypes = [entities[0]];
+    await firstEditor.updateComplete;
+    await expect.poll(async () => (await diagnostics(first.model)).length).toBeGreaterThan(0);
+    await expect.poll(() => diagnostics(second.model)).toEqual([]);
+    firstEditor.entities = [
       entities[0],
       entity("Project", "projects", [["id", "text"], ["name", "text"]]),
     ];
+    firstEditor.rootEntityTypes = firstEditor.entities;
     await first.element.updateComplete;
     await expect.poll(async () => (await diagnostics(first.model)).length).toBeGreaterThan(0);
     await expect.poll(() => diagnostics(second.model)).toEqual([]);

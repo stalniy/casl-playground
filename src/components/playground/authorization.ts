@@ -1,8 +1,7 @@
 import type { AnyAbility } from "@casl/ability";
 import { LitElement, css, html, nothing } from "lit";
-import type { Entity } from "../../api/db/model";
 import type { RequestDraft } from "../../app/client";
-import type { Scenario } from "../../app/domain";
+import type { EntitySchema, Scenario } from "../../app/domain";
 import { highlighted } from "../shared/code";
 import { docsLink, docsLinkStyles } from "../shared/docs-link";
 import { json } from "../shared/json";
@@ -13,11 +12,10 @@ import type { Theme } from "./chrome";
 import "./scenario-picker";
 import { abilitySource } from "./source";
 
-export interface AuthorizationEditorView {
+export interface AuthorizationEditorView extends EntitySchema {
   active: boolean;
   ready: boolean;
   ability: AnyAbility;
-  entities: Entity[];
   scenario: Scenario;
   source: string;
   draft: string;
@@ -33,7 +31,10 @@ export interface AuthorizationEditorView {
   inspect: (detail: "rules") => void;
 }
 
-export interface AuthorizationView extends Pick<AuthorizationEditorView, "active" | "ready" | "ability" | "entities" | "scenario" | "theme"> {
+export interface AuthorizationView extends EntitySchema, Pick<
+  AuthorizationEditorView,
+"active" | "ready" | "ability" | "scenario" | "theme"
+> {
   scope: string;
   blocked: boolean;
 }
@@ -219,7 +220,7 @@ function permissionSource(view: AuthorizationEditorView) {
       </div>
     </div>
     <casl-ability-editor .value=${view.draft} .applied=${view.source} .theme=${view.theme}
-      .entities=${view.entities} .scenario=${view.scenario.id}
+      .entities=${view.entities} .rootEntityTypes=${view.rootEntityTypes} .scenario=${view.scenario.id}
       @ability-input=${(event: CustomEvent<string>) => view.updateDraft(event.detail)}></casl-ability-editor>
     ${view.error ? html`<p class="policy-feedback error" role="alert">${view.error}</p>` : nothing}
     ${view.saving

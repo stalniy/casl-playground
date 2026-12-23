@@ -1,14 +1,16 @@
-import type { ScenarioId } from "../app/domain";
-import type { Column, Entity } from "../api/db/model";
+import type { Column, EntitySchema, ScenarioId } from "../app/domain";
 
-export function abilityTypes(entities: Entity[], scenario: ScenarioId): string {
+export function abilityTypes(
+  { entities, rootEntityTypes }: EntitySchema,
+  scenario: ScenarioId,
+): string {
   const definitions = entities.map((entity) => {
     const fields = new Map(entity.columns.map(column => [column.name, columnType(column)]));
     for (const child of entities) {
       if (!child.foreignKeys.some(fk =>
         fk.target === entity.table && fk.columns.length === 1 && fk.targetColumns.length === 1))
         continue;
-      const related = `EntityTypes[${JSON.stringify(child.name)}][]`;
+      const related = `RecordTypes[${JSON.stringify(child.name)}][]`;
       if (!fields.has(child.table)) fields.set(child.table, related);
       const prefix = `${entity.table.replace(/s$/, "")}_`;
       if (child.table.startsWith(prefix)) {
@@ -20,13 +22,15 @@ export function abilityTypes(entities: Entity[], scenario: ScenarioId): string {
       `    ${JSON.stringify(name)}: ${type};`).join("\n")}\n  };`;
   }).join("\n");
   const aliases = entities.filter(entity =>
-    !["EntityTypes", "AppAbility", "AppAction", "AppSubject"].includes(entity.name))
-    .map(entity => `export type ${entity.name} = EntityTypes[${JSON.stringify(entity.name)}];`)
+    !["RecordTypes", "EntityTypes", "AppAbility", "AppAction", "AppSubject"].includes(entity.name))
+    .map(entity => `export type ${entity.name} = RecordTypes[${JSON.stringify(entity.name)}];`)
     .join("\n");
   const ability = scenario === "claims"
     ? "import('@casl/ability').Ability<`${AppAction}:${Lowercase<keyof EntityTypes & string>}`>"
     : "import('@casl/ability').MongoAbility<[AppAction, AppSubject | 'all']>";
-  return `export interface EntityTypes {\n${definitions}\n}
+  const subjects = rootEntityTypes.map(entity => JSON.stringify(entity.name)).join(" | ") || "never";
+  return `interface RecordTypes {\n${definitions}\n}
+export type EntityTypes = Pick<RecordTypes, ${subjects}>;
 ${aliases}
 export type AppAction = 'read' | 'create' | 'update' | 'delete' | 'manage';
 export type AppSubject = {

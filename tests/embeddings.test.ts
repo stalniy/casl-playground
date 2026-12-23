@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { parseEmbeddings } from "../src/api/db/embeddings";
-import type { Entity } from "../src/api/db/model";
+import type { EntityType } from "../src/app/domain";
 
 describe(parseEmbeddings, () => {
-  function entities(comment: string): Entity[] {
+  function entities(comment: string): EntityType[] {
     return [
-      { name: "Parent", table: "parents", comment, key: ["id"], columns: [{ name: "id", type: "text", notNull: true, primaryKey: 1, defaultValue: null }], foreignKeys: [] },
+      { name: "Parent", table: "parents", comment, key: ["id"], columns: [{ name: "id", type: "text", notNull: true, primaryKey: 1, defaultValue: null, enumValues: null }], foreignKeys: [] },
       { name: "Child", table: "children", key: ["id"], columns: [], foreignKeys: [
         { id: 1, columns: ["parent"], target: "parents", targetColumns: ["id"], unique: false },
         { id: 2, columns: ["otherParent"], target: "parents", targetColumns: ["id"], unique: false },
@@ -20,8 +20,8 @@ describe(parseEmbeddings, () => {
     const model = entities("Description @embed(CHILDREN as MEMBERS, \"Quoted\"\"Child\" as \"Mixed Alias\") more text");
     parseEmbeddings(model);
     expect(model[0].embeddings).toEqual([
-      { field: "members", table: "children", foreignKeys: [1, 2] },
-      { field: "Mixed Alias", table: "Quoted\"Child", foreignKeys: [3] },
+      { field: "members", entityTypeName: "Child", table: "children", foreignKeys: [1, 2] },
+      { field: "Mixed Alias", entityTypeName: "Quoted", table: "Quoted\"Child", foreignKeys: [3] },
     ]);
     expect(model[1].embeddings).toEqual([]);
   });

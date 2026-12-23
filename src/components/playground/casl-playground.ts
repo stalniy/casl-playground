@@ -2,13 +2,20 @@ import { ContextProvider } from "@lit/context";
 import { LitElement, html, nothing, type PropertyValues } from "lit";
 import { Ability, createMongoAbility, type AnyAbility } from "@casl/ability";
 import { Client, readResponse, type RequestDraft, type Selection } from "../../app/client";
-import type { AbilityDefinition, ScenarioId, UserDirectory } from "../../app/domain";
-import { defaultApiBase, type HttpTrace } from "../../runtime/protocol";
+import type {
+  AbilityDefinition,
+  EntitySchema,
+  EntityType,
+  Row,
+  ScenarioId,
+  UserDirectory,
+} from "../../app/domain";
+import { defaultApiBase, persistenceHeader, type HttpTrace } from "../../runtime/protocol";
 import { connectRuntime } from "../../runtime/register";
 import { findScenario, scenarios } from "../../scenarios";
 import "../pm-app/dynamic-app";
+import { indexAggregateRecords } from "../pm-app/references";
 import "../shared/tabs";
-import type { Entity } from "../../api/db/model";
 import "./schema-seeds";
 import "./header";
 import { SchemaDrafts } from "./schema-drafts";
@@ -59,10 +66,11 @@ export class CaslPlayground extends LitElement {
     identity: { reflect: true, useDefault: true },
     _runtime: { state: true },
     _error: { state: true },
+    _persistenceWarning: { state: true },
     _loading: { state: true },
     _directory: { state: true },
     _area: { state: true },
-    _entities: { state: true },
+    _entitySchema: { state: true },
     _records: { state: true },
     _settingsTab: { state: true },
     _dialog: { state: true },
@@ -81,12 +89,13 @@ export class CaslPlayground extends LitElement {
 
   private _runtime: RuntimeState = "starting";
   private _error = "";
+  private _persistenceWarning = false;
   private _loading = true;
   private _directory?: { scope: string; data: UserDirectory };
   private _area: Area = "Application";
   private _settingsTab: "Authorization" | "Schema & Seeds" = "Authorization";
-  private _entities: Entity[] = [];
-  private _records: Record<string, Record<string, string | number | null>[]> = {};
+  private _entitySchema: EntitySchema = { entities: [], rootEntityTypes: [] };
+  private _records: Record<string, Row[]> = {};
   readonly #schema = new SchemaDrafts({
     scope: () => this.#databaseScopeKey,
     observe: outcome => this.#observe({ event: "schema-seeds-changed", outcome }),
@@ -235,6 +244,7 @@ export class CaslPlayground extends LitElement {
       this.#observe({ event: "scenario-used", scenario: this.#scenario.id });
     }
     const selectionChanged = scenarioChanged || sessionChanged || changed.has("identity");
+    if (runtimeChanged || sessionChanged) this._persistenceWarning = false;
     if (runtimeChanged || sessionChanged || scenarioChanged) {
       this.#authorization?.invalidate();
     }
@@ -331,7 +341,8 @@ export class CaslPlayground extends LitElement {
   ) {
     if (operation === "compose" || operation === "replay")
       this.#observe({ event: "request", operation, scenario: selection.scenario });
-    return this.#client.fetch(
+    const scope = this.#databaseScopeKey;
+    const response = await this.#client.fetch(
       selection,
       {
         ...draft,
@@ -339,6 +350,15 @@ export class CaslPlayground extends LitElement {
       },
       signal,
     );
+    const persistence = response.headers.get(persistenceHeader);
+    if (
+      persistence
+      && scope === this.#databaseScopeKey
+      && selection.session === this.#selection.session
+    ) {
+      this._persistenceWarning = persistence === "failed";
+    }
+    return response;
   }
 
   async #saveScenario(draft: RequestDraft, operation: string) {
@@ -365,7 +385,7 @@ export class CaslPlayground extends LitElement {
     const controller = new AbortController();
     this.#load = controller;
     if (clear) {
-      this._entities = [];
+      this._entitySchema = { entities: [], rootEntityTypes: [] };
       this._records = {};
       this._loading = true;
     }
@@ -379,7 +399,7 @@ export class CaslPlayground extends LitElement {
       const abilityKey = this.#abilityKey;
       const [model, policy] = await Promise.all([
         this.#request({ method: "GET", path: "/model" }, "read-model", controller.signal).then(
-          readResponse<{ entities: Entity[]; sql: string; readonlySql: string; seeds: string }>,
+          readResponse<EntitySchema & { sql: string; readonlySql: string; seeds: string }>,
         ),
         this.#request(
           { method: "GET", path: "/ability" },
@@ -395,16 +415,20 @@ export class CaslPlayground extends LitElement {
         "project_memberships",
         "workspace_memberships",
       ];
-      this._entities = [...model.entities].sort((a, b) => {
+      const compareEntities = (a: EntityType, b: EntityType) => {
         const ai = defaults.indexOf(a.table),
           bi = defaults.indexOf(b.table);
         return (
           (ai < 0 ? defaults.length : ai) - (bi < 0 ? defaults.length : bi)
           || a.table.localeCompare(b.table)
         );
-      });
+      };
+      this._entitySchema = {
+        entities: [...model.entities].sort(compareEntities),
+        rootEntityTypes: [...model.rootEntityTypes].sort(compareEntities),
+      };
       const entries = await Promise.all(
-        model.entities.map(
+        model.rootEntityTypes.map(
           async entity =>
             [
               entity.table,
@@ -412,12 +436,12 @@ export class CaslPlayground extends LitElement {
                 { method: "GET", path: `/entities/${entity.table}` },
                 `list-${entity.name}`,
                 controller.signal,
-              ).then(readResponse<Record<string, string | number | null>[]>),
+              ).then(readResponse<Row[]>),
             ] as const,
         ),
       );
       if (controller.signal.aborted || scope !== this.#scopeKey) return;
-      this._records = Object.fromEntries(entries);
+      this._records = indexAggregateRecords(model, Object.fromEntries(entries));
       this.#loadedAbility = {
         key: abilityKey,
         value: this.#scenario.id === "claims"
@@ -575,6 +599,11 @@ export class CaslPlayground extends LitElement {
               </div>
               `
             : nothing}
+          ${this._persistenceWarning
+            ? html`<div class="error group result" role="alert">
+                IndexedDB persistence failed. Changes are kept in memory and may be lost when the Service Worker restarts.
+              </div>`
+            : nothing}
           <casl-tabs
             class="mobile-tabs"
             .items=${["Application", "Settings", "Inspector"]}
@@ -593,7 +622,7 @@ export class CaslPlayground extends LitElement {
               data-active=${this._area === "Application"}
               .view=${{
                 active: this._area === "Application",
-                entities: this._entities,
+                ...this._entitySchema,
                 records: this._records,
                 users: this.#users,
                 user,
@@ -641,7 +670,7 @@ export class CaslPlayground extends LitElement {
                     active: this._settingsTab === "Authorization",
                     ready: this.#ready,
                     ability,
-                    entities: this._entities,
+                    ...this._entitySchema,
                     theme: this.theme,
                     scenario,
                     scope: this.#scopeKey,

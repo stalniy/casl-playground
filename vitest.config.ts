@@ -8,7 +8,10 @@ export default defineConfig({
     projects: [
       { test: { name: "unit", include: ["tests/*.test.ts"], testTimeout: 30_000 } },
       mergeConfig(viteConfig, {
-        optimizeDeps: { exclude: ["monaco-editor"] },
+        optimizeDeps: {
+          exclude: ["monaco-editor"],
+          entries: ["tests/components/**/*.test.ts", "src/runtime/worker.ts"],
+        },
         test: {
           name: "components",
           include: ["tests/components/**/*.test.ts"],

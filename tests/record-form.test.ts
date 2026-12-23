@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Column, Entity } from "../src/api/db/model";
+import type { Column, EntityType } from "../src/app/domain";
 import { RecordForm, fieldName } from "../src/components/pm-app/record-form";
 
 describe(RecordForm.name, () => {
@@ -9,29 +9,31 @@ describe(RecordForm.name, () => {
     notNull: false,
     primaryKey: 0,
     defaultValue: null,
+    enumValues: null,
   });
-  const parent: Entity = {
+  const parent: EntityType = {
     name: "Team",
     table: "teams",
     key: ["tenant", "code"],
     columns: [column("tenant"), column("code")],
     foreignKeys: [],
-    embeddings: [{ field: "members", table: "members", foreignKeys: [1] }],
+    embeddings: [{ field: "members", entityTypeName: "Member", table: "members", foreignKeys: [1] }],
   };
-  const child: Entity = {
+  const child: EntityType = {
     name: "Member",
     table: "members",
     key: ["id"],
     columns: [column("id"), column("tenant"), column("team"), column("score", "integer")],
     foreignKeys: [{ id: 1, columns: ["tenant", "team"], target: "teams", targetColumns: ["tenant", "code"], unique: false }],
-    embeddings: [{ field: "team", table: "teams", foreignKeys: [2] }],
+    embeddings: [{ field: "team", entityTypeName: "Team", table: "teams", foreignKeys: [2] }],
   };
-  const entities: Entity[] = [
+  const entities: EntityType[] = [
     { ...parent, foreignKeys: [{ id: 2, columns: ["lead"], target: "members", targetColumns: ["id"], unique: false }] },
     child,
   ];
-  const row = { tenant: "a", code: "one" };
-  const records = {
+  const key = { tenant: "a", code: "one" };
+  const row = {
+    ...key,
     members: [
       { id: "included", tenant: "a", team: "one", score: 1 },
       { id: "other-tenant", tenant: "b", team: "one", score: 2 },
@@ -40,7 +42,7 @@ describe(RecordForm.name, () => {
   };
 
   it("matches every column of a reference and stops embedding cycles for existing and added rows", () => {
-    const form = new RecordForm(entities, records, entities[0], row);
+    const form = new RecordForm(entities, entities[0], row);
     const section = form.root.sections[0];
     expect(section.nodes.map(node => node.row?.id)).toEqual(["included"]);
     expect(section.nodes[0].sections).toEqual([]);
@@ -51,7 +53,7 @@ describe(RecordForm.name, () => {
   });
 
   it("preserves restricted references and sends only changed values beneath an unchanged parent", () => {
-    const form = new RecordForm(entities, records, entities[0], row);
+    const form = new RecordForm(entities, entities[0], row);
     const member = form.root.sections[0].nodes[0];
     const data = new FormData();
     data.set("tenant", "a");
@@ -60,7 +62,7 @@ describe(RecordForm.name, () => {
     data.set(fieldName(member, "score"), "4");
     expect(form.draft(data)).toEqual({
       action: "update",
-      key: row,
+      key,
       children: [{ field: "members", foreignKey: 1, operations: [{
         action: "update",
         key: { id: "included" },
@@ -70,8 +72,46 @@ describe(RecordForm.name, () => {
     });
   });
 
+  it("serializes explicit primary key values as data when creating records", () => {
+    const form = new RecordForm(entities, entities[0]);
+    const data = new FormData();
+    data.set("tenant", "a");
+    data.set("code", "one");
+    const section = form.root.sections[0];
+    form.add(form.root, section);
+    data.set(fieldName(section.nodes[0], "id"), "new-member");
+    expect(form.draft(data)).toEqual({
+      action: "create",
+      data: key,
+      children: [{ field: "members", foreignKey: 1, operations: [{
+        action: "create",
+        data: { id: "new-member" },
+        children: [],
+      }] }],
+    });
+  });
+
+  it("serializes array fields and preserves invalid numeric input for validation", () => {
+    const entity: EntityType = {
+      ...parent,
+      columns: [...parent.columns, column("scores", "integer[]"), column("ratio", "double precision"), column("payload", "jsonb")],
+      embeddings: [],
+    };
+    const form = new RecordForm([entity], entity, {
+      ...row,
+      scores: [1],
+      ratio: 1.5,
+      payload: { label: "original" },
+    });
+    const data = new FormData();
+    data.set("scores", "[1,2]");
+    data.set("ratio", "invalid");
+    data.set("payload", JSON.stringify({ label: "original" }));
+    expect(form.draft(data).data).toEqual({ scores: [1, 2], ratio: "invalid" });
+  });
+
   it("omits discarded new children and sends explicit deletes for removed existing children", () => {
-    const form = new RecordForm(entities, records, entities[0], row);
+    const form = new RecordForm(entities, entities[0], row);
     const section = form.root.sections[0];
     form.add(form.root, section);
     section.nodes.forEach((node) => {

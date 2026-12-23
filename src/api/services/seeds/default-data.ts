@@ -32,12 +32,6 @@ export const defaultSeeds = {
   })),
   project_memberships: projects.flatMap(project =>
     project.memberships.map(member => ({ projectId: project.id, ...member }))),
-  workspace_memberships: [
-    { workspaceId: "platform", userId: "alice", tenantId: "tenant-1" },
-    { workspaceId: "platform", userId: "maya", tenantId: "tenant-1" },
-    { workspaceId: "design", userId: "maya", tenantId: "tenant-1" },
-    { workspaceId: "orbit", userId: "noah", tenantId: "tenant-2" },
-  ],
 } satisfies Record<string, Record<string, unknown>[]>;
 
 interface Workspace {

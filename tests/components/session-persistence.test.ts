@@ -1,0 +1,87 @@
+import { IdbFs } from "@electric-sql/pglite";
+import { describe, expect, it, vi } from "vitest";
+import { openBrowserDatabase } from "../../src/api/db/open-browser-database";
+import { PostgresSessions } from "../../src/api/db/postgres-sessions";
+import { createApi } from "../../src/api/routes";
+import { persistenceHeader } from "../../src/runtime/protocol";
+
+const name = (sessions: PostgresSessions, session: string) => sessions.use(session, async tx =>
+  (await tx.query<{ name: string }>("SELECT name FROM projects WHERE id = 'atlas'")).rows[0].name);
+
+describe("PGlite IndexedDB sessions", () => {
+  it("persists changes across reopen and isolates session IDs", async () => {
+    const session = crypto.randomUUID();
+    const otherSession = crypto.randomUUID();
+    const open = () => new PostgresSessions(openBrowserDatabase);
+    let sessions = open();
+    try {
+      expect(await name(sessions, session)).toBe("Atlas API");
+      const dataDir = await sessions.use(session, async (_tx, _cache, db) => db.dataDir);
+      expect(dataDir).toBe(`idb://casl-playground-${session}`);
+      await sessions.use(session, tx => tx.query("UPDATE projects SET name = 'Native edit' WHERE id = 'atlas'"));
+      await sessions.close();
+      sessions = open();
+      expect(await name(sessions, session)).toBe("Native edit");
+      expect(await name(sessions, otherSession)).toBe("Atlas API");
+      await sessions.resetAll(session);
+      await sessions.close();
+      sessions = open();
+      expect(await name(sessions, session)).toBe("Atlas API");
+    }
+    finally {
+      await sessions.close();
+    }
+  });
+
+  it("keeps committed data in memory and reports persistence failures until storage recovers", async () => {
+    const session = crypto.randomUUID();
+    const open = () => new PostgresSessions(openBrowserDatabase);
+    let sessions = open();
+    const sync = vi.spyOn(IdbFs.prototype, "syncToFs");
+    const request = () => createApi("/api", sessions).fetch(new Request(`${location.origin}/api/model`, {
+      headers: {
+        "x-playground-session": session,
+        "x-playground-scenario": "abac",
+        "x-playground-identity": "alice",
+      },
+    }), { trace: { sql: [], steps: [], authorization: [] } });
+    try {
+      expect(await name(sessions, session)).toBe("Atlas API");
+      expect((await request()).headers.get(persistenceHeader)).toBe("ok");
+      sync.mockRejectedValue(new Error("Storage quota"));
+      await sessions.use(session, tx => tx.query("UPDATE projects SET name = 'Unsaved' WHERE id = 'atlas'"));
+      expect(await name(sessions, session)).toBe("Unsaved");
+      const response = await request();
+      expect(response.status).toBe(200);
+      expect(response.headers.get(persistenceHeader)).toBe("failed");
+      await sessions.use(session, tx => tx.query("UPDATE projects SET name = 'Still working' WHERE id = 'atlas'"));
+      expect(await name(sessions, session)).toBe("Still working");
+      sync.mockRestore();
+      expect((await request()).headers.get(persistenceHeader)).toBe("ok");
+      await sessions.close();
+      sessions = open();
+      expect(await name(sessions, session)).toBe("Still working");
+    }
+    finally {
+      sync.mockRestore();
+      await sessions.close();
+    }
+  });
+
+  it("starts an in-memory session when IndexedDB cannot be opened", async () => {
+    const session = crypto.randomUUID();
+    const sessions = new PostgresSessions(openBrowserDatabase);
+    const sync = vi.spyOn(IdbFs.prototype, "initialSyncFs").mockRejectedValueOnce(new Error("Storage unavailable"));
+    try {
+      expect(await name(sessions, session)).toBe("Atlas API");
+      expect(sessions.persistenceFailed(session)).toBe(true);
+      await sessions.use(session, tx => tx.query("UPDATE projects SET name = 'In memory' WHERE id = 'atlas'"));
+      expect(await name(sessions, session)).toBe("In memory");
+      expect(sessions.persistenceFailed(session)).toBe(true);
+    }
+    finally {
+      sync.mockRestore();
+      await sessions.close();
+    }
+  });
+});

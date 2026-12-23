@@ -1,48 +1,58 @@
 import { z } from "zod";
-import { HTTPException } from "hono/http-exception";
 import type { Api } from "../context";
 import type { UseSession } from "../session";
-import { body } from "../validation";
-import type { RecordDraft } from "../services/embedded-save";
+import { body, validate } from "../validation";
+import type { EmbeddedRecordDraft, RecordDraft, Row } from "../../app/domain";
 
-const rowSchema = z.record(z.string(), z.union([z.string(), z.number(), z.null()]));
-const recordDraft: z.ZodType<RecordDraft> = z.lazy(() => z.strictObject({
-  action: z.enum(["create", "update", "delete"]),
-  key: rowSchema.optional(),
+const rowSchema = z.record(z.string(), z.json());
+const draftFields = {
   data: rowSchema.optional(),
-  children: z.array(z.strictObject({
+  children: z.lazy(() => z.array(z.strictObject({
     field: z.string(),
     foreignKey: z.number().int(),
-    operations: z.array(recordDraft),
-  })).optional(),
-}));
-const key = (raw: string) => {
+    operations: z.array(embeddedRecordDraft),
+  }))).optional(),
+};
+const recordDraft: z.ZodType<RecordDraft> = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("create"), ...draftFields }),
+  z.strictObject({ action: z.literal("update"), key: rowSchema, ...draftFields }),
+]);
+const embeddedRecordDraft: z.ZodType<EmbeddedRecordDraft> = z.union([
+  recordDraft,
+  z.strictObject({ action: z.literal("delete"), key: rowSchema }),
+]);
+
+const keySchema = z.string().transform((raw) => {
   try {
     return rowSchema.parse(JSON.parse(raw));
   }
   catch {
-    throw new HTTPException(400, { message: "Invalid record key." });
+    return null;
   }
-};
+}).refine((value): value is Row => value !== null, { error: "Invalid record key." });
 
 export function registerEntities(app: Api, useAuthorized: UseSession) {
-  app.post("/entities/:entity/save", async (c) => {
+  app.put("/entities/:entity", async (c) => {
     const draft = await body(c, recordDraft);
-    return c.json(await useAuthorized(c, ({ entities }) => entities.saveEmbedded(c.req.param("entity"), draft)));
+    return c.json(await useAuthorized(c, async ({ entities }) => {
+      return await entities.save(c.req.param("entity"), draft);
+    }));
   });
-  app.get("/entities/:entity", async c =>
-    c.json(await useAuthorized(c, ({ entities }) => entities.list(c.req.param("entity")))));
-  app.get("/entities/:entity/:key", async c =>
-    c.json(await useAuthorized(c, ({ entities }) => entities.get(c.req.param("entity"), key(c.req.param("key"))))));
-  app.post("/entities/:entity", async (c) => {
-    const data = await body(c, rowSchema);
-    return c.json(await useAuthorized(c, ({ entities }) => entities.create(c.req.param("entity"), data)), 201);
-  });
-  app.patch("/entities/:entity/:key", async (c) => {
-    const data = await body(c, rowSchema);
+  app.get("/entities/:entity", async (c) => {
+    const filters = Object.fromEntries(Object.entries(c.req.queries())
+      .filter(([name]) => name.startsWith("filters."))
+      .map(([name, values]) => [name.slice("filters.".length), values.flatMap(value => value.split(","))]));
     return c.json(await useAuthorized(c, ({ entities }) =>
-      entities.update(c.req.param("entity"), key(c.req.param("key")), data)));
+      entities.list(c.req.param("entity"), filters)));
   });
-  app.delete("/entities/:entity/:key", async c =>
-    c.json(await useAuthorized(c, ({ entities }) => entities.delete(c.req.param("entity"), key(c.req.param("key"))))));
+  app.get("/entities/:entity/:key", async c =>
+    c.json(await useAuthorized(c, ({ entities }) => entities.get(c.req.param("entity"), validate(keySchema, c.req.param("key"))))));
+  app.delete("/entities/:entity/:key", async (c) => {
+    await useAuthorized(c, ({ entities }) => entities.delete(
+      c.req.param("entity"),
+      validate(keySchema, c.req.param("key")),
+      c.get("identity"),
+    ));
+    return c.body(null, 204);
+  });
 }

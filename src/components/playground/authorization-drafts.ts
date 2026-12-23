@@ -1,9 +1,13 @@
 import { readResponse, type RequestDraft } from "../../app/client";
 import { json } from "../shared/json";
 import type { AuthorizationEditorView } from "./authorization";
+import type { EntitySchema } from "../../app/domain";
 import { abilitySource } from "./source";
 
-type Presentation = Pick<AuthorizationEditorView, "active" | "ready" | "ability" | "entities" | "scenario" | "theme" | "restore" | "inspect">;
+type Presentation = EntitySchema & Pick<
+  AuthorizationEditorView,
+  "active" | "ready" | "ability" | "scenario" | "theme" | "restore" | "inspect"
+>;
 
 interface Host {
   scope: () => string;

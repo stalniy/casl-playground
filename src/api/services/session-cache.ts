@@ -1,14 +1,19 @@
 import type { AnyAbility } from "@casl/ability";
 import type { Identity, Scenario } from "../../app/domain";
-import type { DataModel } from "../db/model";
 import { compileAbilitySource } from "../../auth/compile-ability-source";
+import { EntitySchema } from "../domain/entity-schema";
 
 export class SessionCache {
-  model?: DataModel;
+  entitySchema?: EntitySchema;
   readonly #abilityFactories = new Map<Scenario["id"], {
     source: string | null;
     createAbility: CreateAbility | undefined;
   }>();
+
+  clear() {
+    this.entitySchema = undefined;
+    this.#abilityFactories.clear();
+  }
 
   hasAbilityFactory(scenarioId: Scenario["id"]) {
     return this.#abilityFactories.has(scenarioId);

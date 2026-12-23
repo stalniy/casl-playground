@@ -1,6 +1,6 @@
 # CASL Playground
 
-An interactive, browser-local authorization playground. The application, API, and request inspector share a CASL ability and a PGlite PostgreSQL database. Data stays in IndexedDB in one database per session, shared across scenarios. Saved authorization policies are scoped to each scenario. The shared storage format starts fresh; snapshots from the previous per-scenario format are not migrated.
+An interactive, browser-local authorization playground. The application, API, and request inspector share a CASL ability and a PGlite PostgreSQL database. Data stays in IndexedDB in one database per session ID on the origin, shared across scenarios and tabs. Saved authorization policies are scoped to each scenario. The new persistence format starts with the default schema and seeds.
 
 ## Run
 
@@ -21,12 +21,12 @@ Create the Pages project with `main` as its production branch. In the GitHub `cl
 
 ## Use the playground
 
-- **Application** shows every table derived from the active PostgreSQL schema. Choose an acting User, inspect records with the eye button, and create, edit, or delete records where the ability permits it. Membership tables use the same CRUD interface as other entities.
+- **Application** shows the top-level entities derived from the active PostgreSQL schema. Choose an acting User, inspect records with the eye button, and create, edit, or delete records where the ability permits it. Embedded membership tables are managed in their enclosing record forms.
 - **Settings → Authorization** edits the CASL policy for the selected scenario. Saving validates the policy against current users and tables. The policy controls the UI, API, and SQL list filters.
 - **Settings → Schema / Seeds** shows the read-only built-in `users` statement, editable SQL for other tables, and editable JSON seed collections. Generate sample seeds from draft SQL, or provide your own. Apply validates both drafts, asks for confirmation, then replaces the shared schema and records for all scenarios in the session. It preserves and validates every saved policy. Restore default in the ability editor resets only the selected scenario’s policy; Reset session restores the default schema, seeds, and all policies.
 - **Request inspector** shows the actual API request, authorization decisions, and SQL statements. Compose and replay requests to compare acting identities and policies.
 
-The default model includes Project, Workspace, User, ProjectMembership, and WorkspaceMembership. The built-in User table has `id`, `name`, `role`, and `tenantId`. The built-in table starts with text columns for `role` and `tenantId`. The default editable SQL defines `role` and `tenant` enums and uses `ALTER TABLE users` to restrict these columns to their labels. You can change or remove these statements to choose your own constraints. Each table needs a primary key. A table with a single `id` primary key must declare a text UUID-generating default, for example `id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text`. Composite primary keys are supplied by the author. Seeds may use explicit IDs.
+The default model includes Project, Workspace, User, and WorkspaceMembership as top-level entities, with ProjectMembership embedded in Project. The built-in User table has `id`, `name`, `role`, and `tenantId`. The built-in table starts with text columns for `role` and `tenantId`. The default editable SQL defines `role` and `tenant` enums and uses `ALTER TABLE users` to restrict these columns to their labels. You can change or remove these statements to choose your own constraints. Each table needs a primary key. A table with a single `id` primary key must declare a text UUID-generating default, for example `id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text`. Composite primary keys are supplied by the author. Seeds may use explicit IDs.
 
 Foreign-key columns show links to readable related records. Restricted targets show “Restricted record.” Record forms offer selects for readable foreign-key targets. Declare embedded child collections on a parent table with a PostgreSQL comment, for example:
 
@@ -35,7 +35,7 @@ COMMENT ON TABLE projects IS '@embed(project_memberships as members)';
 COMMENT ON TABLE users IS '@embed(project_memberships as memberships)';
 ```
 
-Only declared collections appear as embedded forms. Each child uses its own permissions; readable parents can manage permitted children without parent update access. Additions, edits, and removals are staged until Save and commit atomically. Cancel discards the draft. Existing child keys and the enclosing parent reference are fixed; replace a membership with Remove and Add to change its referenced user or project. Nested declarations expand until an entity repeats on the form path.
+Only declared collections appear as embedded forms. Embedded records inherit their enclosing parent’s permissions. Reading a parent reveals its embedded records, and creating or updating a parent allows the corresponding embedded changes. Embedded records are excluded from the application’s entity navigation and ability subjects. Additions, edits, and removals are staged until Save and commit atomically. Cancel discards the draft. Existing child keys and the enclosing parent reference are fixed; replace a membership with Remove and Add to change its referenced user or project. Nested declarations expand until an entity repeats on the form path.
 
 ## API
 
@@ -48,9 +48,8 @@ The default API base is `/api/casl-playground`. Requests carry `x-playground-ses
 | PUT | `/model` | Apply SQL and seeds |
 | POST | `/model/generate-seeds` | Generate deterministic draft seeds |
 | GET | `/entities/:entity` | Authorized list with a SQL ability predicate |
-| GET, PATCH, DELETE | `/entities/:entity/:key` | Read or mutate one record |
-| POST | `/entities/:entity` | Create one record |
-| POST | `/entities/:entity/save` | Atomically save a parent and explicit embedded operations |
+| GET, DELETE | `/entities/:entity/:key` | Read or delete one record |
+| PUT | `/entities/:entity` | Atomically save a parent and explicit embedded operations |
 | PATCH | `/entities/:entity/:key/relations/:child/:fk` | Atomically assign inverse children |
 | GET | `/users` | Acting identity directory |
 | GET, PUT, DELETE | `/ability` | Read, save, or restore a policy |
@@ -66,8 +65,8 @@ The atomic save body uses `action` (`create` or `update`), an existing record `k
 - `src/components/pm-app/` renders generated entity navigation, tables, forms, and resource dialogs.
 - `src/components/playground/` owns scenario selection, Settings, Monaco editors, and browser state.
 - `src/components/request-inspector/` renders captured requests and trace details.
-- `src/api/db/` owns PostgreSQL schema creation, introspection, seed generation, predicates, and snapshots.
+- `src/api/db/` owns PostgreSQL schema creation, introspection, seed generation, predicates, and session databases.
 - `src/api/services/` owns authorization, policy validation, and generic entity operations.
 - `src/runtime/` registers and runs the Service Worker.
 
-The worker serializes writes per session and persists a snapshot after successful mutations. Schema application builds and validates a separate PGlite database, then writes its snapshot only after validation succeeds. Existing development SQLite snapshots are not migrated.
+Each session database has one active Service Worker owner. Use distinct session IDs for separate Service Worker registrations on the same origin. PGlite serializes request transactions and persists its filesystem directly to IndexedDB. Model replacement and session reset run in transactions, and draft validation uses a temporary in-memory database. If IndexedDB fails, the playground continues in memory and displays a persistence warning.

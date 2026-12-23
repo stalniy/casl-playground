@@ -4,6 +4,7 @@ import type { UseSession } from "../session";
 import type { Api } from "../context";
 import { readonlyDefaultSql } from "../db/postgres-schema";
 import { body } from "../validation";
+import { generateModelSeeds } from "../services/model";
 
 const input = z.strictObject({
   sql: z.string().min(1).max(100_000),
@@ -26,11 +27,11 @@ export function registerApplyModel(app: Api, sessions: PostgresSessions) {
   }
 }
 
-export function registerGenerateSeeds(app: Api, sessions: PostgresSessions) {
+export function registerGenerateSeeds(app: Api) {
   app.post("/model/generate-seeds", async (c) => {
     const { sql } = await body(c, z.strictObject({ sql: z.string().min(1).max(100_000) }));
     try {
-      return c.json(await sessions.generate(sql));
+      return c.json(await generateModelSeeds(sql));
     }
     catch (error) {
       return c.json({ error: error instanceof Error ? error.message : String(error) }, 400);
@@ -39,10 +40,14 @@ export function registerGenerateSeeds(app: Api, sessions: PostgresSessions) {
 }
 
 export function registerGetModel(app: Api, use: UseSession) {
-  app.get("/model", async c => c.json(await use(c, async ({ dbAdapter, model }) => {
-    const saved = (await dbAdapter.query<{ sql: string; seeds: string }>(
+  app.get("/model", async c => c.json(await use(c, async ({ dbAdapter, entitySchema }) => {
+    const playgroundModel = await dbAdapter.query<{ sql: string; seeds: string }>(
       "SELECT sql, seeds FROM playground_model WHERE id = 1",
-    )).rows[0];
-    return { ...model, ...saved, readonlySql: readonlyDefaultSql };
+    );
+    return {
+      ...entitySchema.toJSON(),
+      ...playgroundModel.rows[0],
+      readonlySql: readonlyDefaultSql,
+    };
   })));
 }
