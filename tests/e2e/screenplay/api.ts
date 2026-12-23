@@ -11,12 +11,17 @@ export class InspectPlaygroundRequests extends Ability {
   headers: Record<string, string> = {};
   savedChanges?: SavedChanges;
   lastResponse?: { status: number };
+  entityReads: string[] = [];
 }
 
 export const observePlaygroundRequests = () =>
   Interaction.where("#actor observes playground requests", async (actor) => {
     const observation = InspectPlaygroundRequests.as(actor);
     (await nativePage(actor)).on("request", (request) => {
+      const url = new URL(request.url());
+      if (request.method() === "GET" && url.pathname.includes("/entities/")) {
+        observation.entityReads.push(decodeURIComponent(url.pathname.split("/entities/")[1] + url.search));
+      }
       if (request.url().endsWith("/model") && request.method() === "GET") {
         const headers = request.headers();
         observation.headers = Object.fromEntries(
@@ -32,6 +37,9 @@ export const observePlaygroundRequests = () =>
 
 export const sessionHeaders = () => Question.about("session request headers", actor =>
   InspectPlaygroundRequests.as(actor).headers);
+
+export const entityReads = () => Question.about("entity reads", actor =>
+  [...InspectPlaygroundRequests.as(actor).entityReads]);
 
 export const savedChanges = () => Question.about("last saved project changes", (actor) => {
   const changes = InspectPlaygroundRequests.as(actor).savedChanges;

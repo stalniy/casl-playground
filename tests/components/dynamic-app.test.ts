@@ -2,9 +2,9 @@ import { createMongoAbility } from "@casl/ability";
 import { html } from "lit";
 import { describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-lit/pure";
-import type { EntityType, ForeignKey } from "../../src/app/domain";
+import type { EntityType, ForeignKey, Row } from "../../src/app/domain";
 import { DynamicApp, type DynamicView } from "../../src/components/pm-app/dynamic-app";
-import { indexAggregateRecords } from "../../src/components/pm-app/references";
+import { indexAggregateRecords, loadTabRecords } from "../../src/components/pm-app/references";
 
 function entity(name: string, table: string, fields: string[], key = ["id"]): EntityType {
   return {
@@ -75,6 +75,12 @@ function setup() {
     active: true,
     ...schema,
     records,
+    selected: "projects",
+    selectEntity: vi.fn(),
+    loading: false,
+    refreshing: false,
+    scope: "test",
+    listRecords: async entity => records[entity.table] ?? [],
     users: [user],
     user,
     ability: createMongoAbility([{ action: "manage", subject: "Project" }]),
@@ -91,6 +97,43 @@ function setup() {
 }
 
 describe(DynamicApp.name, () => {
+  it("uses column filters for composite references and matches complete keys", async () => {
+    const source = entity("Source", "sources", ["id", "tenant", "code", "owner"]);
+    const target = entity("Target", "targets", ["tenant", "code"], ["tenant", "code"]);
+    const user = entity("User", "users", ["id", "email"]);
+    const unrelated = entity("Other", "others", ["id"]);
+    source.foreignKeys = [
+      reference(1, ["tenant", "code"], "targets", ["tenant", "code"]),
+      reference(2, ["owner"], "users", ["email"]),
+    ];
+    const entities = [source, target, user, unrelated];
+    const list = vi.fn<(type: EntityType, filters?: URLSearchParams) => Promise<Row[]>>();
+    list.mockImplementation(async (type) => {
+      switch (type.table) {
+        case "sources": return [
+          { id: "1", tenant: "a", code: "one", owner: "alice@example.com" },
+          { id: "2", tenant: "b", code: "two", owner: "alice@example.com" },
+          { id: "3", tenant: null, code: null, owner: "missing@example.com" },
+        ];
+        case "targets": return [
+          { tenant: "a", code: "one" },
+          { tenant: "a", code: "two" },
+        ];
+        case "users": return [{ id: "alice", email: "alice@example.com" }];
+        default: throw new Error("Unexpected entity request");
+      }
+    });
+    const records = await loadTabRecords({ entities, rootEntityTypes: entities }, source, list);
+    expect(list.mock.calls.map(([type, filters]) => [type.table, filters?.toString()])).toEqual([
+      ["sources", undefined],
+      ["targets", "filters.tenant=a%2Cb&filters.code=one%2Ctwo"],
+      ["users", "filters.email=alice%40example.com%2Cmissing%40example.com"],
+    ]);
+    expect(records.targets).toEqual([{ tenant: "a", code: "one" }]);
+    expect(records.users).toEqual([{ id: "alice", email: "alice@example.com" }]);
+    expect(records.others).toEqual([]);
+  });
+
   it("renders incoming references and recursive sections with cycle and parent boundaries", async () => {
     using setupResult = setup();
     const { screen, request } = setupResult;
