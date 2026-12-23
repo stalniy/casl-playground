@@ -71,7 +71,6 @@ export function entitiesService(
       if (!isRemoved) {
         throw new HTTPException(403, { message: "Delete denied." });
       }
-      return null;
     },
 
     async save(name: string, draft: RecordDraft) {

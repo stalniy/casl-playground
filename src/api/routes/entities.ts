@@ -42,6 +42,11 @@ export function registerEntities(app: Api, useAuthorized: UseSession) {
     c.json(await useAuthorized(c, ({ entities }) => entities.list(c.req.param("entity")))));
   app.get("/entities/:entity/:key", async c =>
     c.json(await useAuthorized(c, ({ entities }) => entities.get(c.req.param("entity"), validate(keySchema, c.req.param("key"))))));
-  app.delete("/entities/:entity/:key", async c =>
-    c.json(await useAuthorized(c, ({ entities }) => entities.delete(c.req.param("entity"), validate(keySchema, c.req.param("key"))))));
+  app.delete("/entities/:entity/:key", async (c) => {
+    await useAuthorized(c, ({ entities }) => entities.delete(
+      c.req.param("entity"),
+      validate(keySchema, c.req.param("key")),
+    ));
+    return c.body(null, 204);
+  });
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
+import { readResponse } from "../src/app/client";
 import { createApi } from "../src/api/routes";
 import { registerEntities } from "../src/api/routes/entities";
 import type { Environment } from "../src/api/context";
@@ -158,6 +159,14 @@ describe("PostgreSQL API", () => {
       },
     });
     expect(afterExport.status, await afterExport.clone().text()).toBe(200);
+    const deniedDelete = await request(`/entities/Workspace/${key}`, "DELETE", undefined, "maya");
+    expect(deniedDelete.status).toBe(403);
+    expect(await deniedDelete.json()).toEqual({ error: "Delete denied." });
+    const deleted = await request(`/entities/Workspace/${key}`, "DELETE");
+    expect(deleted.status).toBe(204);
+    expect(await deleted.clone().text()).toBe("");
+    expect(await readResponse<void>(deleted)).toBeUndefined();
+    expect((await request(`/entities/Workspace/${key}`)).status).toBe(403);
     const { PGlite } = await import("@electric-sql/pglite");
     const db = await PGlite.create();
     try {

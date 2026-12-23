@@ -264,7 +264,7 @@ describe("Entity authorization", () => {
     }, "abac");
     const { service, db, trace } = fixture;
     await expect(service.delete("Document", { id: "blocked" })).rejects.toMatchObject({ status: 403 });
-    expect(await service.delete("Document", { id: "allowed" })).toBe(null);
+    expect(await service.delete("Document", { id: "allowed" })).toBeUndefined();
     expect((await db.query("SELECT id FROM documents")).rows).toEqual([{ id: "blocked" }]);
     expect(trace.authorization.every(item => item.stage === "sql-filter")).toBe(true);
     expect(trace.sql.filter(item => item.sql.startsWith("DELETE"))).toHaveLength(2);
@@ -390,7 +390,7 @@ describe("Entity authorization", () => {
     await db.query("INSERT INTO documents (id) VALUES ('deletable')");
     await expect(service.delete("Document", { id: "blocked" }))
       .rejects.toMatchObject({ status: 403 });
-    expect(await service.delete("Document", { id: "deletable" })).toBe(null);
+    expect(await service.delete("Document", { id: "deletable" })).toBeUndefined();
     expect((await db.query("SELECT id FROM documents WHERE id = 'deletable'")).rows)
       .toHaveLength(0);
     expect((await db.query("SELECT id FROM documents WHERE id = 'blocked'")).rows)
