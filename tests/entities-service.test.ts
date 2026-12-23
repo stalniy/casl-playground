@@ -272,7 +272,8 @@ describe("Entity authorization", () => {
     await expect(service.list("DocumentGrant")).rejects.toMatchObject({ status: 400 });
     await expect(service.get("document_grants", { document_id: "allowed", user_id: "alice" }))
       .rejects.toMatchObject({ status: 400 });
-    await expect(service.delete("Note", { code: "both" })).rejects.toMatchObject({ status: 400 });
+    await expect(service.delete("Note", { code: "both" }, "alice"))
+      .rejects.toMatchObject({ status: 400 });
     expect(trace.sql).toHaveLength(2);
   });
 
@@ -283,8 +284,9 @@ describe("Entity authorization", () => {
       });
     }, "abac");
     const { service, db, trace } = fixture;
-    await expect(service.delete("Document", { id: "blocked" })).rejects.toMatchObject({ status: 403 });
-    expect(await service.delete("Document", { id: "allowed" })).toBeUndefined();
+    await expect(service.delete("Document", { id: "blocked" }, "alice"))
+      .rejects.toMatchObject({ status: 403 });
+    expect(await service.delete("Document", { id: "allowed" }, "alice")).toBeUndefined();
     expect((await db.query("SELECT id FROM documents")).rows).toEqual([{ id: "blocked" }]);
     expect(trace.authorization.every(item => item.stage === "sql-filter")).toBe(true);
     expect(trace.sql.filter(item => item.sql.startsWith("DELETE"))).toHaveLength(2);
@@ -408,9 +410,9 @@ describe("Entity authorization", () => {
     });
     const { db, service, trace } = fixture;
     await db.query("INSERT INTO documents (id) VALUES ('deletable')");
-    await expect(service.delete("Document", { id: "blocked" }))
+    await expect(service.delete("Document", { id: "blocked" }, "alice"))
       .rejects.toMatchObject({ status: 403 });
-    expect(await service.delete("Document", { id: "deletable" })).toBeUndefined();
+    expect(await service.delete("Document", { id: "deletable" }, "alice")).toBeUndefined();
     expect((await db.query("SELECT id FROM documents WHERE id = 'deletable'")).rows)
       .toHaveLength(0);
     expect((await db.query("SELECT id FROM documents WHERE id = 'blocked'")).rows)

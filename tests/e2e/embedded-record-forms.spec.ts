@@ -56,16 +56,13 @@ test("stages memberships with parent update rights, retains failed drafts, and s
   );
 });
 
-test("preserves restricted references and makes children of read-only parents read-only", async ({ actor }) => {
+test("preserves restricted references and disables editing read-only parents", async ({ actor }) => {
   await actor.attemptsTo(
     playground.open(),
     restrictMembershipManagement(),
     Navigate.reloadPage(),
-    form.open("Beacon Dashboard", "Project"),
-    Ensure.that(form.relation("role"), not(isEnabled())),
-    Ensure.that(form.removeAction("ProjectMembership"), not(isEnabled())),
-    Ensure.that(form.addAction("ProjectMembership"), not(isEnabled())),
-    form.cancel(),
+    Ensure.eventually(form.editAction("Beacon Dashboard", "Project"), isVisible()),
+    Ensure.that(form.editAction("Beacon Dashboard", "Project"), not(isEnabled())),
     form.open("Atlas API", "Project"),
     Ensure.that(form.relationValue("userId → User"), equals("__preserve")),
     form.choose("role", "viewer"),

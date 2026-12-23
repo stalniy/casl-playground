@@ -35,7 +35,9 @@ test("generated entities, identity protection, and schema activation", async ({ 
   await actor.attemptsTo(
     playground.open(),
     Ensure.that(playground.entities(), includes("Project")),
-    Ensure.that(playground.entities(), includes("WorkspaceMembership")),
+    Ensure.that(playground.entities(), includes("Workspace")),
+    Ensure.that(playground.entities(), includes("User")),
+    Ensure.that(playground.entities(), not(includes("ProjectMembership"))),
     Ensure.that(playground.records(), includes("Atlas API")),
     playground.showSchema(),
     Ensure.that(playground.schemaDescription(), includes("Built-in User table")),

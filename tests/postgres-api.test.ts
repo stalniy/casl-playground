@@ -68,6 +68,11 @@ describe("PostgreSQL API", () => {
     );
     const users = await (await request("/entities/User")).json();
     expect(users).toEqual(expect.arrayContaining([expect.objectContaining({ id: "alice" })]));
+    const actingUserPath = `/entities/users/${encodeURIComponent(JSON.stringify({ id: "eli" }))}`;
+    const protectedUser = await request(actingUserPath, "DELETE");
+    expect(protectedUser.status).toBe(400);
+    expect(await protectedUser.json()).toEqual({ error: "Cannot delete the acting user." });
+    expect((await request(actingUserPath)).status).toBe(200);
     expect(await (await request("/entities/users")).json()).toEqual(users);
     const directory = await request("/users", "GET", undefined, "unknown");
     expect(directory.status).toBe(200);

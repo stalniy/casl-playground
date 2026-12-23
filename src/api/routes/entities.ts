@@ -51,6 +51,7 @@ export function registerEntities(app: Api, useAuthorized: UseSession) {
     await useAuthorized(c, ({ entities }) => entities.delete(
       c.req.param("entity"),
       validate(keySchema, c.req.param("key")),
+      c.get("identity"),
     ));
     return c.body(null, 204);
   });

@@ -69,8 +69,11 @@ export function entitiesService(
       return row;
     },
 
-    async delete(name: string, key: Row) {
+    async delete(name: string, key: Row, actorId: string) {
       const entityType = aggregateRoot(name);
+      if (entityType.table === "users" && key.id != null && String(key.id) === actorId) {
+        throw new HTTPException(400, { message: "Cannot delete the acting user." });
+      }
       if (!hasRelationalConditions("delete", entityType)) {
         const row = await entityRepository.find(entityType, key);
         if (!row) throw new HTTPException(404, { message: "Record not found." });

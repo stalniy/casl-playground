@@ -116,7 +116,7 @@ describe("Embedded save", () => {
     await expect(service.get("ProjectMembership", key)).rejects.toMatchObject({ status: 400 });
     await expect(service.save("ProjectMembership", { action: "update", key, data: { role: "viewer" } }))
       .rejects.toMatchObject({ status: 400 });
-    await expect(service.delete("project_memberships", key))
+    await expect(service.delete("project_memberships", key, "alice"))
       .rejects.toMatchObject({ status: 400 });
     expect(trace.authorization.every(item => item.subject !== "ProjectMembership")).toBe(true);
   });
