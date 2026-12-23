@@ -19,7 +19,6 @@ describe("Embedded save", () => {
       const model = await findEntitySchema(db);
       function context(
         rules?: (builder: AbilityBuilder<ReturnType<typeof createMongoAbility>>) => void,
-        actor = "alice",
       ) {
         const builder = new AbilityBuilder(createMongoAbility);
         if (rules) rules(builder);
@@ -30,7 +29,6 @@ describe("Embedded save", () => {
           model,
           builder.build(),
           traceAuthorization("rebac", trace, model),
-          actor,
         );
         return { service, trace };
       }
@@ -131,7 +129,8 @@ describe("Embedded save", () => {
       INSERT INTO notes VALUES ('orphan', NULL);
     `);
     const { service } = fixture.context(({ can }) => can("manage", "Project"));
-    expect(await service.list("Note")).toEqual([]);
+    await expect(service.list("Note")).rejects.toMatchObject({ status: 400 });
+    expect(await service.get("Project", { id: "atlas" })).toMatchObject({ notes: [] });
     await expect(service.save("Project", {
       action: "update",
       key: { id: "atlas" },
@@ -246,7 +245,7 @@ describe("Embedded save", () => {
     const { service } = context(({ can }) => {
       can("read", "all");
       can("update", "User", { project_memberships: { $elemMatch: { userId: "eli" } } });
-    }, "eli");
+    });
     await expect(service.save("User", {
       action: "update",
       key: { id: "eli" },
@@ -269,7 +268,7 @@ describe("Embedded save", () => {
       children: [section("users", [{ action: "delete", key: { projectId: "atlas", userId: "alice" } }])],
     });
     const firstWrite = trace.steps.findIndex(step => step.kind === "sql"
-      && /^(UPDATE|DELETE|INSERT)/.test(step.statement.sql));
+      && /\b(?:UPDATE|DELETE|INSERT)\b/.test(step.statement.sql));
     const updateCheck = trace.steps.findIndex(step => step.kind === "predicate"
       && step.filter.action === "update" && step.filter.subject === "User");
     expect(updateCheck).toBeGreaterThanOrEqual(0);
@@ -287,13 +286,14 @@ describe("Embedded save", () => {
     const { db, context, section } = fixture;
     const { service } = context(({ can }) => {
       can("read", "Project");
-    }, "eli");
-    await service.save("Project", { action: "update", key: { id: "beacon" } });
+    });
+    await expect(service.save("Project", { action: "update", key: { id: "beacon" } }))
+      .rejects.toMatchObject({ status: 403, message: "Update denied." });
     expect((await db.query("SELECT * FROM project_memberships WHERE \"projectId\" = 'beacon'")).rows)
       .toContainEqual({ projectId: "beacon", userId: "maya", tenantId: "tenant-1", role: "projectAdmin" });
     const denied = context(({ can }) => {
       can("read", "all");
-    }, "eli");
+    });
     for (const operation of [
       { action: "create", data: { tenantId: "tenant-1", userId: "eli" } },
       { action: "delete", key: { projectId: "beacon", userId: "maya" } },
@@ -317,7 +317,6 @@ describe("Embedded save", () => {
         recursiveModel,
         createMongoAbility([{ action: "create", subject: "Workspace" }]),
         traceAuthorization("rebac", trace, recursiveModel),
-        "eli",
       );
       const workspace = recursiveModel.entities.find(entity => entity.table === "workspaces")!;
       const project = recursiveModel.entities.find(entity => entity.table === "projects")!;
@@ -360,14 +359,14 @@ describe("Embedded save", () => {
       const records = entityRepository(createDbAdapter(database, trace), dataModel);
       const ability = builder.build();
       const auth = traceAuthorization("rebac", trace, dataModel);
-      const service = entitiesService(records, dataModel, ability, auth, "alice");
+      const service = entitiesService(records, dataModel, ability, auth);
       const eliAbility = createMongoAbility([
         { action: "read", subject: "all" },
         { action: "update", subject: "Workspace", conditions: {
           projects: { $elemMatch: { project_memberships: { $elemMatch: { userId: "eli", projectId: "atlas" } } } },
         } },
       ]);
-      const eliService = entitiesService(records, dataModel, eliAbility, auth, "eli");
+      const eliService = entitiesService(records, dataModel, eliAbility, auth);
       const membership = (op: EmbeddedRecordDraft) => ({
         field: "members",
         foreignKey: project.embeddings![0].foreignKeys[0],

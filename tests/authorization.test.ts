@@ -6,6 +6,11 @@ import { inspectAbility } from "../src/auth/enforcement";
 import { accessibleBy } from "../src/api/db/accessibleBy";
 import { createPostgresDb, postgresDefaultSql } from "../src/api/db/postgres-schema";
 import { findEntitySchema } from "../src/api/repositories/entity-schema-repository";
+import { createDbAdapter } from "../src/api/db/createDbAdapter";
+import { entityRepository } from "../src/api/repositories/entity-repository";
+import { entitiesService } from "../src/api/services/entities";
+import { traceAuthorization } from "../src/api/services/authorization";
+import type { ExecutionTrace } from "../src/api/trace";
 import type { EntitySchema } from "../src/api/domain/entity-schema";
 import { defaultSeeds } from "../src/api/services/seeds/default-data";
 import { findScenario, scenarios } from "../src/scenarios";
@@ -84,30 +89,30 @@ describe("Authorization", () => {
         }
       });
 
-      it("enforces membership grants in memory and PostgreSQL", async () => {
-        const restricted = scenario.id === "abac" || scenario.id === "rebac";
-        for (const [type, table] of [
-          ["WorkspaceMembership", "workspace_memberships"],
-        ] as const) {
-          const records = defaultSeeds[table];
-          for (const user of defaultSeeds.users) {
-            const ability = scenario.ability(user);
-            const admin = scenario.id === "claims" || scenario.id === "actions"
-              ? ["alice", "noah"].includes(user.id)
-              : user.role === "workspaceAdmin";
-            for (const action of actions) {
-              const expected = records.filter(record =>
-                (action === "read" || (admin && (action !== "manage" || scenario.id !== "claims")))
-                && (!restricted || record.tenantId === user.tenantId));
-              expect(records.filter(record =>
-                inspectAbility(ability, scenario.id, action, type, record).allowed))
-                .toEqual(expected);
-              const { sql, params } = accessibleBy(ability, scenario.id, action, type, model);
-              const actual = (await db.query(`SELECT * FROM ${table} WHERE (${sql})`, params)).rows;
-              expect(actual).toHaveLength(expected.length);
-              expect(actual).toEqual(expect.arrayContaining(expected));
-            }
-          }
+      it("enforces project membership access through aggregate roots", async () => {
+        for (const user of defaultSeeds.users) {
+          const ability = scenario.ability(user);
+          const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
+          const service = entitiesService(
+            entityRepository(createDbAdapter(db, trace), model),
+            model,
+            ability,
+            traceAuthorization(scenario.id, trace, model),
+          );
+          const allowed = (action: Action, project: typeof projects[number]) =>
+            inspectAbility(ability, scenario.id, action, "Project", project).allowed;
+          const expected = projects.filter(project => allowed("read", project));
+          const actual = await service.list("Project");
+          expect(actual).toHaveLength(expected.length);
+          expect(actual).toEqual(expect.arrayContaining(expected.map(project =>
+            expect.objectContaining({
+              id: project.id,
+              members: project.memberships,
+              $permissions: { update: allowed("update", project), delete: allowed("delete", project) },
+            }))));
+          await expect(service.list("ProjectMembership")).rejects.toMatchObject({ status: 400 });
+          expect(trace.authorization).toHaveLength(3);
+          expect(trace.authorization.every(check => check.subject === "Project")).toBe(true);
         }
       });
 

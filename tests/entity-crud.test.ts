@@ -34,7 +34,6 @@ CREATE TABLE children (id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text, name
         model,
         build(),
         traceAuthorization("abac", trace, model),
-        defaultSeeds.users[0].id,
       );
     };
     return { db, use };

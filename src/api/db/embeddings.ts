@@ -12,9 +12,11 @@ export function parseEmbeddings(entities: EntityType[]) {
     const marker = parent.comment.match(/@embed\b/);
     if (!marker) continue;
 
+    const invalid = (message: string) => new Error(`Invalid @embed on ${parent.table}: ${message}`);
+
     let rest = parent.comment.slice(marker.index! + 6).trimStart();
     if (!rest.startsWith("(")) {
-      throw new Error(`Invalid embedding declaration: expects "(" but found ${rest[0]}`);
+      throw invalid(`Invalid embedding declaration: expects "(" but found ${rest[0]}`);
     }
     rest = rest.slice(1);
 
@@ -23,7 +25,7 @@ export function parseEmbeddings(entities: EntityType[]) {
     while (true) {
       const match = rest.match(EMBEDDING_ENTRY_PATTERN);
       if (!match) {
-        throw new Error(`Invalid embedding "${rest}"`);
+        throw invalid(`Invalid embedding "${rest}"`);
       }
 
       const childName = parseIdentifier(match[1]);
@@ -31,31 +33,31 @@ export function parseEmbeddings(entities: EntityType[]) {
       const childEntity = entities.find(entity => entity.table === childName);
 
       if (!childEntity) {
-        throw new Error(`Unknown "${childName} entity referenced in embeddings of table ${parent.table}`);
+        throw invalid(`Unknown "${childName}" entity referenced in embeddings of table ${parent.table}`);
       }
       if (children.has(childName)) {
-        throw new Error(`Embeddings can embed the same table only once`);
+        throw invalid(`Embeddings can embed the same table only once: ${childName}`);
       }
       if (FORBIDDEN_FIELD_NAMES.has(field) || field.startsWith("$")) {
-        throw new Error(`Embedded table "${childName}" referenced field cannot start with "$" or be named as ${[...FORBIDDEN_FIELD_NAMES].join(", ")}`);
+        throw invalid(`Embedded table "${childName}" referenced field cannot start with "$" or be named as ${[...FORBIDDEN_FIELD_NAMES].join(", ")}`);
       }
 
       if (aliases.has(field)) {
-        throw new Error(`Embedded table "${childName}" referenced as "${field}" conflicts with another embedded reference.`);
+        throw invalid(`Embedded table "${childName}" referenced as "${field}" conflicts with another embedded reference.`);
       }
 
       const hasConflictWithExistingColumnName = parent.columns.some(
         column => column.name === field,
       );
       if (hasConflictWithExistingColumnName) {
-        throw new Error(`Embedded table "${childName}" referenced as "${field}" conflicts with table column of the same name.`);
+        throw invalid(`Embedded table "${childName}" referenced as "${field}" conflicts with table column of the same name.`);
       }
 
       const foreignKeys = childEntity.foreignKeys
         .filter(fk => fk.target === parent.table)
         .map(fk => fk.id);
       if (!foreignKeys.length) {
-        throw new Error(`Embedded table "${childName}" doesn't have foreign keys on "${parent.table}".`);
+        throw invalid(`Embedded table "${childName}" doesn't have foreign keys on "${parent.table}".`);
       }
 
       parent.embeddings.push({
@@ -71,13 +73,13 @@ export function parseEmbeddings(entities: EntityType[]) {
       rest = rest.slice(match[0].length).trimStart();
       if (rest.startsWith(")")) {
         if (/@embed\b/.test(rest.slice(1))) {
-          throw new Error("Specify embedded tables via comma: @embed(table1 as referenceField, table2 as referenceField2)");
+          throw invalid("Specify embedded tables via comma: @embed(table1 as referenceField, table2 as referenceField2)");
         }
         break;
       }
 
       if (!rest.startsWith(",")) {
-        throw new Error(`Invalid embedding for "${parent.table}": expected "," or ")" found ${rest[0]}`);
+        throw invalid(`Invalid embedding for "${parent.table}": expected "," or ")" found ${rest[0]}`);
       }
 
       rest = rest.slice(1);

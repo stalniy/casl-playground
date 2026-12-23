@@ -20,18 +20,13 @@ describe("Seed generation", () => {
     const db = await createPostgresDb(postgresDefaultSql, {});
     try {
       const seeds = await generateSeeds(await findEntitySchema(db));
-      for (const [table, parent, field] of [
-        ["project_memberships", "projects", "projectId"],
-        ["workspace_memberships", "workspaces", "workspaceId"],
-      ]) {
-        const rows = seeds[table];
-        expect(rows.length).toBeGreaterThanOrEqual(3);
-        expect(new Set(rows.map(row => JSON.stringify([row[field], row.userId]))).size)
-          .toBe(rows.length);
-        for (const row of rows) {
-          expect(seeds[parent].some(record => record.id === row[field])).toBe(true);
-          expect(seeds.users.some(user => user.id === row.userId)).toBe(true);
-        }
+      const rows = seeds.project_memberships;
+      expect(rows.length).toBeGreaterThanOrEqual(3);
+      expect(new Set(rows.map(row => JSON.stringify([row.projectId, row.userId]))).size)
+        .toBe(rows.length);
+      for (const row of rows) {
+        expect(seeds.projects.some(record => record.id === row.projectId)).toBe(true);
+        expect(seeds.users.some(user => user.id === row.userId)).toBe(true);
       }
       await applySeeds(db, seeds);
       expect((await db.query("SELECT * FROM project_memberships")).rows)

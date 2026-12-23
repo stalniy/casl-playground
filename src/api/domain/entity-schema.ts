@@ -1,6 +1,6 @@
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
-import type { Column, EntityType, Value } from "../../app/domain";
+import type { Column, EntityType, Row, Value } from "../../app/domain";
 
 export class EntitySchema {
   readonly #entityTypes: EntityType[];
@@ -57,6 +57,51 @@ export class EntitySchema {
   getEntityTypes(): readonly Readonly<EntityType>[] {
     return this.#entityTypes;
   }
+}
+
+export function entityFields(entityType: EntityType, data: Row) {
+  const knownColumns = new Set(entityType.columns.map(column => column.name));
+  return Object.keys(data).filter(field => knownColumns.has(field));
+}
+
+function immutableFields(entityType: EntityType, embedded: boolean) {
+  const immutable = new Set(entityType.key);
+  if (embedded) {
+    for (const fk of entityType.foreignKeys) {
+      for (const column of fk.columns) immutable.add(column);
+    }
+  }
+  return immutable;
+}
+
+export function assertUnchangedKeys(
+  entityType: EntityType,
+  current: Row,
+  data: Row,
+  embedded: boolean,
+) {
+  for (const field of immutableFields(entityType, embedded)) {
+    if (field in data && !sameKeyValue(data[field], current[field])) {
+      throw new Error(`${entityType.name}: ${embedded ? "Embedded primary and foreign keys" : "Primary keys"} cannot be changed.`);
+    }
+  }
+}
+
+function sameKeyValue(left: unknown, right: unknown) {
+  if (left === right) return true;
+  if (left == null || right == null) return false;
+  if (typeof left === "object" || typeof right === "object") {
+    return JSON.stringify(left) === JSON.stringify(right);
+  }
+  return String(left) === String(right);
+}
+
+export function updateValues(entityType: EntityType, current: Row, data: Row, embedded: boolean) {
+  assertUnchangedKeys(entityType, current, data, embedded);
+  const immutable = immutableFields(entityType, embedded);
+  return Object.fromEntries(entityFields(entityType, data)
+    .filter(field => !immutable.has(field))
+    .map(field => [field, data[field]]));
 }
 
 function columnSchema(column: Column): z.ZodType<Value> {

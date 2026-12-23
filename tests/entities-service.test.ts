@@ -1,14 +1,13 @@
 import { AbilityBuilder, createMongoAbility } from "@casl/ability";
 import { PGlite } from "@electric-sql/pglite";
 import { describe, expect, it } from "vitest";
-import type { ScenarioId } from "../src/app/domain";
+import type { Row, ScenarioId } from "../src/app/domain";
 import { createDbAdapter } from "../src/api/db/createDbAdapter";
 import { entityRepository } from "../src/api/repositories/entity-repository";
 import { findEntitySchema } from "../src/api/repositories/entity-schema-repository";
 import { readonlyDefaultSql } from "../src/api/db/postgres-schema";
 import { traceAuthorization } from "../src/api/services/authorization";
 import { entitiesService } from "../src/api/services/entities";
-import type { Row } from "../src/api/db/model";
 import type { ExecutionTrace } from "../src/api/trace";
 
 describe("Entity authorization", () => {
@@ -51,7 +50,6 @@ describe("Entity authorization", () => {
         model,
         builder.build(),
         traceAuthorization(scenario, trace, model),
-        "alice",
       );
       return {
         db,
@@ -115,7 +113,9 @@ describe("Entity authorization", () => {
       .rejects.toMatchObject({ status: 403 });
     await expect(service.save("Document", { action: "update", key: { id: "allowed" }, data: { state: "published" } }))
       .rejects.toMatchObject({ status: 403 });
-    expect(trace.sql.some(item => /\bUPDATE "documents"/.test(item.sql))).toBe(false);
+    const guardedUpdates = () => trace.sql.filter(item => /\bUPDATE "documents"/.test(item.sql));
+    expect(guardedUpdates()).toHaveLength(2);
+    expect(guardedUpdates().every(item => item.sql.startsWith("WITH \"__proposed\" AS"))).toBe(true);
     expect((await db.query("SELECT tenant, state FROM documents WHERE id = 'allowed'")).rows)
       .toEqual([{ tenant: "a", state: "draft" }]);
     expect((await db.query("SELECT tenant FROM documents WHERE id = 'blocked'")).rows)
@@ -123,11 +123,10 @@ describe("Entity authorization", () => {
     expect(await service.save("Document", { action: "update", key: { id: "allowed" }, data: { title: "Changed" } }))
       .toMatchObject({ title: "Changed", tenant: "a", state: "draft" });
     expect(trace.sql.filter(item => item.sql === "ROLLBACK")).toHaveLength(3);
-    expect(trace.sql.filter(item => /\bUPDATE "documents"/.test(item.sql))).toHaveLength(1);
-    expect(trace.authorization.filter(item => item.stage === "object" && item.action === "update"))
-      .toHaveLength(7);
-    expect(trace.authorization.filter(item => item.stage === "sql-filter" && item.action === "update"))
-      .toHaveLength(3);
+    expect(guardedUpdates()).toHaveLength(3);
+    expect(trace.authorization).toHaveLength(11);
+    expect(trace.authorization.every(item => item.stage === "sql-filter" && item.action === "update"))
+      .toBe(true);
   });
 
   it("uses nested relationships and composite joins for reads, updates and UI permissions", async () => {
@@ -151,7 +150,7 @@ describe("Entity authorization", () => {
     await expect(service.get("Document", { id: "blocked" }))
       .rejects.toMatchObject({ status: 403 });
     await expect(service.save("Document", { action: "update", key: { id: "blocked" }, data: { title: "Denied" } }))
-      .rejects.toMatchObject({ status: 400, message: "Document: Record unavailable." });
+      .rejects.toMatchObject({ status: 403, message: "Update denied." });
     expect(await service.save("Document", { action: "update", key: { id: "allowed" }, data: { title: "Updated" } }))
       .toMatchObject({ title: "Updated" });
     expect(trace.authorization.some(item => item.stage === "object")).toBe(false);
@@ -298,7 +297,7 @@ describe("Entity authorization", () => {
       user_id: "alice",
     }, data: { user_id: "bob" } })).rejects.toMatchObject({
       status: 400,
-      message: "DocumentGrant: Embedded primary keys cannot be changed.",
+      message: "DocumentGrant: Primary keys cannot be changed.",
     });
     expect((await db.query("SELECT user_id FROM document_grants WHERE document_id = 'allowed'"))
       .rows).toEqual([{ user_id: "alice" }]);
@@ -330,14 +329,15 @@ describe("Entity authorization", () => {
     expect((await db.query("SELECT count(*)::int AS count FROM documents")).rows)
       .toEqual([{ count: 3 }]);
     expect(trace.sql.filter(item => item.sql === "ROLLBACK")).toHaveLength(2);
-    expect(trace.authorization.filter(item => item.stage === "object" && item.action === "create"))
-      .toHaveLength(3);
+    expect(trace.authorization).toHaveLength(5);
+    expect(trace.authorization.every(item => item.stage === "sql-filter" && item.action === "create"))
+      .toBe(true);
     const inserts = trace.sql.filter(item => item.sql.startsWith("INSERT"));
-    expect(inserts).toHaveLength(2);
+    expect(inserts).toHaveLength(3);
     expect(inserts.every(item => item.sql.includes("SELECT") && item.sql.includes("WHERE"))).toBe(true);
   });
 
-  it("checks create relationships after the actual insert", async () => {
+  it("requires create relationship permissions before insertion", async () => {
     await using fixture = await setup(({ can }) => {
       can("create", "Document", { grants: { $elemMatch: { user_id: "alice" } } });
     });
@@ -353,25 +353,31 @@ describe("Entity authorization", () => {
       CREATE TRIGGER grant_document AFTER INSERT ON documents
         FOR EACH ROW EXECUTE FUNCTION grant_document();
     `);
-    expect(await service.save("Document", { action: "create", data: { title: "Granted" } }))
-      .toMatchObject({ title: "Granted" });
+    await expect(service.save("Document", { action: "create", data: { title: "Granted" } }))
+      .rejects.toMatchObject({ status: 403 });
     await expect(service.save("Document", { action: "create", data: { title: "Denied" } }))
       .rejects.toMatchObject({ status: 403 });
-    expect((await db.query("SELECT * FROM documents WHERE title = 'Denied'")).rows)
+    expect((await db.query("SELECT * FROM documents WHERE title IN ('Granted', 'Denied')")).rows)
       .toHaveLength(0);
+    expect((await db.query("SELECT * FROM document_grants")).rows).toHaveLength(2);
   });
 
   it("rejects unavailable records using SQL and denies unauthorized creates before insertion", async () => {
     await using fixture = await setup(() => {});
-    const { service, trace } = fixture;
+    const { db, service, trace } = fixture;
     await expect(service.save("Document", { action: "update", key: { id: "allowed" }, data: { title: "Denied" } }))
-      .rejects.toMatchObject({ status: 400, message: "Document: Record unavailable." });
+      .rejects.toMatchObject({ status: 403, message: "Update denied." });
     await expect(service.get("Document", { id: "allowed" }))
       .rejects.toMatchObject({ status: 403 });
     await expect(service.save("Document", { action: "create", data: { title: "Denied" } }))
       .rejects.toMatchObject({ status: 403 });
     expect(await service.list("Document")).toEqual([]);
-    expect(trace.sql.filter(item => /\b(INSERT|UPDATE|DELETE)\b/.test(item.sql))).toEqual([]);
+    expect((await db.query("SELECT id, title FROM documents ORDER BY id")).rows)
+      .toEqual([{ id: "allowed", title: "Allowed" }, { id: "blocked", title: "Blocked" }]);
+    const writes = trace.sql.filter(item => /\b(INSERT|UPDATE|DELETE)\b/.test(item.sql));
+    expect(writes).toHaveLength(1);
+    expect(writes[0].sql).toContain("WHERE");
+    expect(writes[0].sql).toMatch(/^INSERT INTO "documents".*SELECT/);
     expect(trace.sql.filter(item => item.sql.includes("FROM \"documents\"")))
       .toHaveLength(3);
   });
@@ -394,15 +400,19 @@ describe("Entity authorization", () => {
     expect(trace.sql.filter(item => item.sql.startsWith("DELETE"))).toHaveLength(1);
   });
 
-  it("preserves in-memory current and proposed state checks for ABAC", async () => {
+  it("checks current and proposed state in SQL for ABAC", async () => {
     await using fixture = await setup(({ can }) => {
       can("read", "Document");
       can("update", "Document", { tenant: "a" });
     }, "abac");
     await expect(fixture.service.save("Document", { action: "update", key: { id: "allowed" }, data: { tenant: "b" } }))
       .rejects.toMatchObject({ status: 403 });
-    expect(fixture.trace.authorization.filter(item => item.stage === "object" && item.call.action === "update"))
-      .toHaveLength(2);
-    expect(fixture.trace.sql.some(item => /\bUPDATE "documents"/.test(item.sql))).toBe(false);
+    expect(fixture.trace.authorization).toHaveLength(3);
+    expect(fixture.trace.authorization.every(item => item.stage === "sql-filter" && item.action === "update"))
+      .toBe(true);
+    const update = fixture.trace.sql.find(item => /\bUPDATE "documents"/.test(item.sql));
+    expect(update?.sql).toContain("WITH \"__proposed\" AS");
+    expect((await fixture.db.query("SELECT tenant FROM documents WHERE id = 'allowed'")).rows)
+      .toEqual([{ tenant: "a" }]);
   });
 });

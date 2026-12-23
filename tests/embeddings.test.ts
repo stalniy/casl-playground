@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseEmbeddings } from "../src/api/db/embeddings";
-import type { EntityType } from "../src/api/db/model";
+import type { EntityType } from "../src/app/domain";
 
 describe(parseEmbeddings, () => {
   function entities(comment: string): EntityType[] {
@@ -20,8 +20,8 @@ describe(parseEmbeddings, () => {
     const model = entities("Description @embed(CHILDREN as MEMBERS, \"Quoted\"\"Child\" as \"Mixed Alias\") more text");
     parseEmbeddings(model);
     expect(model[0].embeddings).toEqual([
-      { field: "members", table: "children", foreignKeys: [1, 2] },
-      { field: "Mixed Alias", table: "Quoted\"Child", foreignKeys: [3] },
+      { field: "members", entityTypeName: "Child", table: "children", foreignKeys: [1, 2] },
+      { field: "Mixed Alias", entityTypeName: "Quoted", table: "Quoted\"Child", foreignKeys: [3] },
     ]);
     expect(model[1].embeddings).toEqual([]);
   });

@@ -1,7 +1,7 @@
 import type { RecordDraft, EmbeddedRecordDraft, EntityType, Row } from "../../app/domain";
 import type { DbAdapter } from "../db/createDbAdapter";
 import { quote } from "../db/postgres-schema";
-import type { EntitySchema } from "../domain/entity-schema";
+import { assertUnchangedKeys, entityFields, updateValues, type EntitySchema } from "../domain/entity-schema";
 
 export type RecordPredicate = (alias: string, offset: number) => {
   sql: string;
@@ -271,7 +271,9 @@ function resolveEmbeddedOperations(
   entityType: EntityType,
   draft: RecordDraft,
 ) {
-  return (draft.children ?? []).map((childDraft) => {
+  if (!draft.children) return [];
+
+  return draft.children.map((childDraft) => {
     const embedding = entityType.embeddings?.find(item =>
       item.field === childDraft.field && item.foreignKeys.includes(childDraft.foreignKey));
     const child = embedding
@@ -305,31 +307,6 @@ function validateDraft(
       validateDraft(entitySchema, child, operation);
     }
   }
-}
-
-function immutableFields(entityType: EntityType, embedded: boolean) {
-  const immutable = new Set(entityType.key);
-  if (embedded) {
-    for (const fk of entityType.foreignKeys)
-      for (const column of fk.columns) immutable.add(column);
-  }
-  return immutable;
-}
-
-function assertUnchangedKeys(entityType: EntityType, current: Row, data: Row, embedded: boolean) {
-  for (const field of immutableFields(entityType, embedded)) {
-    if (field in data && !sameKeyValue(data[field], current[field])) {
-      throw new Error(`${entityType.name}: ${embedded ? "Embedded primary and foreign keys" : "Primary keys"} cannot be changed.`);
-    }
-  }
-}
-
-function updateValues(entityType: EntityType, current: Row, data: Row, embedded: boolean) {
-  assertUnchangedKeys(entityType, current, data, embedded);
-  const immutable = immutableFields(entityType, embedded);
-  return Object.fromEntries(entityFields(entityType, data)
-    .filter(field => !immutable.has(field))
-    .map(field => [field, data[field]]));
 }
 
 async function saveChildren(
@@ -378,15 +355,6 @@ async function saveChildren(
   }
 }
 
-function sameKeyValue(left: unknown, right: unknown) {
-  if (left === right) return true;
-  if (left == null || right == null) return false;
-  if (typeof left === "object" || typeof right === "object") {
-    return JSON.stringify(left) === JSON.stringify(right);
-  }
-  return String(left) === String(right);
-}
-
 function keyWhere(entity: EntityType, key: Row, alias = entity.table, offset = 0) {
   if (entity.key.some(field => key[field] === undefined || key[field] === null)) {
     throw new Error("Missing record key.");
@@ -412,9 +380,4 @@ function recordJson(entityType: EntityType, data: Row) {
       return "\\x" + Array.from(value, byte => byte.toString(16).padStart(2, "0")).join("");
     return value;
   });
-}
-
-function entityFields(entityType: EntityType, data: Row) {
-  const knownColumns = new Set(entityType.columns.map(column => column.name));
-  return Object.keys(data).filter(field => knownColumns.has(field));
 }
