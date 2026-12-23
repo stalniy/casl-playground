@@ -1,7 +1,6 @@
 import { PGlite, type Transaction } from "@electric-sql/pglite";
-import { quote } from "./model";
 
-export async function createPostgresCandidate(
+export async function createPostgresDb(
   sql: string,
   seeds: Record<string, Record<string, unknown>[]>,
 ): Promise<PGlite> {
@@ -104,6 +103,8 @@ export async function applySeeds(
   }
 }
 
+export const quote = (value: string) => `"${value.replaceAll("\"", "\"\"")}"`;
+
 export const readonlyDefaultSql = `
 -- built-in users table is read-only.
 CREATE TABLE users (
@@ -137,6 +138,8 @@ CREATE TABLE projects (
   "workspaceId" TEXT NOT NULL REFERENCES workspaces(id),
   status project_status NOT NULL
 );
+-- embedding allows to manage this entity through parent entity type
+-- It's possible to define multiple embedded entities: @embed(table as embedded_field, another_table as another_embedded_field, ...)
 COMMENT ON TABLE projects IS '@embed(project_memberships as members)';
 
 CREATE TABLE project_memberships (

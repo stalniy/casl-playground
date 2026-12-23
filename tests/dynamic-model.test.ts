@@ -3,8 +3,8 @@ import { defaultSeeds } from "../src/api/services/seeds/default-data";
 import { generateSeeds } from "../src/api/services/seeds/generate-seeds";
 import { recordKey } from "../src/api/db/model";
 import { PostgresSessions } from "../src/api/db/postgres-sessions";
-import { introspectPostgres } from "../src/api/db/postgres-model";
-import { applySeeds, createPostgresCandidate, postgresDefaultSql } from "../src/api/db/postgres-schema";
+import { findEntitySchema } from "../src/api/repositories/entity-schema-repository";
+import { applySeeds, createPostgresDb, postgresDefaultSql } from "../src/api/db/postgres-schema";
 import type { DbSnapshotRepository } from "../src/api/repositories/db-snapshot-repository";
 import { recordTitle } from "../src/components/pm-app/record-title";
 
@@ -15,7 +15,7 @@ CREATE TABLE assignments ("teamCode" TEXT NOT NULL REFERENCES teams(code), "user
 CREATE TABLE notes (code TEXT PRIMARY KEY, body TEXT NOT NULL);`;
 
   it("introspects composite keys and foreign keys from PostgreSQL", async () => {
-    const db = await createPostgresCandidate(custom, {
+    const db = await createPostgresDb(custom, {
       users: defaultSeeds.users,
       teams: [{ code: "a", name: "Team A" }],
       assignments: [
@@ -24,7 +24,7 @@ CREATE TABLE notes (code TEXT PRIMARY KEY, body TEXT NOT NULL);`;
       notes: [{ code: "n", body: "Hello" }],
     });
     try {
-      const model = await introspectPostgres(db);
+      const model = await findEntitySchema(db);
       expect(model.entities.find(entity => entity.table === "assignments")).toMatchObject({
         key: ["teamCode", "userId"],
         foreignKeys: expect.arrayContaining([
@@ -97,16 +97,16 @@ CREATE TABLE notes (code TEXT PRIMARY KEY, body TEXT NOT NULL);`;
   }, 30000);
 
   it("generates valid seeds in dependency order", async () => {
-    const db = await createPostgresCandidate(postgresDefaultSql, defaultSeeds);
+    const db = await createPostgresDb(postgresDefaultSql, defaultSeeds);
     try {
-      const model = await introspectPostgres(db);
+      const model = await findEntitySchema(db);
       const seeds = await generateSeeds(model);
       expect(Object.keys(seeds).indexOf("projects")).toBeLessThan(
         Object.keys(seeds).indexOf("project_memberships"),
       );
-      const trial = await createPostgresCandidate(postgresDefaultSql, seeds);
+      const trial = await createPostgresDb(postgresDefaultSql, seeds);
       try {
-        expect((await introspectPostgres(trial)).entities.length).toBe(model.entities.length);
+        expect((await findEntitySchema(trial)).entities.length).toBe(model.entities.length);
       }
       finally {
         await trial.close();
@@ -118,7 +118,7 @@ CREATE TABLE notes (code TEXT PRIMARY KEY, body TEXT NOT NULL);`;
   }, 30000);
 
   it("randomly selects enum labels for users and required, optional, and defaulted columns", async () => {
-    const db = await createPostgresCandidate(`
+    const db = await createPostgresDb(`
       CREATE TYPE choice AS ENUM ('first', 'middle', 'last');
       ALTER TABLE users
         ALTER COLUMN role TYPE choice USING role::choice,
@@ -133,7 +133,7 @@ CREATE TABLE notes (code TEXT PRIMARY KEY, body TEXT NOT NULL);`;
     `, {});
     const originalUsers = structuredClone(defaultSeeds.users);
     try {
-      const model = await introspectPostgres(db);
+      const model = await findEntitySchema(db);
       const seeds = await generateSeeds(model);
       const labels = ["first", "middle", "last"];
       for (const [index, user] of seeds.users.entries()) {

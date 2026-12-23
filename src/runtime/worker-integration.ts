@@ -1,9 +1,6 @@
 import { Hono } from "hono";
 import { handle } from "@hono/service-worker";
-import { createApi } from "../api/routes";
-import { PostgresSessions } from "../api/db/postgres-sessions";
-import { dbSnapshotRepository } from "../api/repositories/db-snapshot-repository";
-import type { ExecutionTrace } from "../api/trace";
+import { type ExecutionTrace, PostgresSessions, createApi, dbSnapshotRepository } from "../api";
 import { defaultApiBase, normalizeApiBase, traceMessage, type HttpTrace } from "./protocol";
 
 async function observedResponse(

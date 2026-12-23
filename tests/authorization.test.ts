@@ -3,10 +3,10 @@ import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Action, Identity, ResourceType, Scenario, ScenarioId } from "../src/app/domain";
 import { inspectAbility } from "../src/auth/enforcement";
-import { accessibleBy } from "../src/api/db/predicate";
-import { createPostgresCandidate, postgresDefaultSql } from "../src/api/db/postgres-schema";
-import { introspectPostgres } from "../src/api/db/postgres-model";
-import type { DataModel } from "../src/api/db/model";
+import { accessibleBy } from "../src/api/db/accessibleBy";
+import { createPostgresDb, postgresDefaultSql } from "../src/api/db/postgres-schema";
+import { findEntitySchema } from "../src/api/repositories/entity-schema-repository";
+import type { EntitySchema } from "../src/api/domain/entity-schema";
 import { defaultSeeds } from "../src/api/services/seeds/default-data";
 import { findScenario, scenarios } from "../src/scenarios";
 
@@ -16,10 +16,10 @@ describe("Authorization", () => {
     memberships: defaultSeeds.project_memberships.filter(member => member.projectId === project.id),
   }));
   let db: PGlite;
-  let model: DataModel;
+  let model: EntitySchema;
   beforeAll(async () => {
-    db = await createPostgresCandidate(postgresDefaultSql, defaultSeeds);
-    model = await introspectPostgres(db);
+    db = await createPostgresDb(postgresDefaultSql, defaultSeeds);
+    model = await findEntitySchema(db);
   });
   afterAll(() => db.close());
 
@@ -87,7 +87,6 @@ describe("Authorization", () => {
       it("enforces membership grants in memory and PostgreSQL", async () => {
         const restricted = scenario.id === "abac" || scenario.id === "rebac";
         for (const [type, table] of [
-          ["ProjectMembership", "project_memberships"],
           ["WorkspaceMembership", "workspace_memberships"],
         ] as const) {
           const records = defaultSeeds[table];

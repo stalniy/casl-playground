@@ -28,6 +28,7 @@ describe(AuthorizationDrafts.name, () => {
       ready: true,
       ability: scenario.ability(defaultSeeds.users[0]),
       entities: [],
+      rootEntityTypes: [],
       scenario,
       theme: "auto",
       restore: vi.fn(),

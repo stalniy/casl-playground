@@ -2,7 +2,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { pgDump } from "@electric-sql/pglite-tools/pg_dump";
 import { HTTPException } from "hono/http-exception";
 import type { ExecutionTrace, SqlTrace } from "../trace";
-import type { Value } from "./model";
+import { Value } from "../../app/domain";
 
 export function createDbAdapter(db: PGlite, trace: ExecutionTrace) {
   async function query<T extends Record<string, unknown> = Record<string, unknown>>(

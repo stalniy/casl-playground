@@ -1,21 +1,26 @@
 import { LitElement, html, css, nothing } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import type { AnyAbility } from "@casl/ability";
-import type { Entity, ForeignKey, Row } from "../../api/db/model";
-import { recordKey } from "../../api/db/model";
-import type { Identity, ScenarioId } from "../../app/domain";
+import type {
+  EntitySchema,
+  EntityType,
+  ForeignKey,
+  Identity,
+  Row,
+  ScenarioId,
+} from "../../app/domain";
+import { recordKey } from "../../utils";
 import type { RequestDraft } from "../../app/client";
 import { inspectAbility } from "../../auth/enforcement";
 import { sharedStyles, panelStyles, dialogStyles } from "../shared/styles";
 import { icon } from "../shared/icon";
 import { recordTitle } from "./record-title";
-import { RecordForm, fieldName, type FormNode } from "./record-form";
+import { RecordForm, fieldName, inputValue, type FormNode } from "./record-form";
 import { matchesReference } from "./references";
 
-type Mutation = { entity: Entity; row?: Row; remove?: boolean };
-export interface DynamicView {
+type Mutation = { entity: EntityType; row?: Row; remove?: boolean };
+export interface DynamicView extends EntitySchema {
   active: boolean;
-  entities: Entity[];
   records: Record<string, Row[]>;
   users: Identity[];
   user?: Identity;
@@ -25,9 +30,9 @@ export interface DynamicView {
   selectIdentity: (id: string) => void;
   request: (draft: RequestDraft, operation: string) => Promise<void>;
 }
-const routeKey = (entity: Entity, row: Row) =>
+const routeKey = (entity: EntityType, row: Row) =>
   encodeURIComponent(JSON.stringify(recordKey(entity, row)));
-const findTarget = (entities: Entity[], fk: ForeignKey) =>
+const findTarget = (entities: EntityType[], fk: ForeignKey) =>
   entities.find(entity => entity.table === fk.target);
 
 export class DynamicApp extends LitElement {
@@ -131,6 +136,12 @@ export class DynamicApp extends LitElement {
     .dynamic-table th {
       background: var(--raised)
     }
+    .dynamic-table .id-column {
+      width: 50px;
+      max-width: 50px;
+      overflow: hidden;
+      text-overflow: ellipsis
+    }
     .dynamic-actions {
       display: flex;
       gap: .15rem
@@ -185,18 +196,17 @@ export class DynamicApp extends LitElement {
   view?: DynamicView;
   selected = "";
   mutation?: Mutation;
-  inspected?: { entity: Entity; row: Row };
+  inspected?: { entity: EntityType; row: Row };
   error = "";
   saving = false;
   #form?: RecordForm;
 
   get entity() {
-    return (
-      this.view?.entities.find(entity => entity.table === this.selected) ?? this.view?.entities[0]
-    );
+    const entities = this.view?.rootEntityTypes ?? [];
+    return entities.find(entity => entity.table === this.selected) ?? entities[0];
   }
 
-  #can(action: "create" | "read" | "update" | "delete", entity: Entity, row?: Row) {
+  #can(action: "create" | "read" | "update" | "delete", entity: EntityType, row?: Row) {
     const view = this.view!;
     const permissions = (row as unknown as { $permissions?: Record<string, boolean> } | undefined)
       ?.$permissions;
@@ -204,7 +214,7 @@ export class DynamicApp extends LitElement {
     return inspectAbility(view.ability, view.scenario, action, entity.name, row).allowed;
   }
 
-  #open(mutation?: Mutation, inspected?: { entity: Entity; row: Row }) {
+  #open(mutation?: Mutation, inspected?: { entity: EntityType; row: Row }) {
     this.error = "";
     this.mutation = mutation;
     this.#form = mutation && new RecordForm(
@@ -260,7 +270,7 @@ export class DynamicApp extends LitElement {
     >`;
   }
 
-  #cell(entity: Entity, column: string, row: Row) {
+  #cell(entity: EntityType, column: string, row: Row) {
     const fk = entity.foreignKeys.find(fk => fk.columns.includes(column));
     return fk
       ? fk.columns[0] === column
@@ -269,7 +279,7 @@ export class DynamicApp extends LitElement {
       : String(row[column] ?? "");
   }
 
-  #inspectAttributes(entity: Entity, row: Row) {
+  #inspectAttributes(entity: EntityType, row: Row) {
     const visible = { ...row } as Record<string, unknown>;
     delete visible.$permissions;
     for (const fk of entity.foreignKeys) {
@@ -284,9 +294,14 @@ export class DynamicApp extends LitElement {
     return visible;
   }
 
+  get #formEditable() {
+    const { entity, row } = this.#form!.root;
+    return row ? this.#can("update", entity, row) : this.#can("create", entity);
+  }
+
   #fields(node: FormNode) {
     const { entity, row } = node;
-    const editable = !row || this.#can("update", entity, row);
+    const editable = this.#formEditable;
     const view = this.view!;
     const grouped = new Set(entity.foreignKeys.flatMap(fk => fk.columns));
     return html`<fieldset
@@ -319,7 +334,7 @@ export class DynamicApp extends LitElement {
                     <input
                       name=${fieldName(node, column.name)}
                       aria-label=${column.name}
-                      .value=${String(row?.[column.name] ?? "")}
+                      .value=${inputValue(column, row)}
                       ?required=${column.notNull && column.defaultValue === null && !column.primaryKey}
                       ?disabled=${!!row
                       && (entity.key.includes(column.name)
@@ -390,7 +405,7 @@ export class DynamicApp extends LitElement {
               ${this.#formFields(child)}
               <button
                 type="button"
-                ?disabled=${!!child.row && !this.#can("delete", child.entity, child.row)}
+                ?disabled=${!this.#formEditable}
                 @click=${() => {
                   child.removed = true;
                   this.requestUpdate();
@@ -398,7 +413,7 @@ export class DynamicApp extends LitElement {
               >Remove ${child.entity.name}</button>
             </fieldset>
         `)}
-        <button type="button" ?disabled=${!this.#can("create", section.child)} @click=${() => {
+        <button type="button" ?disabled=${!this.#formEditable} @click=${() => {
           this.#form!.add(node, section);
           this.requestUpdate();
         }}>Add ${section.child.name}</button>
@@ -419,8 +434,8 @@ export class DynamicApp extends LitElement {
     }
     const form = event.target as HTMLFormElement;
     await this.#send({
-      method: "POST",
-      path: `/entities/${entity.table}/save`,
+      method: "PUT",
+      path: `/entities/${entity.table}`,
       body: JSON.stringify(this.#form!.draft(new FormData(form))),
     }, `save-${entity.name}`);
   }
@@ -455,7 +470,7 @@ export class DynamicApp extends LitElement {
         </div>
         <div class="dynamic-layout">
           <nav class="dynamic-nav" aria-label="Entities">
-            ${view.entities.map(
+            ${view.rootEntityTypes.map(
               item =>
                 html`<button
                     aria-current=${item.table === entity?.table ? "page" : "false"}
@@ -486,7 +501,7 @@ export class DynamicApp extends LitElement {
                   <table class="dynamic-table">
                     <thead>
                       <tr>
-                        ${entity.columns.map(column => html`<th>${column.name}</th>`)}
+                        ${entity.columns.map(column => html`<th class=${column.name === "id" ? "id-column" : nothing}>${column.name}</th>`)}
                         <th>Actions</th>
                       </tr>
                     </thead>
@@ -495,7 +510,7 @@ export class DynamicApp extends LitElement {
                         row =>
                           html`<tr>
                               ${entity.columns.map(
-                                column => html`<td>${this.#cell(entity, column.name, row)}</td>`,
+                                column => html`<td class=${column.name === "id" ? "id-column" : nothing}>${this.#cell(entity, column.name, row)}</td>`,
                               )}
                               <td class="dynamic-actions">
                                 <button
@@ -580,7 +595,7 @@ ${JSON.stringify(this.#inspectAttributes(this.inspected.entity, this.inspected.r
                       <button type="button" @click=${() => this.#close()}>Cancel</button>
                       <button
                         class=${this.mutation.remove ? "danger" : "primary"}
-                        ?disabled=${this.saving}
+                        ?disabled=${this.saving || (!this.mutation.remove && !this.#formEditable)}
                       >
                         ${this.mutation.remove ? "Delete" : "Save"}
                       </button>

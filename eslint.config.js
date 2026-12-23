@@ -65,6 +65,21 @@ export default defineConfig(
     },
   },
   {
+    files: ['src/**/*.ts'],
+    ignores: ['src/api/**'],
+    rules: {
+      'import-x/no-restricted-paths': ['error', {
+        basePath: import.meta.dirname,
+        zones: [{
+          target: './src',
+          from: './src/api',
+          except: ['./index.ts'],
+          message: 'Import from src/api/index.ts instead.',
+        }],
+      }],
+    },
+  },
+  {
     files: ['tests/e2e/**/*.ts'],
     plugins: { '@stylistic': stylistic },
     rules: {

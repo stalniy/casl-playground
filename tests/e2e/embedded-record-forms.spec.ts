@@ -10,7 +10,7 @@ import {
 import { playground } from "./screenplay/playground.serenity";
 import { recordForm as form } from "./screenplay/records.serenity";
 
-test("stages memberships from a read-only parent, retains failed drafts, and saves from both sides", async ({ actor }) => {
+test("stages memberships with parent update rights, retains failed drafts, and saves from both sides", async ({ actor }) => {
   test.setTimeout(60_000);
   await actor.attemptsTo(
     playground.open(),
@@ -18,7 +18,8 @@ test("stages memberships from a read-only parent, retains failed drafts, and sav
     allowMembershipManagement(),
     Navigate.reloadPage(),
     form.open("Atlas API", "Project"),
-    Ensure.that(form.nameField(), not(isEnabled())),
+    Ensure.that(form.nameField(), isEnabled()),
+    Ensure.that(playground.entities(), not(includes("ProjectMembership"))),
     Ensure.that(form.multiSelectCount(), equals(0)),
     Ensure.that(form.section("members"), isVisible()),
     form.add("ProjectMembership"),
@@ -55,7 +56,7 @@ test("stages memberships from a read-only parent, retains failed drafts, and sav
   );
 });
 
-test("preserves restricted references and makes children without mutation grants read-only", async ({ actor }) => {
+test("preserves restricted references and makes children of read-only parents read-only", async ({ actor }) => {
   await actor.attemptsTo(
     playground.open(),
     restrictMembershipManagement(),

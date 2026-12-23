@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { parseEmbeddings } from "../src/api/db/embeddings";
-import type { Entity } from "../src/api/db/model";
+import type { EntityType } from "../src/api/db/model";
 
 describe(parseEmbeddings, () => {
-  function entities(comment: string): Entity[] {
+  function entities(comment: string): EntityType[] {
     return [
-      { name: "Parent", table: "parents", comment, key: ["id"], columns: [{ name: "id", type: "text", notNull: true, primaryKey: 1, defaultValue: null }], foreignKeys: [] },
+      { name: "Parent", table: "parents", comment, key: ["id"], columns: [{ name: "id", type: "text", notNull: true, primaryKey: 1, defaultValue: null, enumValues: null }], foreignKeys: [] },
       { name: "Child", table: "children", key: ["id"], columns: [], foreignKeys: [
         { id: 1, columns: ["parent"], target: "parents", targetColumns: ["id"], unique: false },
         { id: 2, columns: ["otherParent"], target: "parents", targetColumns: ["id"], unique: false },

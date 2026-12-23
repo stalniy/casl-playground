@@ -112,8 +112,11 @@ describe("Shared scenario database", () => {
       expect((await projects("rbac")).every(row => row.tenantId === "tenant-1")).toBe(true);
       expect((await projects("rbac", "noah")).every(row => row.tenantId === "tenant-2")).toBe(true);
       expect((await projects("abac")).some(row => row.tenantId === "tenant-2")).toBe(true);
-      const key = encodeURIComponent(JSON.stringify({ id: "atlas" }));
-      expect((await app.request(`/entities/Project/${key}`, "abac", "PATCH", { name: "Shared edit" })).status).toBe(200);
+      expect((await app.request("/entities/Project", "abac", "PUT", {
+        action: "update",
+        key: { id: "atlas" },
+        data: { name: "Shared edit" },
+      })).status).toBe(200);
       expect((await projects("rbac")).find(row => row.id === "atlas")?.name).toBe("Shared edit");
       expect([...app.values.keys()]).toEqual(["shared/postgres-v2"]);
       app.reload();

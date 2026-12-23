@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createApi } from "../src/api/routes";
 import { PostgresSessions } from "../src/api/db/postgres-sessions";
-import * as schema from "../src/api/db/postgres-model";
+import * as schema from "../src/api/repositories/entity-schema-repository";
 import { postgresDefaultSql } from "../src/api/db/postgres-schema";
 import { defaultSeeds } from "../src/api/services/seeds/default-data";
 import * as compiler from "../src/auth/compile-ability-source";
@@ -28,7 +28,7 @@ describe("Session cache", () => {
     const sessions = new PostgresSessions(storage);
     const api = createApi("/api", sessions);
     const evaluate = vi.spyOn(compiler, "compileAbilitySource");
-    const introspect = vi.spyOn(schema, "introspectPostgres");
+    const introspect = vi.spyOn(schema, "findEntitySchema");
     const source = `import { AbilityBuilder, createMongoAbility } from '@casl/ability';
     export function rulesFor(user) {
       const { can, build } = new AbilityBuilder(createMongoAbility);
@@ -60,8 +60,11 @@ describe("Session cache", () => {
       expect(JSON.stringify(warm.sql)).not.toContain("playground_policy");
       expect(introspect).toHaveBeenCalledTimes(1);
       expect(evaluate).not.toHaveBeenCalled();
-      const key = encodeURIComponent(JSON.stringify({ id: "alice" }));
-      await request(`/entities/User/${key}`, "PATCH", { name: "Changed" });
+      await request("/entities/User", "PUT", {
+        action: "update",
+        key: { id: "alice" },
+        data: { name: "Changed" },
+      });
       await request("/entities/Project", "GET", undefined, "noah");
       expect(evaluate).not.toHaveBeenCalled();
       await request("/entities/Project");

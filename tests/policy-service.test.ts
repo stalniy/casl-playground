@@ -13,7 +13,7 @@ describe(policyService, () => {
   it("loads missing policies once and uses the scenario factory", async () => {
     const query = vi.fn<EmptyQuery>(async () => ({ rows: [], fields: [] }));
     const cache = new SessionCache();
-    const service = policyService(query, vi.fn(), cache);
+    const service = policyService(query, cache);
     const scenario = scenarios.find(scenario => scenario.id === "abac")!;
 
     await service.load(scenario.id);
@@ -29,16 +29,14 @@ describe(policyService, () => {
 
   it("clears only the selected policy and keeps other factories cached", async () => {
     const query = vi.fn<EmptyQuery>(async () => ({ rows: [], fields: [] }));
-    const commit = vi.fn();
     const cache = new SessionCache();
-    const service = policyService(query, commit, cache);
+    const service = policyService(query, cache);
     const source = "export function rulesFor() { throw new Error('Evaluation only'); }";
     await service.save("abac", source);
     await service.save("rbac", source);
     const rbac = scenarios.find(scenario => scenario.id === "rbac")!;
     const factory = cache.abilityFor(rbac);
     query.mockClear();
-    commit.mockClear();
 
     await service.clear("abac");
     await service.load("abac");
@@ -51,13 +49,11 @@ describe(policyService, () => {
     expect(service.sourceFor("abac")).toBeNull();
     expect(service.sourceFor("rbac")).toBe(source);
     expect(cache.abilityFor(rbac)).toBe(factory);
-    expect(commit).toHaveBeenCalledOnce();
   });
 
   it("saves policies without executing user branches or querying entity tables", async () => {
     const query = vi.fn<EmptyQuery>(async () => ({ rows: [], fields: [] }));
-    const commit = vi.fn();
-    const service = policyService(query, commit, new SessionCache());
+    const service = policyService(query, new SessionCache());
     const source = `export function rulesFor() {
       throw new Error('This branch must only run when evaluating permissions');
     }`;
@@ -67,12 +63,11 @@ describe(policyService, () => {
       expect.stringContaining("INSERT INTO playground_policy"),
       ["abac", source],
     ]);
-    expect(commit).toHaveBeenCalledOnce();
   });
 
   it("rejects sources that cannot compile before persisting them", async () => {
     const query = vi.fn<EmptyQuery>(async () => ({ rows: [], fields: [] }));
-    const service = policyService(query, vi.fn(), new SessionCache());
+    const service = policyService(query, new SessionCache());
     await expect(service.save("abac", "export function rulesFor( {")).rejects.toThrow();
     expect(query).not.toHaveBeenCalled();
   });

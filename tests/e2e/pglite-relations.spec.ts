@@ -40,13 +40,16 @@ test("updates snapshot revisions only on writes and preserves saved records", as
   expect(await stored()).toEqual(initial);
   const response = await page.evaluate(async (headers) => {
     const response = await fetch("/api/casl-playground/entities/workspaces", {
-      method: "POST",
+      method: "PUT",
       headers: { ...headers, "content-type": "application/json", "x-playground-identity": "eli" },
-      body: JSON.stringify({ id: "revision-test", name: "Persisted", tenantId: "tenant-1" }),
+      body: JSON.stringify({
+        action: "create",
+        data: { id: "revision-test", name: "Persisted", tenantId: "tenant-1" },
+      }),
     });
     return { status: response.status, text: await response.text() };
   }, headers);
-  expect(response.status, response.text).toBe(201);
+  expect(response.status, response.text).toBe(200);
   const changed = await stored();
   expect(changed).not.toBe(initial);
   await actor.attemptsTo(playground.open());

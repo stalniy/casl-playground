@@ -1,10 +1,10 @@
 import { faker } from "@faker-js/faker/locale/en";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { generateSeeds } from "../src/api/services/seeds/generate-seeds";
-import { introspectPostgres } from "../src/api/db/postgres-model";
+import { findEntitySchema } from "../src/api/repositories/entity-schema-repository";
 import {
   applySeeds,
-  createPostgresCandidate,
+  createPostgresDb,
   postgresDefaultSql,
 } from "../src/api/db/postgres-schema";
 
@@ -17,9 +17,9 @@ describe("Seed generation", () => {
   });
 
   it("generates unique membership pairs that reference existing seed records", async () => {
-    const db = await createPostgresCandidate(postgresDefaultSql, {});
+    const db = await createPostgresDb(postgresDefaultSql, {});
     try {
-      const seeds = await generateSeeds(await introspectPostgres(db));
+      const seeds = await generateSeeds(await findEntitySchema(db));
       for (const [table, parent, field] of [
         ["project_memberships", "projects", "projectId"],
         ["workspace_memberships", "workspaces", "workspaceId"],
@@ -43,7 +43,7 @@ describe("Seed generation", () => {
   });
 
   it("limits rows to available primary and unique key combinations", async () => {
-    const db = await createPostgresCandidate(`
+    const db = await createPostgresDb(`
       CREATE TYPE flag AS ENUM ('on', 'off');
       CREATE TABLE flags (code flag PRIMARY KEY);
       CREATE TABLE profiles (
@@ -53,7 +53,7 @@ describe("Seed generation", () => {
       );
     `, {});
     try {
-      const seeds = await generateSeeds(await introspectPostgres(db));
+      const seeds = await generateSeeds(await findEntitySchema(db));
       expect(seeds.flags).toHaveLength(2);
       expect(new Set(seeds.flags.map(row => row.code))).toEqual(new Set(["on", "off"]));
       expect(seeds.profiles.length).toBeGreaterThanOrEqual(3);
@@ -68,7 +68,7 @@ describe("Seed generation", () => {
   });
 
   it("generates location codes, coordinates, and ordered dates regardless of column order", async () => {
-    const db = await createPostgresCandidate(`
+    const db = await createPostgresDb(`
       CREATE TABLE events (
         id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
         updated TIMESTAMPTZ NOT NULL,
@@ -96,7 +96,7 @@ describe("Seed generation", () => {
       );
     `, {});
     try {
-      const seeds = await generateSeeds(await introspectPostgres(db));
+      const seeds = await generateSeeds(await findEntitySchema(db));
       const row = seeds.events[0];
       expect(row.country_code).toMatch(/^[A-Z]{2}$/);
       expect(row.countryCode).toMatch(/^[A-Z]{3}$/);
@@ -125,7 +125,7 @@ describe("Seed generation", () => {
   });
 
   it("uses column names and SQL types to generate insertable samples", async () => {
-    const db = await createPostgresCandidate(`
+    const db = await createPostgresDb(`
       ALTER TABLE users ADD COLUMN email TEXT NOT NULL;
       CREATE TABLE samples (
         id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
@@ -157,7 +157,7 @@ describe("Seed generation", () => {
       );
     `, {});
     try {
-      const seeds = await generateSeeds(await introspectPostgres(db));
+      const seeds = await generateSeeds(await findEntitySchema(db));
       const row = seeds.samples[0];
       for (const user of seeds.users)
         expect(user.email).toMatch(/^[^\s@]+@[^\s@]+\.[^\s@]+$/);
@@ -192,7 +192,7 @@ describe("Seed generation", () => {
   });
 
   it("copies real keys for composite, defaulted, and self references", async () => {
-    const db = await createPostgresCandidate(`
+    const db = await createPostgresDb(`
       CREATE TABLE parents (
         id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
         code TEXT NOT NULL DEFAULT 'server-code',
@@ -212,7 +212,7 @@ describe("Seed generation", () => {
       );
     `, {});
     try {
-      const seeds = await generateSeeds(await introspectPostgres(db));
+      const seeds = await generateSeeds(await findEntitySchema(db));
       for (const child of seeds.children) {
         expect(seeds.parents.some(parent => parent.id === child.parentId)).toBe(true);
         expect(seeds.parents.some(parent =>

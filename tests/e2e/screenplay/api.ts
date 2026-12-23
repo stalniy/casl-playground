@@ -24,7 +24,7 @@ export const observePlaygroundRequests = () =>
             .map(name => [name, headers[name]]),
         );
       }
-      if (request.url().endsWith("/entities/projects/save")) {
+      if (request.url().endsWith("/entities/projects") && request.method() === "PUT") {
         observation.savedChanges = request.postDataJSON();
       }
     });
@@ -119,7 +119,7 @@ import { AbilityBuilder, createMongoAbility } from '@casl/ability';
 export function rulesFor(user) {
   const { can, build } = new AbilityBuilder(createMongoAbility);
   can('read', 'all');
-  can('manage', 'ProjectMembership');
+  can('update', ['Project', 'User']);
   return build();
 }`);
 
@@ -127,8 +127,8 @@ export const restrictMembershipManagement = () => saveAbility(`
 import { AbilityBuilder, createMongoAbility } from '@casl/ability';
 export function rulesFor(user) {
   const { can, build } = new AbilityBuilder(createMongoAbility);
-  can('read', 'Project'); can('read', 'ProjectMembership');
-  can('update', 'ProjectMembership', { userId: 'alice' });
+  can('read', 'Project');
+  can('update', 'Project', { id: 'atlas' });
   can('read', 'User', { id: 'maya' });
   return build();
 }`);

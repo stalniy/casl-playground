@@ -1,6 +1,6 @@
-import type { Entity } from "../../api/db/model";
+import type { EntityType } from "../../app/domain";
 
-export function recordTitle(entity: Entity, row: Record<string, unknown>) {
+export function recordTitle(entity: EntityType, row: Record<string, unknown>) {
   for (const field of ["name", "title", "summary", "description"]) {
     const value = row[field];
     if (typeof value !== "string" || !value.trim()) continue;

@@ -39,10 +39,10 @@ export function registerGenerateSeeds(app: Api, sessions: PostgresSessions) {
 }
 
 export function registerGetModel(app: Api, use: UseSession) {
-  app.get("/model", async c => c.json(await use(c, async ({ dbAdapter, model }) => {
-    const saved = (await dbAdapter.query<{ sql: string; seeds: string }>(
+  app.get("/model", async c => c.json(await use(c, async ({ dbAdapter, entitySchema }) => {
+    const playgroundModel = await dbAdapter.query<{ sql: string; seeds: string }>(
       "SELECT sql, seeds FROM playground_model WHERE id = 1",
-    )).rows[0];
-    return { ...model, ...saved, readonlySql: readonlyDefaultSql };
+    );
+    return { ...entitySchema.toJSON(), ...playgroundModel.rows[0], readonlySql: readonlyDefaultSql };
   })));
 }

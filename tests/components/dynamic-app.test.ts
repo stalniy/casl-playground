@@ -2,10 +2,10 @@ import { createMongoAbility } from "@casl/ability";
 import { html } from "lit";
 import { describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-lit/pure";
-import type { Entity, ForeignKey } from "../../src/api/db/model";
+import type { EntityType, ForeignKey } from "../../src/app/domain";
 import { DynamicApp, type DynamicView } from "../../src/components/pm-app/dynamic-app";
 
-function entity(name: string, table: string, fields: string[], key = ["id"]): Entity {
+function entity(name: string, table: string, fields: string[], key = ["id"]): EntityType {
   return {
     name,
     table,
@@ -17,6 +17,7 @@ function entity(name: string, table: string, fields: string[], key = ["id"]): En
       notNull: false,
       primaryKey: key.includes(name) ? 1 : 0,
       defaultValue: null,
+      enumValues: null,
     })),
   };
 }
@@ -33,15 +34,15 @@ function reference(
 function setup() {
   const project = entity("Project", "projects", ["id", "name"]);
   project.embeddings = [
-    { field: "members", table: "project_memberships", foreignKeys: [1] },
-    { field: "notes", table: "notes", foreignKeys: [1, 2] },
+    { field: "members", entityTypeName: "ProjectMembership", table: "project_memberships", foreignKeys: [1] },
+    { field: "notes", entityTypeName: "Note", table: "notes", foreignKeys: [1, 2] },
   ];
   const membership = entity("ProjectMembership", "project_memberships", ["projectId", "userId", "audit"], ["projectId", "userId"]);
   membership.foreignKeys = [
     reference(1, ["projectId"], "projects"),
     reference(2, ["audit"], "audit_entries", ["code"]),
   ];
-  membership.embeddings = [{ field: "history", table: "audit_entries", foreignKeys: [1] }];
+  membership.embeddings = [{ field: "history", entityTypeName: "AuditEntry", table: "audit_entries", foreignKeys: [1] }];
   const note = entity("Note", "notes", ["code", "source", "target"], ["code"]);
   note.foreignKeys = [reference(1, ["source"], "projects"), reference(2, ["target"], "projects")];
   const audit = entity("AuditEntry", "audit_entries", ["code", "projectId", "userId", "previous"], ["code"]);
@@ -50,14 +51,15 @@ function setup() {
     reference(2, ["previous"], "audit_entries", ["code"]),
   ];
   audit.embeddings = [
-    { field: "memberships", table: "project_memberships", foreignKeys: [2] },
-    { field: "recursive", table: "audit_entries", foreignKeys: [2] },
+    { field: "memberships", entityTypeName: "ProjectMembership", table: "project_memberships", foreignKeys: [2] },
+    { field: "recursive", entityTypeName: "AuditEntry", table: "audit_entries", foreignKeys: [2] },
   ];
   const user = { id: "alice", name: "Alice", role: "projectAdmin", tenantId: "tenant-1" };
   const request = vi.fn<DynamicView["request"]>();
   const screen = render(html`<casl-dynamic-app .view=${{
     active: true,
     entities: [project, membership, note, audit],
+    rootEntityTypes: [project],
     records: {
       projects: [{ id: "atlas", name: "Atlas API" }],
       project_memberships: [{ projectId: "atlas", userId: "alice", audit: null }],
@@ -66,7 +68,7 @@ function setup() {
     },
     users: [user],
     user,
-    ability: createMongoAbility([{ action: "manage", subject: "all" }]),
+    ability: createMongoAbility([{ action: "manage", subject: "Project" }]),
     scenario: "abac",
     busy: false,
     selectIdentity: vi.fn(),
@@ -83,6 +85,7 @@ describe(DynamicApp.name, () => {
   it("renders incoming references and recursive sections with cycle and parent boundaries", async () => {
     using setupResult = setup();
     const { screen, request } = setupResult;
+    await expect.element(screen.getByRole("navigation", { name: "Entities" }).getByRole("button", { name: /ProjectMembership/ })).not.toBeInTheDocument();
     await screen.getByRole("button", { name: "Edit Project", exact: true }).click();
     const dialog = screen.getByRole("dialog");
     await expect.element(dialog.getByRole("group", { name: "notes (source)", exact: true }))

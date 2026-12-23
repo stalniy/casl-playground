@@ -5,14 +5,15 @@ import "monaco-editor/languages/features/typescript/tsMode.js";
 import { editor as monaco } from "monaco-editor/editor/editor.api.js";
 import { AbilityEditor } from "../../src/components/playground/ability-editor";
 import { SchemaEditor } from "../../src/components/playground/schema-editor";
-import type { Entity } from "../../src/api/db/model";
+import type { EntityType } from "../../src/app/domain";
 
-export async function setupEditor(kind: "ability" | "schema", value: string, entities: Entity[] = [], readonlySql = "") {
+export async function setupEditor(kind: "ability" | "schema", value: string, entities: EntityType[] = [], readonlySql = "") {
   await import("../../src/components/playground/monaco-setup");
   const screen = render(kind === "ability"
     ? html`<casl-ability-editor
         .value=${value}
         .entities=${entities}
+        .rootEntityTypes=${entities}
         theme="light"
       ></casl-ability-editor>`
     : html`<casl-schema-editor

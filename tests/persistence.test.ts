@@ -29,17 +29,15 @@ describe("Session persistence", () => {
     const name = () => sessions.use("test", async db => (await db.query<{ name: string }>("SELECT name FROM projects WHERE id = 'atlas'")).rows[0].name);
     expect(await name()).toBe("Atlas API");
     failing = true;
-    await expect(sessions.use("test", async (db, commit) => {
+    await expect(sessions.use("test", async (db) => {
       await db.query("UPDATE projects SET name = 'Unsaved change' WHERE id = 'atlas'");
-      commit();
     })).rejects.toThrow("Storage quota");
     expect(await name()).toBe("Atlas API");
     failing = false;
     await expect(sessions.use("test", db => db.query("DELETE FROM workspaces WHERE id = 'platform'")))
       .rejects.toThrow("foreign key");
-    await sessions.use("test", async (db, commit) => {
+    await sessions.use("test", async (db) => {
       await db.query("UPDATE projects SET name = 'Durable change' WHERE id = 'atlas'");
-      commit();
     });
     const restarted = new PostgresSessions(snapshots);
     expect(await restarted.use("test", async db => (await db.query<{ name: string }>("SELECT name FROM projects WHERE id = 'atlas'")).rows[0].name)).toBe("Durable change");
@@ -64,9 +62,8 @@ describe("Session persistence", () => {
       },
     };
     const sessions = new PostgresSessions(snapshots);
-    await Promise.all(["first", "second"].map(id => sessions.use("test", async (db, commit) => {
+    await Promise.all(["first", "second"].map(id => sessions.use("test", async (db) => {
       await db.query("INSERT INTO workspaces VALUES ($1, $2, $3)", [id, id, "tenant-1"]);
-      commit();
     })));
     const count = await sessions.use("test", async db => Number((await db.query<{ count: number }>("SELECT COUNT(*) FROM workspaces")).rows[0].count));
     expect(count).toBe(5);
@@ -112,7 +109,12 @@ describe("Session persistence", () => {
     const second = new PostgresSessions(snapshots, lock);
     await first.use("test", async () => undefined);
     const db = await first.use("test", async (db) => {
-      await db.exec("CREATE TEMP TABLE live_only (id integer)");
+      await db.exec(`
+        CREATE TEMP TABLE live_only (id integer);
+        CREATE FUNCTION rename_project(new_name text) RETURNS void LANGUAGE sql AS $$
+          UPDATE projects SET name = new_name WHERE id = 'atlas';
+        $$;
+      `);
       return db;
     });
     vi.mocked(snapshots.read).mockClear();
@@ -123,10 +125,9 @@ describe("Session persistence", () => {
     });
     expect(snapshots.read).not.toHaveBeenCalled();
     expect(snapshots.write).not.toHaveBeenCalled();
-    await first.use("test", async (live, commit) => {
+    await first.use("test", async (live) => {
       expect(live).toBe(db);
       await live.query("UPDATE projects SET name = 'Saved' WHERE id = 'atlas'");
-      commit();
     });
     expect(snapshots.write).toHaveBeenCalledTimes(1);
     await first.use("test", async (live) => {
@@ -137,9 +138,8 @@ describe("Session persistence", () => {
       expect((await live.query("SELECT name FROM projects WHERE id = 'atlas'")).rows)
         .toEqual([{ name: "Saved" }]);
     });
-    await second.use("test", async (live, commit) => {
-      await live.query("UPDATE projects SET name = 'External' WHERE id = 'atlas'");
-      commit();
+    await second.use("test", async (live) => {
+      await live.query("SELECT rename_project('External')");
     });
     vi.mocked(snapshots.read).mockClear();
     await first.use("test", async (live) => {
@@ -171,9 +171,8 @@ describe("Session persistence", () => {
       await paused;
       return write(key, value);
     });
-    const insert = (sessions: PostgresSessions, id: string) => sessions.use("test", async (db, commit) => {
+    const insert = (sessions: PostgresSessions, id: string) => sessions.use("test", async (db) => {
       await db.query("INSERT INTO workspaces VALUES ($1, $2, 'tenant-1')", [id, id]);
-      commit();
     });
     const one = insert(first, "first");
     await started;

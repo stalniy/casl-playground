@@ -1,14 +1,14 @@
 import { css } from "lit";
 import { MonacoEditor } from "./monaco-editor";
 import { abilityTypes } from "../../auth/ability-types";
-import type { Entity } from "../../api/db/model";
-import type { ScenarioId } from "../../app/domain";
+import type { EntityType, ScenarioId } from "../../app/domain";
 
 export class AbilityEditor extends MonacoEditor {
   static properties = {
     ...MonacoEditor.properties,
     applied: { type: String },
     entities: { attribute: false },
+    rootEntityTypes: { attribute: false },
     scenario: { type: String },
   };
 
@@ -20,13 +20,14 @@ export class AbilityEditor extends MonacoEditor {
   `];
 
   applied = "";
-  entities: Entity[] = [];
+  entities: EntityType[] = [];
+  rootEntityTypes: EntityType[] = [];
   scenario: ScenarioId = "abac";
   language = "typescript";
   protected inputEvent = "ability-input";
   protected editorLabel = "Ability definition editor";
   protected fallbackValue() { return this.applied; }
-  protected declarations() { return abilityTypes(this.entities, this.scenario); }
+  protected declarations() { return abilityTypes(this, this.scenario); }
 }
 
 if (!customElements.get("casl-ability-editor"))

@@ -73,32 +73,45 @@ describe("PostgreSQL API", () => {
       expect(unknownIdentity.status).toBe(400);
       expect(await unknownIdentity.json()).toEqual({ error: "Unknown simulated identity." });
     }
-    const created = await request("/entities/Workspace", "POST", {
-      name: "New",
-      tenantId: "tenant-1",
+    const created = await request("/entities/Workspace", "PUT", {
+      action: "create",
+      data: {
+        name: "New",
+        tenantId: "tenant-1",
+      },
     });
-    expect(created.status, await created.clone().text()).toBe(201);
+    expect(created.status, await created.clone().text()).toBe(200);
     const generated = (await created.json()).id;
     expect(generated).toMatch(/^[a-f0-9-]{36}$/);
-    const explicit = await request("/entities/Workspace", "POST", {
-      id: "named",
-      name: "Named",
-      tenantId: "tenant-1",
+    const explicit = await request("/entities/Workspace", "PUT", {
+      action: "create",
+      data: {
+        id: "named",
+        name: "Named",
+        tenantId: "tenant-1",
+      },
     });
-    expect(explicit.status).toBe(201);
+    expect(explicit.status).toBe(200);
     expect((await explicit.json()).id).toBe("named");
-    const duplicate = await request("/entities/Workspace", "POST", {
-      id: "named",
-      name: "Duplicate",
-      tenantId: "tenant-1",
+    const duplicate = await request("/entities/Workspace", "PUT", {
+      action: "create",
+      data: {
+        id: "named",
+        name: "Duplicate",
+        tenantId: "tenant-1",
+      },
     });
     expect(duplicate.status).toBe(400);
     const key = encodeURIComponent(JSON.stringify({ id: generated }));
     expect(
       (
-        await request(`/entities/Workspace/${key}`, "PATCH", {
-          id: "changed",
-          name: "Changed",
+        await request("/entities/Workspace", "PUT", {
+          action: "update",
+          key: { id: generated },
+          data: {
+            id: "changed",
+            name: "Changed",
+          },
         })
       ).status,
     ).toBe(400);
@@ -116,12 +129,15 @@ describe("PostgreSQL API", () => {
         .toEqual([{ application_name: "playground-test" }]);
       expect((await db.query("SHOW row_security")).rows).toEqual([{ row_security: "on" }]);
     });
-    const afterExport = await request("/entities/Workspace", "POST", {
-      id: "after-export",
-      name: "After export",
-      tenantId: "tenant-1",
+    const afterExport = await request("/entities/Workspace", "PUT", {
+      action: "create",
+      data: {
+        id: "after-export",
+        name: "After export",
+        tenantId: "tenant-1",
+      },
     });
-    expect(afterExport.status, await afterExport.clone().text()).toBe(201);
+    expect(afterExport.status, await afterExport.clone().text()).toBe(200);
     const { PGlite } = await import("@electric-sql/pglite");
     const db = await PGlite.create();
     try {
@@ -169,28 +185,25 @@ describe("PostgreSQL API", () => {
         "studio",
       ]);
     }
-    const project = encodeURIComponent(JSON.stringify({ id: "atlas" }));
     const updateTrace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
     const updated = await api.fetch(
-      new Request(`http://localhost/api/entities/projects/${project}`, {
-        method: "PATCH",
+      new Request("http://localhost/api/entities/projects", {
+        method: "PUT",
         headers: {
           "x-playground-session": "test",
           "x-playground-scenario": "rebac",
           "x-playground-identity": "alice",
           "content-type": "application/json",
         },
-        body: JSON.stringify({ name: "Allowed" }),
+        body: JSON.stringify({ action: "update", key: { id: "atlas" }, data: { name: "Allowed" } }),
       }),
       { trace: updateTrace },
     );
     expect(updated.status, await updated.clone().text()).toBe(200);
-    const checks = updateTrace.steps.filter(step => step.kind === "check").map(step => step.decision);
-    expect(checks.filter(check => check.purpose === "ui-permission").map(check => check.call.action))
-      .toEqual(["update", "delete"]);
-    expect(checks.filter(check => !check.purpose).map(check => check.call.action))
-      .toEqual(["update"]);
-    expect(checks.every(check => check.stage === "type")).toBe(true);
-    expect(updateTrace.sql.some(statement => statement.sql.startsWith("WITH"))).toBe(true);
+    expect(updateTrace.authorization.every(check => check.stage === "sql-filter")).toBe(true);
+    expect(updateTrace.authorization.map(check => check.action))
+      .toEqual(["read", "update", "update", "update", "delete"]);
+    expect(updateTrace.sql.some(statement => statement.sql.startsWith("SELECT EXISTS"))).toBe(true);
+    expect(updateTrace.sql.some(statement => statement.sql.startsWith("UPDATE"))).toBe(true);
   }, 30000);
 });

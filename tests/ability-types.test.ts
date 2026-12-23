@@ -4,10 +4,10 @@ import { resolve } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
 import { abilityTypes } from "../src/auth/ability-types";
 import { abilitySource } from "../src/components/playground/source";
-import { createPostgresCandidate, postgresDefaultSql } from "../src/api/db/postgres-schema";
+import { createPostgresDb, postgresDefaultSql } from "../src/api/db/postgres-schema";
 import { defaultSeeds } from "../src/api/services/seeds/default-data";
-import { introspectPostgres } from "../src/api/db/postgres-model";
-import type { Entity } from "../src/api/db/model";
+import { findEntitySchema } from "../src/api/repositories/entity-schema-repository";
+import type { EntitySchema } from "../src/app/domain";
 import { scenarios } from "../src/scenarios";
 
 function check(source: string, declarations: string) {
@@ -35,34 +35,41 @@ function check(source: string, declarations: string) {
 
 describe(abilityTypes, () => {
   let db: PGlite;
-  let entities: Entity[];
+  let schema: EntitySchema;
   beforeAll(async () => {
-    db = await createPostgresCandidate(postgresDefaultSql, defaultSeeds);
-    entities = (await introspectPostgres(db)).entities;
+    db = await createPostgresDb(postgresDefaultSql, defaultSeeds);
+    schema = (await findEntitySchema(db)).toJSON();
   });
   afterAll(async () => {
     await db?.close();
   });
 
   it.each(scenarios)("type checks the $id starter against the current schema", ({ id }) => {
-    expect(check(abilitySource(id), abilityTypes(entities, id))).toEqual([]);
+    expect(check(abilitySource(id), abilityTypes(schema, id))).toEqual([]);
+  });
+
+  it("excludes embedded entities as subjects while retaining nested condition types", () => {
+    const source = abilitySource("rebac");
+    expect(check(source.replace("can(\"read\", \"Project\",", "can(\"read\", \"ProjectMembership\","), abilityTypes(schema, "rebac"))).not.toEqual([]);
+    expect(check(abilitySource("claims").replace("can(\"read:project\");", "can(\"read:projectmembership\");"), abilityTypes(schema, "claims"))).not.toEqual([]);
   });
 
   it("types nested relation conditions and rejects invalid relation fields", () => {
     const source = abilitySource("rebac");
-    expect(check(source.replace("$elemMatch: { userId:", "$elemMatch: { typo:"), abilityTypes(entities, "rebac"))).not.toEqual([]);
+    expect(check(source.replace("$elemMatch: { userId:", "$elemMatch: { typo:"), abilityTypes(schema, "rebac"))).not.toEqual([]);
   });
 
   it("represents nullable fields, enums, numbers, booleans and quoted field names", () => {
-    const project = entities.find(entity => entity.name === "Project")!;
+    const project = schema.entities.find(entity => entity.name === "Project")!;
     const extra = (name: string, type: string, notNull: boolean) => ({
       name,
       type,
       notNull,
       primaryKey: 0,
       defaultValue: null,
+      enumValues: null,
     });
-    const updated = entities.map(entity => entity === project
+    const updated = schema.entities.map(entity => entity === project
       ? {
           ...entity,
           columns: [...entity.columns, extra("budget", "numeric(10,2)", true), extra("is-public", "boolean", false)],
@@ -73,10 +80,10 @@ const budget: Project['budget'] = 10;
 const publicFlag: Project['is-public'] = null;
 const active: Project['is-public'] = true;
 const status: Project['status'] = 'active';`;
-    expect(check(source, abilityTypes(updated, "abac"))).toEqual([]);
-    expect(check(source.replace("= 10", "= 'ten'"), abilityTypes(updated, "abac")))
+    expect(check(source, abilityTypes({ ...schema, entities: updated }, "abac"))).toEqual([]);
+    expect(check(source.replace("= 10", "= 'ten'"), abilityTypes({ ...schema, entities: updated }, "abac")))
       .not.toEqual([]);
-    expect(check(source.replace("'active'", "'unknown'"), abilityTypes(updated, "abac")))
+    expect(check(source.replace("'active'", "'unknown'"), abilityTypes({ ...schema, entities: updated }, "abac")))
       .not.toEqual([]);
   });
 });

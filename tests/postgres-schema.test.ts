@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
-  createPostgresCandidate,
+  createPostgresDb,
   postgresDefaultSql,
 } from "../src/api/db/postgres-schema";
 import { defaultSeeds } from "../src/api/services/seeds/default-data";
-import { introspectPostgres } from "../src/api/db/postgres-model";
+import { findEntitySchema } from "../src/api/repositories/entity-schema-repository";
 
 describe("PostgreSQL schema", () => {
   it("supports explicit enum conversion after foreign keys and user inserts", async () => {
-    const db = await createPostgresCandidate(
+    const db = await createPostgresDb(
       `-- CREATE TYPE role AS ENUM ('ignored');
     CREATE TABLE notes (
       id text primary key default gen_random_uuid()::text,
@@ -27,7 +27,7 @@ describe("PostgreSQL schema", () => {
     try {
       const result = await db.query<{ role: string }>("SELECT role FROM users ORDER BY id");
       expect(result.rows).toEqual([{ role: "reader" }, { role: "editor" }]);
-      const model = await introspectPostgres(db);
+      const model = await findEntitySchema(db);
       expect(
         model.entities.find(entity => entity.table === "notes")?.foreignKeys,
       ).toEqual(expect.arrayContaining([
@@ -44,9 +44,9 @@ describe("PostgreSQL schema", () => {
   });
 
   it("introspects the seeded PostgreSQL schema and enum labels", async () => {
-    const db = await createPostgresCandidate(postgresDefaultSql, defaultSeeds);
+    const db = await createPostgresDb(postgresDefaultSql, defaultSeeds);
     try {
-      const model = await introspectPostgres(db);
+      const model = await findEntitySchema(db);
       expect(
         model.entities
           .find(entity => entity.table === "users")
@@ -136,12 +136,12 @@ describe("PostgreSQL schema", () => {
   });
 
   it("does not convert user fields just because enums are defined", async () => {
-    const db = await createPostgresCandidate(
+    const db = await createPostgresDb(
       "CREATE TYPE role AS ENUM ('reader'); CREATE TYPE tenant AS ENUM ('one');",
       { users: [{ id: "alice", name: "Alice", role: "custom", tenantId: "anywhere" }] },
     );
     try {
-      const model = await introspectPostgres(db);
+      const model = await findEntitySchema(db);
       for (const field of ["role", "tenantId"]) {
         expect(model.entities.find(entity => entity.table === "users")?.columns
           .find(column => column.name === field)).toMatchObject({ type: "text" });
@@ -153,13 +153,13 @@ describe("PostgreSQL schema", () => {
   });
 
   it("rejects seed labels excluded by explicit enum conversion", async () => {
-    await expect(createPostgresCandidate(postgresDefaultSql, {
+    await expect(createPostgresDb(postgresDefaultSql, {
       users: [{ id: "alice", name: "Alice", role: "unknown", tenantId: "tenant-1" }],
     })).rejects.toThrow("invalid input value for enum role");
   });
 
   it("accepts a schema-qualified enum without a final semicolon", async () => {
-    const db = await createPostgresCandidate(
+    const db = await createPostgresDb(
       `CREATE TYPE public.role AS ENUM ('reader');
       ALTER TABLE users ALTER COLUMN role TYPE public.role USING role::public.role`,
       {
@@ -172,7 +172,7 @@ describe("PostgreSQL schema", () => {
   });
 
   it("accepts enum labels containing quoted delimiters", async () => {
-    const db = await createPostgresCandidate(
+    const db = await createPostgresDb(
       `CREATE TYPE role AS ENUM ($tag$reader's ) value$tag$, E'editor\\'s');
       ALTER TABLE users ALTER COLUMN role TYPE role USING role::role;`,
       {
@@ -187,7 +187,7 @@ describe("PostgreSQL schema", () => {
       },
     );
     try {
-      const model = await introspectPostgres(db);
+      const model = await findEntitySchema(db);
       expect(
         model.entities
           .find(entity => entity.table === "users")
@@ -250,15 +250,13 @@ describe("PostgreSQL schema", () => {
       },
     };
     const sessions = new PostgresSessions(snapshots);
-    await sessions.use("s", async (db, commit) => {
+    await sessions.use("s", async (db) => {
       await db.query(`UPDATE users SET name = 'Saved' WHERE id = 'alice'`);
-      commit();
     });
     fail = true;
     await expect(
-      sessions.use("s", async (db, commit) => {
+      sessions.use("s", async (db) => {
         await db.query(`UPDATE users SET name = 'Unsaved' WHERE id = 'alice'`);
-        commit();
       }),
     ).rejects.toThrow("storage unavailable");
     fail = false;
@@ -327,14 +325,14 @@ describe("PostgreSQL schema", () => {
 CREATE TABLE labels (category text, code text, primary key(category, code));
 CREATE TABLE group_labels (group_id text references groups(id), category text, code text,
   primary key(group_id, category, code), foreign key(category, code) references labels(category, code));`;
-    const db = await createPostgresCandidate(sql, {
+    const db = await createPostgresDb(sql, {
       users: defaultSeeds.users,
       groups: [{ id: "named" }],
       labels: [{ category: "kind", code: "one" }],
       group_labels: [{ group_id: "named", category: "kind", code: "one" }],
     });
     try {
-      const model = await introspectPostgres(db);
+      const model = await findEntitySchema(db);
       expect(
         model.entities.find(entity => entity.table === "group_labels")
           ?.foreignKeys,

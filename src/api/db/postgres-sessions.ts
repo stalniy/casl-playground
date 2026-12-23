@@ -2,8 +2,8 @@ import { PGlite } from "@electric-sql/pglite";
 import type { ScenarioId, Identity } from "../../app/domain";
 import type { DbSnapshotRepository } from "../repositories/db-snapshot-repository";
 import { defaultSeeds } from "../services/seeds/default-data";
-import { createPostgresCandidate, postgresDefaultSql } from "./postgres-schema";
-import { introspectPostgres } from "./postgres-model";
+import { createPostgresDb, postgresDefaultSql } from "./postgres-schema";
+import { findEntitySchema } from "../repositories/entity-schema-repository";
 import { generateSeeds } from "../services/seeds/generate-seeds";
 import { SessionCache } from "../services/session-cache";
 
@@ -82,22 +82,29 @@ export class PostgresSessions {
     if (previous && previous.db !== db) await previous.db.close();
   }
 
+  async #nextTransactionId(db: PGlite) {
+    const result = await db.query<{ xid: string }>(
+      "SELECT pg_catalog.pg_snapshot_xmax(pg_catalog.pg_current_snapshot())::text AS xid",
+    );
+    return result.rows[0].xid;
+  }
+
   use<T>(
     session: string,
-    work: (db: PGlite, commit: () => void, cache: SessionCache) => Promise<T>,
+    work: (db: PGlite, cache: SessionCache) => Promise<T>,
   ) {
     return this.#lock(session, async () => {
       const key = this.#key(session);
       const cached = await this.#load(key);
       const db = cached?.db
-        ?? await createPostgresCandidate(postgresDefaultSql, defaultSeeds);
+        ?? await createPostgresDb(postgresDefaultSql, defaultSeeds);
       const cache = cached?.cache ?? new SessionCache();
-      let changed = false;
       try {
-        const result = await work(db, () => {
-          changed = true;
-        }, cache);
-        if (changed || !cached) await this.#replace(key, db, cache);
+        const before = cached && await this.#nextTransactionId(db);
+        const result = await work(db, cache);
+        if (!cached || before !== await this.#nextTransactionId(db)) {
+          await this.#replace(key, db, cache);
+        }
         return result;
       }
       catch (error) {
@@ -115,10 +122,10 @@ export class PostgresSessions {
     save = true,
   ) {
     return this.#lock(session, async () => {
-      const candidate = await createPostgresCandidate(sql, seeds);
+      const candidate = await createPostgresDb(sql, seeds);
       let retained = false;
       try {
-        const model = await introspectPostgres(candidate);
+        const model = await findEntitySchema(candidate);
         const users = await candidate.query<Identity>(
           "SELECT id, name, role, \"tenantId\" FROM users LIMIT 5",
         );
@@ -156,10 +163,10 @@ export class PostgresSessions {
   }
 
   async generate(sql: string) {
-    const candidate = await createPostgresCandidate(sql, {});
+    const candidate = await createPostgresDb(sql, {});
     try {
-      const model = await introspectPostgres(candidate);
-      return await generateSeeds(model);
+      const schema = await findEntitySchema(candidate);
+      return await generateSeeds(schema);
     }
     finally {
       await candidate.close();

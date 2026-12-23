@@ -2,13 +2,19 @@ import { ContextProvider } from "@lit/context";
 import { LitElement, html, nothing, type PropertyValues } from "lit";
 import { Ability, createMongoAbility, type AnyAbility } from "@casl/ability";
 import { Client, readResponse, type RequestDraft, type Selection } from "../../app/client";
-import type { AbilityDefinition, ScenarioId, UserDirectory } from "../../app/domain";
+import type {
+  AbilityDefinition,
+  EntitySchema,
+  EntityType,
+  Row,
+  ScenarioId,
+  UserDirectory,
+} from "../../app/domain";
 import { defaultApiBase, type HttpTrace } from "../../runtime/protocol";
 import { connectRuntime } from "../../runtime/register";
 import { findScenario, scenarios } from "../../scenarios";
 import "../pm-app/dynamic-app";
 import "../shared/tabs";
-import type { Entity } from "../../api/db/model";
 import "./schema-seeds";
 import "./header";
 import { SchemaDrafts } from "./schema-drafts";
@@ -62,7 +68,7 @@ export class CaslPlayground extends LitElement {
     _loading: { state: true },
     _directory: { state: true },
     _area: { state: true },
-    _entities: { state: true },
+    _entitySchema: { state: true },
     _records: { state: true },
     _settingsTab: { state: true },
     _dialog: { state: true },
@@ -85,8 +91,8 @@ export class CaslPlayground extends LitElement {
   private _directory?: { scope: string; data: UserDirectory };
   private _area: Area = "Application";
   private _settingsTab: "Authorization" | "Schema & Seeds" = "Authorization";
-  private _entities: Entity[] = [];
-  private _records: Record<string, Record<string, string | number | null>[]> = {};
+  private _entitySchema: EntitySchema = { entities: [], rootEntityTypes: [] };
+  private _records: Record<string, Row[]> = {};
   readonly #schema = new SchemaDrafts({
     scope: () => this.#databaseScopeKey,
     observe: outcome => this.#observe({ event: "schema-seeds-changed", outcome }),
@@ -365,7 +371,7 @@ export class CaslPlayground extends LitElement {
     const controller = new AbortController();
     this.#load = controller;
     if (clear) {
-      this._entities = [];
+      this._entitySchema = { entities: [], rootEntityTypes: [] };
       this._records = {};
       this._loading = true;
     }
@@ -379,7 +385,7 @@ export class CaslPlayground extends LitElement {
       const abilityKey = this.#abilityKey;
       const [model, policy] = await Promise.all([
         this.#request({ method: "GET", path: "/model" }, "read-model", controller.signal).then(
-          readResponse<{ entities: Entity[]; sql: string; readonlySql: string; seeds: string }>,
+          readResponse<EntitySchema & { sql: string; readonlySql: string; seeds: string }>,
         ),
         this.#request(
           { method: "GET", path: "/ability" },
@@ -395,14 +401,18 @@ export class CaslPlayground extends LitElement {
         "project_memberships",
         "workspace_memberships",
       ];
-      this._entities = [...model.entities].sort((a, b) => {
+      const compareEntities = (a: EntityType, b: EntityType) => {
         const ai = defaults.indexOf(a.table),
           bi = defaults.indexOf(b.table);
         return (
           (ai < 0 ? defaults.length : ai) - (bi < 0 ? defaults.length : bi)
           || a.table.localeCompare(b.table)
         );
-      });
+      };
+      this._entitySchema = {
+        entities: [...model.entities].sort(compareEntities),
+        rootEntityTypes: [...model.rootEntityTypes].sort(compareEntities),
+      };
       const entries = await Promise.all(
         model.entities.map(
           async entity =>
@@ -412,7 +422,7 @@ export class CaslPlayground extends LitElement {
                 { method: "GET", path: `/entities/${entity.table}` },
                 `list-${entity.name}`,
                 controller.signal,
-              ).then(readResponse<Record<string, string | number | null>[]>),
+              ).then(readResponse<Row[]>),
             ] as const,
         ),
       );
@@ -593,7 +603,7 @@ export class CaslPlayground extends LitElement {
               data-active=${this._area === "Application"}
               .view=${{
                 active: this._area === "Application",
-                entities: this._entities,
+                ...this._entitySchema,
                 records: this._records,
                 users: this.#users,
                 user,
@@ -641,7 +651,7 @@ export class CaslPlayground extends LitElement {
                     active: this._settingsTab === "Authorization",
                     ready: this.#ready,
                     ability,
-                    entities: this._entities,
+                    ...this._entitySchema,
                     theme: this.theme,
                     scenario,
                     scope: this.#scopeKey,

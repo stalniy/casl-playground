@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Column, Entity } from "../src/api/db/model";
+import type { Column, EntityType } from "../src/app/domain";
 import { RecordForm, fieldName } from "../src/components/pm-app/record-form";
 
 describe(RecordForm.name, () => {
@@ -9,24 +9,25 @@ describe(RecordForm.name, () => {
     notNull: false,
     primaryKey: 0,
     defaultValue: null,
+    enumValues: null,
   });
-  const parent: Entity = {
+  const parent: EntityType = {
     name: "Team",
     table: "teams",
     key: ["tenant", "code"],
     columns: [column("tenant"), column("code")],
     foreignKeys: [],
-    embeddings: [{ field: "members", table: "members", foreignKeys: [1] }],
+    embeddings: [{ field: "members", entityTypeName: "Member", table: "members", foreignKeys: [1] }],
   };
-  const child: Entity = {
+  const child: EntityType = {
     name: "Member",
     table: "members",
     key: ["id"],
     columns: [column("id"), column("tenant"), column("team"), column("score", "integer")],
     foreignKeys: [{ id: 1, columns: ["tenant", "team"], target: "teams", targetColumns: ["tenant", "code"], unique: false }],
-    embeddings: [{ field: "team", table: "teams", foreignKeys: [2] }],
+    embeddings: [{ field: "team", entityTypeName: "Team", table: "teams", foreignKeys: [2] }],
   };
-  const entities: Entity[] = [
+  const entities: EntityType[] = [
     { ...parent, foreignKeys: [{ id: 2, columns: ["lead"], target: "members", targetColumns: ["id"], unique: false }] },
     child,
   ];
@@ -68,6 +69,25 @@ describe(RecordForm.name, () => {
         children: [],
       }] }],
     });
+  });
+
+  it("serializes array fields and preserves invalid numeric input for validation", () => {
+    const entity: EntityType = {
+      ...parent,
+      columns: [...parent.columns, column("scores", "integer[]"), column("ratio", "double precision"), column("payload", "jsonb")],
+      embeddings: [],
+    };
+    const form = new RecordForm([entity], {}, entity, {
+      ...row,
+      scores: [1],
+      ratio: 1.5,
+      payload: { label: "original" },
+    });
+    const data = new FormData();
+    data.set("scores", "[1,2]");
+    data.set("ratio", "invalid");
+    data.set("payload", JSON.stringify({ label: "original" }));
+    expect(form.draft(data).data).toEqual({ scores: [1, 2], ratio: "invalid" });
   });
 
   it("omits discarded new children and sends explicit deletes for removed existing children", () => {
