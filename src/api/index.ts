@@ -1,4 +1,4 @@
 export { createApi } from "./routes";
 export { PostgresSessions } from "./db/postgres-sessions";
-export { dbSnapshotRepository } from "./repositories/db-snapshot-repository";
-export type { ExecutionTrace } from "./trace";
+export { openBrowserDatabase } from "./db/open-browser-database";
+export type { ExecutionStep, ExecutionTrace } from "./trace";

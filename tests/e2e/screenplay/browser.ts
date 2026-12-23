@@ -45,3 +45,16 @@ export const restoreAsset = (pattern: string) =>
   Interaction.where(`#actor restores loading for ${pattern}`, async (actor) => {
     await (await nativePage(actor)).unroute(pattern);
   });
+
+export const stopServiceWorker = () =>
+  Interaction.where("#actor stops the service worker", async (actor) => {
+    const page = await nativePage(actor);
+    const cdp = await page.context().newCDPSession(page);
+    try {
+      await cdp.send("ServiceWorker.enable");
+      await cdp.send("ServiceWorker.stopAllWorkers");
+    }
+    finally {
+      await cdp.detach();
+    }
+  });

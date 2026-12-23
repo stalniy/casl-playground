@@ -5,7 +5,11 @@ import { accessibleBy } from "../db/accessibleBy";
 import type { AbilityCheck, ExecutionTrace, PredicateTrace } from "../trace";
 import { EntitySchema } from "../domain/entity-schema";
 
-export function traceAuthorization(scenario: ScenarioId, trace: ExecutionTrace, entitySchema: EntitySchema) {
+export function traceAuthorization(
+  scenario: ScenarioId,
+  trace: ExecutionTrace,
+  entitySchema: EntitySchema,
+) {
   return {
     scenario,
     check(
@@ -56,10 +60,14 @@ class AccessibleRecordsPredicate {
 
   ofType(type: ResourceType) {
     return (alias: string, offset = 0) => {
-      const { sql, params } = accessibleBy(this.#ability, this.#scenarioId, this.#action, type, this.#entitySchema, {
-        alias,
-        offset,
-      });
+      const { sql, params } = accessibleBy(
+        this.#ability,
+        this.#scenarioId,
+        this.#action,
+        type,
+        this.#entitySchema,
+        { alias, offset },
+      );
       const target = ruleTarget(this.#scenarioId, this.#action, type);
       const filter: PredicateTrace = {
         stage: "sql-filter",

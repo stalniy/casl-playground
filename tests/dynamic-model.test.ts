@@ -1,11 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { defaultSeeds } from "../src/api/services/seeds/default-data";
 import { generateSeeds } from "../src/api/services/seeds/generate-seeds";
-import { recordKey } from "../src/api/db/model";
+import { recordKey } from "../src/utils";
 import { PostgresSessions } from "../src/api/db/postgres-sessions";
 import { findEntitySchema } from "../src/api/repositories/entity-schema-repository";
 import { applySeeds, createPostgresDb, postgresDefaultSql } from "../src/api/db/postgres-schema";
-import type { DbSnapshotRepository } from "../src/api/repositories/db-snapshot-repository";
 import { recordTitle } from "../src/components/pm-app/record-title";
 
 describe("Dynamic model", () => {
@@ -41,25 +40,9 @@ CREATE TABLE notes (code TEXT PRIMARY KEY, body TEXT NOT NULL);`;
   }, 30000);
 
   it("keeps the active database when schema or seeds fail to apply", async () => {
-    const values = new Map<string, Uint8Array>();
-    const revisions = new Map<string, string>();
-    const snapshots: DbSnapshotRepository = {
-      read: async key => values.get(key),
-      revision: async (key: string) => revisions.get(key),
-      write: async (key, value) => {
-        values.set(key, value);
-        const revision = crypto.randomUUID();
-        revisions.set(key, revision);
-        return revision;
-      },
-      clear: async () => {
-        values.clear();
-        revisions.clear();
-      },
-    };
-    const sessions = new PostgresSessions(snapshots);
+    const sessions = new PostgresSessions();
     await sessions.use("dynamic", async () => undefined);
-    const before = values.get("dynamic/postgres-v2")!;
+    const before = await sessions.use("dynamic", tx => findEntitySchema(tx));
     await expect(
       sessions.apply("dynamic", "CREATE TABLE bad (", { users: defaultSeeds.users }),
     ).rejects.toThrow();
@@ -69,7 +52,7 @@ CREATE TABLE notes (code TEXT PRIMARY KEY, body TEXT NOT NULL);`;
         assignments: [{ teamCode: "missing", userId: "alice" }],
       }),
     ).rejects.toThrow();
-    expect(values.get("dynamic/postgres-v2")).toEqual(before);
+    expect((await sessions.use("dynamic", tx => findEntitySchema(tx))).toJSON()).toEqual(before.toJSON());
     const model = await sessions.apply("dynamic", custom, {
       users: defaultSeeds.users,
       teams: [{ code: "a", name: "A" }],

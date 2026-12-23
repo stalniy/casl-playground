@@ -6,7 +6,11 @@ import { setupEditor } from "./setup-editor";
 import { getTypeScriptWorker } from "monaco-editor/languages/features/typescript/register.js";
 import type { EntityType } from "../../src/app/domain";
 
-const entity = (name: string, table: string, columns: [string, string, string[]?][]): EntityType => ({
+const entity = (
+  name: string,
+  table: string,
+  columns: [string, string, string[]?][],
+): EntityType => ({
   name,
   table,
   key: ["id"],

@@ -10,6 +10,11 @@ export class SessionCache {
     createAbility: CreateAbility | undefined;
   }>();
 
+  clear() {
+    this.entitySchema = undefined;
+    this.#abilityFactories.clear();
+  }
+
   hasAbilityFactory(scenarioId: Scenario["id"]) {
     return this.#abilityFactories.has(scenarioId);
   }

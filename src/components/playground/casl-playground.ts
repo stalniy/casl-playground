@@ -10,7 +10,7 @@ import type {
   ScenarioId,
   UserDirectory,
 } from "../../app/domain";
-import { defaultApiBase, type HttpTrace } from "../../runtime/protocol";
+import { defaultApiBase, persistenceHeader, type HttpTrace } from "../../runtime/protocol";
 import { connectRuntime } from "../../runtime/register";
 import { findScenario, scenarios } from "../../scenarios";
 import "../pm-app/dynamic-app";
@@ -65,6 +65,7 @@ export class CaslPlayground extends LitElement {
     identity: { reflect: true, useDefault: true },
     _runtime: { state: true },
     _error: { state: true },
+    _persistenceWarning: { state: true },
     _loading: { state: true },
     _directory: { state: true },
     _area: { state: true },
@@ -87,6 +88,7 @@ export class CaslPlayground extends LitElement {
 
   private _runtime: RuntimeState = "starting";
   private _error = "";
+  private _persistenceWarning = false;
   private _loading = true;
   private _directory?: { scope: string; data: UserDirectory };
   private _area: Area = "Application";
@@ -241,6 +243,7 @@ export class CaslPlayground extends LitElement {
       this.#observe({ event: "scenario-used", scenario: this.#scenario.id });
     }
     const selectionChanged = scenarioChanged || sessionChanged || changed.has("identity");
+    if (runtimeChanged || sessionChanged) this._persistenceWarning = false;
     if (runtimeChanged || sessionChanged || scenarioChanged) {
       this.#authorization?.invalidate();
     }
@@ -337,7 +340,8 @@ export class CaslPlayground extends LitElement {
   ) {
     if (operation === "compose" || operation === "replay")
       this.#observe({ event: "request", operation, scenario: selection.scenario });
-    return this.#client.fetch(
+    const scope = this.#databaseScopeKey;
+    const response = await this.#client.fetch(
       selection,
       {
         ...draft,
@@ -345,6 +349,15 @@ export class CaslPlayground extends LitElement {
       },
       signal,
     );
+    const persistence = response.headers.get(persistenceHeader);
+    if (
+      persistence
+      && scope === this.#databaseScopeKey
+      && selection.session === this.#selection.session
+    ) {
+      this._persistenceWarning = persistence === "failed";
+    }
+    return response;
   }
 
   async #saveScenario(draft: RequestDraft, operation: string) {
@@ -584,6 +597,11 @@ export class CaslPlayground extends LitElement {
                   : nothing}
               </div>
               `
+            : nothing}
+          ${this._persistenceWarning
+            ? html`<div class="error group result" role="alert">
+                IndexedDB persistence failed. Changes are kept in memory and may be lost when the Service Worker restarts.
+              </div>`
             : nothing}
           <casl-tabs
             class="mobile-tabs"

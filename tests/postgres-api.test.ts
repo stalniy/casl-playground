@@ -6,22 +6,7 @@ import type { ExecutionTrace } from "../src/api/trace";
 
 describe("PostgreSQL API", () => {
   it("runs PostgreSQL requests and restores the exported SQL", async () => {
-    const snapshots = new Map<string, Uint8Array>();
-    const revisions = new Map<string, string>();
-    const sessions = new PostgresSessions({
-      read: async key => snapshots.get(key),
-      revision: async (key: string) => revisions.get(key),
-      write: async (key, value) => {
-        snapshots.set(key, value);
-        const revision = crypto.randomUUID();
-        revisions.set(key, revision);
-        return revision;
-      },
-      clear: async () => {
-        snapshots.clear();
-        revisions.clear();
-      },
-    });
+    const sessions = new PostgresSessions();
     const api = createApi("/api", sessions);
     const request = async (path: string, method = "GET", data?: unknown, identity = "eli") => {
       const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
@@ -124,7 +109,6 @@ describe("PostgreSQL API", () => {
     const dump = await request("/database");
     expect(dump.headers.get("content-type")).toContain("application/sql");
     await sessions.use("test", async (db) => {
-      expect(db.isInTransaction()).toBe(false);
       expect((await db.query("SHOW application_name")).rows)
         .toEqual([{ application_name: "playground-test" }]);
       expect((await db.query("SHOW row_security")).rows).toEqual([{ row_security: "on" }]);
@@ -150,22 +134,7 @@ describe("PostgreSQL API", () => {
   }, 30000);
 
   it("runs tenant and relationship predicates using PostgreSQL", async () => {
-    const snapshots = new Map<string, Uint8Array>();
-    const revisions = new Map<string, string>();
-    const sessions = new PostgresSessions({
-      read: async key => snapshots.get(key),
-      revision: async (key: string) => revisions.get(key),
-      write: async (key, value) => {
-        snapshots.set(key, value);
-        const revision = crypto.randomUUID();
-        revisions.set(key, revision);
-        return revision;
-      },
-      clear: async () => {
-        snapshots.clear();
-        revisions.clear();
-      },
-    });
+    const sessions = new PostgresSessions();
     const api = createApi("/api", sessions);
     for (const scenario of ["abac", "rebac"]) {
       const result = await api.fetch(

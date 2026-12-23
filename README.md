@@ -1,6 +1,6 @@
 # CASL Playground
 
-An interactive, browser-local authorization playground. The application, API, and request inspector share a CASL ability and a PGlite PostgreSQL database. Data stays in IndexedDB in one database per session, shared across scenarios. Saved authorization policies are scoped to each scenario. The shared storage format starts fresh; snapshots from the previous per-scenario format are not migrated.
+An interactive, browser-local authorization playground. The application, API, and request inspector share a CASL ability and a PGlite PostgreSQL database. Data stays in IndexedDB in one database per session ID on the origin, shared across scenarios and tabs. Saved authorization policies are scoped to each scenario. The new persistence format starts with the default schema and seeds.
 
 ## Run
 
@@ -65,8 +65,8 @@ The atomic save body uses `action` (`create` or `update`), an existing record `k
 - `src/components/pm-app/` renders generated entity navigation, tables, forms, and resource dialogs.
 - `src/components/playground/` owns scenario selection, Settings, Monaco editors, and browser state.
 - `src/components/request-inspector/` renders captured requests and trace details.
-- `src/api/db/` owns PostgreSQL schema creation, introspection, seed generation, predicates, and snapshots.
+- `src/api/db/` owns PostgreSQL schema creation, introspection, seed generation, predicates, and session databases.
 - `src/api/services/` owns authorization, policy validation, and generic entity operations.
 - `src/runtime/` registers and runs the Service Worker.
 
-The worker serializes writes per session and persists a snapshot after successful mutations. Schema application builds and validates a separate PGlite database, then writes its snapshot only after validation succeeds. Existing development SQLite snapshots are not migrated.
+Each session database has one active Service Worker owner. Use distinct session IDs for separate Service Worker registrations on the same origin. PGlite serializes request transactions and persists its filesystem directly to IndexedDB. Model replacement and session reset run in transactions, and draft validation uses a temporary in-memory database. If IndexedDB fails, the playground continues in memory and displays a persistence warning.

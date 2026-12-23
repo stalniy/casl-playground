@@ -9,23 +9,7 @@ import type { ExecutionTrace } from "../src/api/trace";
 
 describe("Session cache", () => {
   it("caches schema and compiled policy factories through commits and invalidates replacements", async () => {
-    const snapshots = new Map<string, Uint8Array>();
-    const revisions = new Map<string, string>();
-    const storage = {
-      read: async (key: string) => snapshots.get(key),
-      revision: async (key: string) => revisions.get(key),
-      write: async (key: string, value: Uint8Array) => {
-        snapshots.set(key, value);
-        const revision = crypto.randomUUID();
-        revisions.set(key, revision);
-        return revision;
-      },
-      clear: async () => {
-        snapshots.clear();
-        revisions.clear();
-      },
-    };
-    const sessions = new PostgresSessions(storage);
+    const sessions = new PostgresSessions();
     const api = createApi("/api", sessions);
     const evaluate = vi.spyOn(compiler, "compileAbilitySource");
     const introspect = vi.spyOn(schema, "findEntitySchema");
@@ -85,19 +69,15 @@ describe("Session cache", () => {
       expect(introspect).toHaveBeenCalledTimes(1);
       await sessions.resetAll("cache");
       await request("/model");
-      expect(introspect).toHaveBeenCalledTimes(2);
-      const other = new PostgresSessions(storage);
-      await other.resetAll("cache");
-      await request("/model");
       expect(introspect).toHaveBeenCalledTimes(3);
       await sessions.resetAll("cache");
       await request("/model");
-      expect(introspect).toHaveBeenCalledTimes(4);
+      expect(introspect).toHaveBeenCalledTimes(5);
     }
     finally {
       evaluate.mockRestore();
       introspect.mockRestore();
-      await sessions.resetAll("cache");
+      await sessions.close();
     }
   }, 30000);
 });

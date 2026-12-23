@@ -1,10 +1,10 @@
-import type { PGlite } from "@electric-sql/pglite";
+import type { PGlite, Transaction } from "@electric-sql/pglite";
 import type { Column, EntityType, ForeignKey } from "../../app/domain";
 
 import { parseEmbeddings } from "../db/embeddings";
 import { EntitySchema } from "../domain/entity-schema";
 
-export async function findEntitySchema(db: PGlite): Promise<EntitySchema> {
+export async function findEntitySchema(db: PGlite | Transaction): Promise<EntitySchema> {
   const tables = await db.query<TableRow>(`
     SELECT
       c.relname AS name,

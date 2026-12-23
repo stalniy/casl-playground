@@ -12,6 +12,7 @@ export function entitiesService(
   entitySchema: EntitySchema,
   ability: AnyAbility,
   auth: ReturnType<typeof traceAuthorization>,
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Reserved for the save implementation.
   actor: string,
 ) {
   function hasRelationalConditions(action: Action, entity: EntityType) {
@@ -30,6 +31,7 @@ export function entitiesService(
   });
 
   return {
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Save is not implemented yet.
     async save(name: string, draft: RecordDraft) {
       throw new Error("Not implemented");
     },

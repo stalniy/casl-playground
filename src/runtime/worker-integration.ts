@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { handle } from "@hono/service-worker";
-import { type ExecutionTrace, PostgresSessions, createApi, dbSnapshotRepository } from "../api";
+import { type ExecutionTrace, PostgresSessions, createApi, openBrowserDatabase } from "../api";
 import { defaultApiBase, normalizeApiBase, traceMessage, type HttpTrace } from "./protocol";
 
 async function observedResponse(
@@ -40,18 +40,19 @@ export interface WorkerOptions {
   apiBase?: string;
 }
 
+const sessionsByWorker = new WeakMap<ServiceWorkerGlobalScope, PostgresSessions>();
+
 export function createPlaygroundFetchHandler(
   worker: ServiceWorkerGlobalScope,
   options: WorkerOptions = {},
 ) {
   const origin = worker.location.origin;
   const base = normalizeApiBase(options.apiBase ?? defaultApiBase);
-  const sessions = new PostgresSessions(
-    dbSnapshotRepository(),
-    worker.navigator.locks
-      ? (key, work) => worker.navigator.locks.request(key, work) as ReturnType<typeof work>
-      : undefined,
-  );
+  let sessions = sessionsByWorker.get(worker);
+  if (!sessions) {
+    sessions = new PostgresSessions(openBrowserDatabase);
+    sessionsByWorker.set(worker, sessions);
+  }
   const api = createApi(base, sessions);
   const transport = new Hono();
   transport.all("*", async (c) => {

@@ -1,5 +1,6 @@
-import type { ExecutionTrace } from "../api/trace";
+import type { ExecutionTrace } from "../api";
 
+export const persistenceHeader = "x-playground-persistence";
 export const traceMessage = "casl-playground:trace";
 export const protocolVersion = 3;
 export const defaultApiBase = "/api/casl-playground";

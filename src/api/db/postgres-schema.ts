@@ -7,57 +7,7 @@ export async function createPostgresDb(
   const db = await PGlite.create();
   try {
     await db.transaction(async (tx) => {
-      await tx.exec(readonlyDefaultSql);
-      await tx.exec(sql);
-      const ids = await tx.query<{
-        table_name: string;
-        data_type: string;
-        column_default: string | null;
-      }>(`
-        SELECT c.table_name, c.data_type, c.column_default
-        FROM information_schema.columns c
-        JOIN information_schema.table_constraints t ON t.table_schema = c.table_schema
-          AND t.table_name = c.table_name AND t.constraint_type = 'PRIMARY KEY'
-        JOIN information_schema.key_column_usage k ON k.constraint_schema = t.constraint_schema
-          AND k.constraint_name = t.constraint_name AND k.table_name = t.table_name
-          AND k.column_name = c.column_name
-        WHERE c.table_schema = 'public' AND c.column_name = 'id'
-          AND (SELECT count(*) FROM information_schema.key_column_usage p
-              WHERE p.constraint_schema = t.constraint_schema AND p.constraint_name = t.constraint_name
-                AND p.table_name = t.table_name) = 1`);
-      for (const id of ids.rows) {
-        if (
-          !["text", "character varying"].includes(id.data_type)
-          || !id.column_default
-        )
-          throw new Error(
-            `${id.table_name}.id must be text with a UUID-generating default.`,
-          );
-        const sample = (
-          await tx.query<{ first: string; second: string }>(
-            `SELECT (${id.column_default})::text AS first, (${id.column_default})::text AS second`,
-          )
-        ).rows[0];
-        const uuid
-          = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-        if (
-          !uuid.test(sample.first)
-          || !uuid.test(sample.second)
-          || sample.first === sample.second
-        )
-          throw new Error(
-            `${id.table_name}.id must be text with a UUID-generating default.`,
-          );
-      }
-      await tx.exec(`
-        CREATE TABLE playground_model (id INTEGER PRIMARY KEY CHECK (id = 1), sql TEXT NOT NULL, seeds TEXT NOT NULL);
-        CREATE TABLE playground_policy (scenario_id TEXT PRIMARY KEY, source TEXT NOT NULL);
-      `);
-      await tx.query("INSERT INTO playground_model VALUES (1, $1, $2)", [
-        sql,
-        "{}",
-      ]);
-      await applySeeds(tx, seeds);
+      await initializePostgresDb(tx, sql, seeds);
     });
 
     return db;
@@ -66,6 +16,65 @@ export async function createPostgresDb(
     await db.close();
     throw error;
   }
+}
+
+export async function initializePostgresDb(
+  tx: Transaction,
+  sql: string,
+  seeds: Record<string, Record<string, unknown>[]>,
+) {
+  await tx.exec(readonlyDefaultSql);
+  const encoded = Array.from(new TextEncoder().encode(sql), byte => byte.toString(16).padStart(2, "0")).join("");
+  await tx.exec(`DO $$ BEGIN EXECUTE convert_from(decode('${encoded}', 'hex'), 'UTF8'); END $$`);
+  const ids = await tx.query<{
+    table_name: string;
+    data_type: string;
+    column_default: string | null;
+  }>(`
+    SELECT c.table_name, c.data_type, c.column_default
+    FROM information_schema.columns c
+    JOIN information_schema.table_constraints t ON t.table_schema = c.table_schema
+      AND t.table_name = c.table_name AND t.constraint_type = 'PRIMARY KEY'
+    JOIN information_schema.key_column_usage k ON k.constraint_schema = t.constraint_schema
+      AND k.constraint_name = t.constraint_name AND k.table_name = t.table_name
+      AND k.column_name = c.column_name
+    WHERE c.table_schema = 'public' AND c.column_name = 'id'
+      AND (SELECT count(*) FROM information_schema.key_column_usage p
+          WHERE p.constraint_schema = t.constraint_schema AND p.constraint_name = t.constraint_name
+            AND p.table_name = t.table_name) = 1`);
+  for (const id of ids.rows) {
+    if (
+      !["text", "character varying"].includes(id.data_type)
+      || !id.column_default
+    )
+      throw new Error(
+        `${id.table_name}.id must be text with a UUID-generating default.`,
+      );
+    const sample = (
+      await tx.query<{ first: string; second: string }>(
+        `SELECT (${id.column_default})::text AS first, (${id.column_default})::text AS second`,
+      )
+    ).rows[0];
+    const uuid
+      = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (
+      !uuid.test(sample.first)
+      || !uuid.test(sample.second)
+      || sample.first === sample.second
+    )
+      throw new Error(
+        `${id.table_name}.id must be text with a UUID-generating default.`,
+      );
+  }
+  await tx.exec(`
+    CREATE TABLE playground_model (id INTEGER PRIMARY KEY CHECK (id = 1), sql TEXT NOT NULL, seeds TEXT NOT NULL);
+    CREATE TABLE playground_policy (scenario_id TEXT PRIMARY KEY, source TEXT NOT NULL);
+  `);
+  await tx.query("INSERT INTO playground_model VALUES (1, $1, $2)", [
+    sql,
+    "{}",
+  ]);
+  await applySeeds(tx, seeds);
 }
 
 export async function applySeeds(
@@ -148,12 +157,5 @@ CREATE TABLE project_memberships (
   "userId" TEXT NOT NULL REFERENCES users(id),
   role role NOT NULL DEFAULT 'projectAdmin',
   PRIMARY KEY ("projectId", "userId")
-);
-
-CREATE TABLE workspace_memberships (
-  "tenantId" tenant NOT NULL,
-  "workspaceId" TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-  "userId" TEXT NOT NULL REFERENCES users(id),
-  PRIMARY KEY ("workspaceId", "userId")
 );
 `;

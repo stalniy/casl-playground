@@ -1,5 +1,5 @@
 import { html, nothing } from "lit";
-import type { ExecutionStep } from "../../api/trace";
+import type { ExecutionStep } from "../../api";
 import type { HttpTrace } from "../../runtime/protocol";
 import { highlighted } from "../shared/code";
 import { docsLink } from "../shared/docs-link";

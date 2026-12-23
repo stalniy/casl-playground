@@ -1,3 +1,4 @@
+import type { PGlite, Transaction } from "@electric-sql/pglite";
 import { Ability, createMongoAbility } from "@casl/ability";
 import { HTTPException } from "hono/http-exception";
 import type { ApiContext } from "./context";
@@ -13,12 +14,13 @@ import { usersService } from "./services/users";
 
 async function requestServices(
   c: ApiContext,
-  db: Parameters<typeof createDbAdapter>[0],
+  db: Transaction,
+  database: PGlite,
   cache: SessionCache,
   requireUser: boolean,
 ) {
   const trace = c.env.trace;
-  const dbAdapter = createDbAdapter(db, trace);
+  const dbAdapter = createDbAdapter(db, trace, database);
   cache.entitySchema ??= await findEntitySchema(db);
   const users = usersService(dbAdapter.query);
   const currentUserId = c.get("identity");
@@ -58,8 +60,8 @@ type RequestServices = Awaited<ReturnType<typeof requestServices>>;
 export function bindSession(sessions: PostgresSessions) {
   const bind = (requireUser: boolean) =>
     function use<T>(c: ApiContext, work: (services: RequestServices) => T | Promise<T>) {
-      return sessions.use(c.get("session"), async (db, cache) =>
-        work(await requestServices(c, db, cache, requireUser)));
+      return sessions.use(c.get("session"), async (db, cache, database) =>
+        work(await requestServices(c, db, database, cache, requireUser)));
     };
 
   return { use: bind(false), useAuthorized: bind(true) };

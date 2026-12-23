@@ -44,7 +44,9 @@ export function parseEmbeddings(entities: EntityType[]) {
         throw new Error(`Embedded table "${childName}" referenced as "${field}" conflicts with another embedded reference.`);
       }
 
-      const hasConflictWithExistingColumnName = parent.columns.some(column => column.name === field);
+      const hasConflictWithExistingColumnName = parent.columns.some(
+        column => column.name === field,
+      );
       if (hasConflictWithExistingColumnName) {
         throw new Error(`Embedded table "${childName}" referenced as "${field}" conflicts with table column of the same name.`);
       }

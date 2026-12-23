@@ -91,12 +91,7 @@ describe("PostgreSQL schema", () => {
 
   it("applies and generates seeds with text user fields when enum conversion is omitted", async () => {
     const { PostgresSessions } = await import("../src/api/db/postgres-sessions");
-    const sessions = new PostgresSessions({
-      read: async () => undefined,
-      revision: async () => undefined,
-      write: async () => "unused",
-      clear: async () => {},
-    });
+    const sessions = new PostgresSessions();
     const sql = "CREATE TABLE teams (code text primary key);";
     const model = await sessions.apply("text-users", sql, {
       users: [{ id: "alice", name: "Alice", role: "custom", tenantId: "anywhere" }],
@@ -105,7 +100,8 @@ describe("PostgreSQL schema", () => {
       expect(model.entities.find(entity => entity.table === "users")?.columns
         .find(column => column.name === field)).toMatchObject({ type: "text" });
     }
-    const seeds = await sessions.generate(sql);
+    const { generateModelSeeds } = await import("../src/api/services/model");
+    const seeds = await generateModelSeeds(sql);
     expect(seeds.users).toEqual(defaultSeeds.users.map(({ id, role, tenantId }) => ({
       id,
       name: expect.any(String),
@@ -116,17 +112,13 @@ describe("PostgreSQL schema", () => {
 
   it("returns generated seeds for editing and validates them when applied", async () => {
     const { PostgresSessions } = await import("../src/api/db/postgres-sessions");
-    const sessions = new PostgresSessions({
-      read: async () => undefined,
-      revision: async () => undefined,
-      write: async () => "unused",
-      clear: async () => {},
-    });
+    const sessions = new PostgresSessions();
     const sql = `CREATE TABLE scores (
       id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
       score INTEGER NOT NULL CHECK (score < 0)
     );`;
-    const seeds = await sessions.generate(sql);
+    const { generateModelSeeds } = await import("../src/api/services/model");
+    const seeds = await generateModelSeeds(sql);
     expect(seeds.scores.length).toBeGreaterThan(0);
     await expect(sessions.apply("generated", sql, seeds, false))
       .rejects.toThrow("check constraint");
@@ -201,24 +193,9 @@ describe("PostgreSQL schema", () => {
 
   it("keeps the active schema when an enum definition is invalid", async () => {
     const { PostgresSessions } = await import("../src/api/db/postgres-sessions");
-    const values = new Map<string, Uint8Array>();
-    const revisions = new Map<string, string>();
-    const sessions = new PostgresSessions({
-      read: async key => values.get(key),
-      revision: async (key: string) => revisions.get(key),
-      write: async (key, value) => {
-        values.set(key, value);
-        const revision = crypto.randomUUID();
-        revisions.set(key, revision);
-        return revision;
-      },
-      clear: async () => {
-        values.clear();
-        revisions.clear();
-      },
-    });
+    const sessions = new PostgresSessions();
     await sessions.use("enum-test", async () => undefined);
-    const before = values.get("enum-test/postgres-v2");
+    const before = await sessions.use("enum-test", tx => findEntitySchema(tx));
     await expect(
       sessions.apply(
         "enum-test",
@@ -226,72 +203,12 @@ describe("PostgreSQL schema", () => {
         { users: defaultSeeds.users },
       ),
     ).rejects.toThrow();
-    expect(values.get("enum-test/postgres-v2")).toEqual(before);
+    expect((await sessions.use("enum-test", tx => findEntitySchema(tx))).toJSON()).toEqual(before.toJSON());
   }, 30000);
-
-  it("stores committed sessions independently and leaves the previous snapshot on failure", async () => {
-    const { PostgresSessions } = await import("../src/api/db/postgres-sessions");
-    const data = new Map<string, Uint8Array>();
-    const revisions = new Map<string, string>();
-    let fail = false;
-    const snapshots = {
-      read: async (key: string) => data.get(key),
-      revision: async (key: string) => revisions.get(key),
-      write: async (key: string, value: Uint8Array) => {
-        if (fail) throw new Error("storage unavailable");
-        data.set(key, value);
-        const revision = crypto.randomUUID();
-        revisions.set(key, revision);
-        return revision;
-      },
-      clear: async () => {
-        data.clear();
-        revisions.clear();
-      },
-    };
-    const sessions = new PostgresSessions(snapshots);
-    await sessions.use("s", async (db) => {
-      await db.query(`UPDATE users SET name = 'Saved' WHERE id = 'alice'`);
-    });
-    fail = true;
-    await expect(
-      sessions.use("s", async (db) => {
-        await db.query(`UPDATE users SET name = 'Unsaved' WHERE id = 'alice'`);
-      }),
-    ).rejects.toThrow("storage unavailable");
-    fail = false;
-    const restarted = new PostgresSessions(snapshots);
-    const name = await restarted.use(
-      "s",
-      async db =>
-        (
-          await db.query<{ name: string }>(
-            `SELECT name FROM users WHERE id = 'alice'`,
-          )
-        ).rows[0].name,
-    );
-    expect(name).toBe("Saved");
-  });
 
   it("rejects invalid ID defaults without replacing data", async () => {
     const { PostgresSessions } = await import("../src/api/db/postgres-sessions");
-    const values = new Map<string, Uint8Array>();
-    const revisions = new Map<string, string>();
-    const sessions = new PostgresSessions({
-      read: async key => values.get(key),
-      revision: async (key: string) => revisions.get(key),
-      write: async (key, value) => {
-        values.set(key, value);
-        const revision = crypto.randomUUID();
-        revisions.set(key, revision);
-        return revision;
-      },
-      clear: async () => {
-        values.clear();
-        revisions.clear();
-      },
-    });
-    values.set("test/v3/abac", new Uint8Array([1, 2, 3]));
+    const sessions = new PostgresSessions();
     const initial = await sessions.use(
       "test",
       async db =>
@@ -302,7 +219,7 @@ describe("PostgreSQL schema", () => {
         ).rows[0].name,
     );
     expect(initial).toBe("Alice Morgan");
-    const snapshot = values.get("test/postgres-v2");
+    const snapshot = await sessions.use("test", tx => findEntitySchema(tx));
     await expect(
       sessions.apply(
         "test",
@@ -317,7 +234,7 @@ describe("PostgreSQL schema", () => {
         users: defaultSeeds.users,
       }),
     ).rejects.toThrow();
-    expect(values.get("test/postgres-v2")).toEqual(snapshot);
+    expect((await sessions.use("test", tx => findEntitySchema(tx))).toJSON()).toEqual(snapshot.toJSON());
   }, 30000);
 
   it("introspects composite foreign key mappings", async () => {
