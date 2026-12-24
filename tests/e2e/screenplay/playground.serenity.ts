@@ -1,5 +1,5 @@
 import { equals, includes } from "@serenity-js/assertions";
-import { Duration, Task, Wait } from "@serenity-js/core";
+import { Duration, Interaction, Task, Wait } from "@serenity-js/core";
 import {
   Attribute,
   By,
@@ -12,7 +12,7 @@ import {
   Value,
   isVisible,
 } from "@serenity-js/web";
-import { elementState } from "./browser";
+import { browserState, elementState, nativePage } from "./browser";
 
 export class Playground {
   constructor(private readonly session?: string) {}
@@ -37,6 +37,20 @@ export class Playground {
     Navigate.to(path),
     Wait.upTo(Duration.ofSeconds(15)).until(this.records(), includes("Atlas API")),
   );
+
+  recordReadyTime = () => Interaction.where("#actor records when the playground is ready", async (actor) => {
+    await (await nativePage(actor)).addInitScript(() => {
+      window.addEventListener("casl-ready", () => performance.mark("playground-ready"), { once: true });
+    });
+  });
+
+  readyTime = () => browserState("playground ready time", () =>
+    performance.getEntriesByName("playground-ready")[0].startTime);
+
+  recordSettingsTime = () => ExecuteScript.sync(() => performance.mark("open-settings"));
+
+  settingsTime = () => browserState("settings opening time", () =>
+    performance.getEntriesByName("open-settings")[0].startTime);
 
   records = () => Text.of(this.table());
   workerStatus = () => this.root().element(By.role("status", { name: "Service Worker active" }));
