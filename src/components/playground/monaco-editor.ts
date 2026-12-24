@@ -1,15 +1,15 @@
-import { LitElement, css, html, nothing, unsafeCSS, type PropertyValues } from "lit";
+import { LitElement, css, html, nothing, type PropertyValues } from "lit";
 import type { MonacoHandle } from "./monaco-setup";
 import type { Theme } from "./chrome";
-import monacoCSS from "../../../node_modules/monaco-editor/min/vs/editor/editor.main.css?inline";
 
 export abstract class MonacoEditor extends LitElement {
   static properties = {
     value: { type: String },
     theme: { type: String },
+    deferred: { attribute: false },
   };
 
-  static styles = [unsafeCSS(monacoCSS), css`
+  static styles = [css`
     :host {
       display: block;
       min-width: 0
@@ -36,6 +36,7 @@ export abstract class MonacoEditor extends LitElement {
 
   value = "";
   theme: Theme = "auto";
+  deferred = false;
   abstract language: string;
   protected abstract inputEvent: string;
   protected abstract editorLabel: string;
@@ -44,29 +45,31 @@ export abstract class MonacoEditor extends LitElement {
   #version = 0;
   #error = "";
   #languageError = "";
+  readonly #visibility = new ResizeObserver(([entry]) => {
+    if (entry.contentRect.width > 0) void this.#mount();
+  });
+
   readonly #scheme = matchMedia("(prefers-color-scheme: dark)");
   readonly #schemeChanged = () => this.#editor?.setTheme(this.#effectiveTheme());
 
   connectedCallback() {
     super.connectedCallback();
     this.#scheme.addEventListener("change", this.#schemeChanged);
-    if (this.hasUpdated) void this.#mount();
+    if (this.hasUpdated) this.#observeMount();
   }
 
   disconnectedCallback() {
     this.#version++;
     this.#loading = false;
+    this.#visibility.disconnect();
     this.#scheme.removeEventListener("change", this.#schemeChanged);
     this.#editor?.dispose();
     this.#editor = undefined;
     super.disconnectedCallback();
   }
 
-  protected firstUpdated() {
-    void this.#mount();
-  }
-
   protected updated(changed: PropertyValues<this>) {
+    if (changed.has("deferred")) this.#observeMount();
     this.#editor?.setDeclarations(this.declarations());
     this.#editor?.setValue(this.displayValue());
     this.#editor?.restrictEditing(this.lockedLines());
@@ -87,8 +90,16 @@ export abstract class MonacoEditor extends LitElement {
     return this.theme === "auto" ? (this.#scheme.matches ? "dark" : "light") : this.theme;
   }
 
+  #observeMount() {
+    this.#visibility.disconnect();
+    if (this.deferred || this.#editor || this.#loading || !this.isConnected) return;
+    const mount = this.renderRoot.querySelector(".mount");
+    if (mount) this.#visibility.observe(mount);
+  }
+
   async #mount() {
-    if (this.#editor || this.#loading || !this.isConnected) return;
+    if (this.deferred || this.#editor || this.#loading || !this.isConnected) return;
+    this.#visibility.disconnect();
     const version = this.#version;
     this.#loading = true;
     this.#error = "";

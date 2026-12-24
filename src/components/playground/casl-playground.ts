@@ -728,6 +728,7 @@ export class CaslPlayground extends LitElement {
                   .view=${{
                     active: this._settingsTab === "Authorization",
                     ready: this.#ready,
+                    editorDeferred: this._runtime === "starting",
                     ability,
                     ...this._entitySchema,
                     theme: this.theme,

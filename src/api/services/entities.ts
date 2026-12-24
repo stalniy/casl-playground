@@ -19,7 +19,7 @@ export function entitiesService(
       JSON.stringify(rule.conditions)?.includes("\"$elemMatch\":"));
   }
 
-  function check(action: Action, entity: EntityType, row: Row) {
+  function check(action: Action, entity: EntityType, row?: Row) {
     return auth.check(ability, action, entity.name, row);
   }
 
@@ -38,6 +38,7 @@ export function entitiesService(
   return {
     async list(name: string, filters: Record<string, string[]> = {}) {
       const entityType = aggregateRoot(name);
+
       const columnFilters = Object.entries(filters).map(([field, values]): [string, string[]] => {
         if (field === "key" && entityType.key.length !== 1) {
           throw new HTTPException(400, { message: "Filter composite keys by their individual columns." });
@@ -58,6 +59,11 @@ export function entitiesService(
 
     async get(name: string, key: Row) {
       const entityType = aggregateRoot(name);
+
+      if (!check('read', entityType)) {
+        throw new HTTPException(403, { message: `Reading ${entityType.name} is defined`});
+      }
+
       const row = await entityRepository.find(
         entityType,
         key,
@@ -70,9 +76,15 @@ export function entitiesService(
 
     async delete(name: string, key: Row, actorId: string) {
       const entityType = aggregateRoot(name);
+
       if (entityType.table === "users" && key.id != null && String(key.id) === actorId) {
         throw new HTTPException(400, { message: "Cannot delete the acting user." });
       }
+
+      if (!check('delete', entityType)) {
+        throw new HTTPException(403, { message: `Deleting ${entityType.name} is defined`});
+      }
+
       if (!hasRelationalConditions("delete", entityType)) {
         const row = await entityRepository.find(entityType, key);
         if (!row) throw new HTTPException(404, { message: "Record not found." });
@@ -92,12 +104,19 @@ export function entitiesService(
       try {
         switch (draft.action) {
           case "create":
+            if (!check('create', entityType)) {
+              throw new HTTPException(403, { message: `Creating ${entityType.name} is defined`});
+            }
+
             return await entityRepository.createAggregateRoot(
               entityType,
               draft,
               auth.accessibleBy(ability, "create").ofType(entityType.name),
             );
           case "update":
+            if (!check('update', entityType)) {
+              throw new HTTPException(403, { message: `Updating ${entityType.name} is defined`});
+            }
             return await entityRepository.updateAggregateRoot(
               entityType,
               draft,

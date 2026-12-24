@@ -11,6 +11,9 @@ import "monaco-editor/languages/features/json/register.js";
 import "./monaco-environment";
 import monacoCSS from "../../../node_modules/monaco-editor/min/vs/editor/editor.main.css?inline";
 
+const editorStyles = new CSSStyleSheet();
+editorStyles.replaceSync(monacoCSS);
+
 editor.defineTheme("casl-light", {
   base: "vs",
   inherit: true,
@@ -86,6 +89,9 @@ export function mountMonaco(
   onValidationChange: () => void,
   language = "typescript",
 ): MonacoHandle {
+  const rootNode = container.getRootNode() as ShadowRoot;
+  if (!rootNode.adoptedStyleSheets.includes(editorStyles))
+    rootNode.adoptedStyleSheets = [editorStyles, ...rootNode.adoptedStyleSheets];
   editor.setTheme(`casl-${theme}`);
   const overflow = document.createElement("div");
   overflow.className = `monaco-editor casl-monaco-overflow ${theme === "dark" ? "vs-dark" : "vs"}`;
@@ -141,12 +147,10 @@ export function mountMonaco(
         overflow.style.setProperty(property, style.getPropertyValue(property));
     }
 
-    const rootNode = container.getRootNode() as Document | ShadowRoot;
     popupColors.textContent = rootNode.querySelector("style.monaco-colors")?.textContent ?? "";
   };
   syncOverflowTheme(theme);
-  const colorStyles = (container.getRootNode() as Document | ShadowRoot)
-    .querySelector("style.monaco-colors");
+  const colorStyles = rootNode.querySelector("style.monaco-colors");
   const colorObserver = new MutationObserver(() => {
     popupColors.textContent = colorStyles?.textContent ?? "";
   });
