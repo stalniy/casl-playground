@@ -1,6 +1,7 @@
+import { HTTPException } from "hono/http-exception";
 import type { ScenarioId } from "../../app/domain";
 import { compileAbilitySource } from "../../auth/compile-ability-source";
-import { databaseMutation, type DbAdapter } from "../db/createDbAdapter";
+import { type DbAdapter } from "../db/createDbAdapter";
 import type { SessionCache } from "./session-cache";
 
 export function policyService(
@@ -10,10 +11,11 @@ export function policyService(
   return {
     async load(scenarioId: ScenarioId): Promise<void> {
       if (!cache.hasAbilityFactory(scenarioId)) {
-        const source = (await query<{ source: string }>(
+        const { rows } = await query<{ source: string }>(
           "SELECT source FROM playground_policy WHERE scenario_id = $1",
           [scenarioId],
-        )).rows[0]?.source ?? null;
+        );
+        const source = rows[0]?.source ?? null;
         cache.setCreateAbility(scenarioId, source);
       }
     },
@@ -21,7 +23,12 @@ export function policyService(
       return cache.sourceFor(scenarioId);
     },
     async save(scenarioId: ScenarioId, source: string) {
-      await databaseMutation(async () => compileAbilitySource(source));
+      try {
+        compileAbilitySource(source);
+      }
+      catch (error) {
+        throw new HTTPException(400, { cause: error, message: "Invalid ability source" });
+      }
       await query(
         "INSERT INTO playground_policy (scenario_id, source) VALUES ($1, $2) ON CONFLICT(scenario_id) DO UPDATE SET source = excluded.source",
         [scenarioId, source],

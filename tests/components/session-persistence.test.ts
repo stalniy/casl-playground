@@ -1,8 +1,7 @@
 import { IdbFs } from "@electric-sql/pglite";
 import { describe, expect, it, vi } from "vitest";
-import { openBrowserDatabase } from "../../src/api/db/open-browser-database";
 import { PostgresSessions } from "../../src/api/db/postgres-sessions";
-import { createApi } from "../../src/api/routes";
+import { createApi } from "../../src/api/createApi";
 import { persistenceHeader } from "../../src/runtime/protocol";
 
 const name = (sessions: PostgresSessions, session: string) => sessions.use(session, async tx =>
@@ -12,7 +11,7 @@ describe("PGlite IndexedDB sessions", () => {
   it("persists changes across reopen and isolates session IDs", async () => {
     const session = crypto.randomUUID();
     const otherSession = crypto.randomUUID();
-    const open = () => new PostgresSessions(openBrowserDatabase);
+    const open = () => new PostgresSessions();
     let sessions = open();
     try {
       expect(await name(sessions, session)).toBe("Atlas API");
@@ -35,7 +34,7 @@ describe("PGlite IndexedDB sessions", () => {
 
   it("keeps committed data in memory and reports persistence failures until storage recovers", async () => {
     const session = crypto.randomUUID();
-    const open = () => new PostgresSessions(openBrowserDatabase);
+    const open = () => new PostgresSessions();
     let sessions = open();
     const sync = vi.spyOn(IdbFs.prototype, "syncToFs");
     const request = () => createApi("/api", sessions).fetch(new Request(`${location.origin}/api/model`, {
@@ -70,7 +69,7 @@ describe("PGlite IndexedDB sessions", () => {
 
   it("starts an in-memory session when IndexedDB cannot be opened", async () => {
     const session = crypto.randomUUID();
-    const sessions = new PostgresSessions(openBrowserDatabase);
+    const sessions = new PostgresSessions();
     const sync = vi.spyOn(IdbFs.prototype, "initialSyncFs").mockRejectedValueOnce(new Error("Storage unavailable"));
     try {
       expect(await name(sessions, session)).toBe("Atlas API");

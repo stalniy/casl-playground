@@ -40,11 +40,11 @@ Only declared collections appear as embedded forms. Embedded records inherit the
 Use a table comment to bind columns to the acting user's identity when creating records, including embedded records:
 
 ```sql
-COMMENT ON TABLE documents IS '@bind("tenantId" = user.tenantId, "createdBy" = user.id)';
-COMMENT ON TABLE projects IS '@embed(project_memberships as members) @bind("tenantId" = user.tenantId)';
+COMMENT ON TABLE documents IS '@bind("tenantId" = actor.tenantId, "createdBy" = actor.id)';
+COMMENT ON TABLE projects IS '@embed(project_memberships as members) @bind("tenantId" = actor.tenantId)';
 ```
 
-Bindings support `user.id`, `user.name`, `user.role`, and `user.tenantId`. Use a single comma-separated `@bind` declaration per table. Bound columns are hidden in create and edit forms, populated by the API before create authorization, and immutable after creation. Explicit values must match the binding on create or the stored value on update. Seed records still supply their own values. The default schema binds tenant IDs on all tables and uses a composite foreign key to keep project membership tenants equal to their project tenant. Enclosing parent references are assigned automatically and hidden in embedded forms.
+Bindings support `actor.id`, `actor.name`, `actor.role`, and `actor.tenantId`. Use a single comma-separated `@bind` declaration per table. Bound columns are hidden in create and edit forms, populated by the API before create authorization, and immutable after creation. Explicit values must match the binding on create or the stored value on update. Seed records still supply their own values. The default schema binds tenant IDs on all tables and uses a composite foreign key to keep project membership tenants equal to their project tenant. Enclosing parent references are assigned automatically and hidden in embedded forms.
 
 ## API
 

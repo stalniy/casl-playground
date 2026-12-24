@@ -3,7 +3,6 @@ import { HTTPException } from "hono/http-exception";
 import type { Action, EntityType, RecordDraft, Row } from "../../app/domain";
 import { ruleTarget } from "../../auth/enforcement";
 import { AggregateRootUnavailableError, type EntityRepository } from "../repositories/entity-repository";
-import { databaseMutation } from "../db/createDbAdapter";
 import type { traceAuthorization } from "./authorization";
 
 import type { EntitySchema } from "../domain/entity-schema";
@@ -90,34 +89,35 @@ export function entitiesService(
     async save(name: string, draft: RecordDraft) {
       const entityType = aggregateRoot(name);
 
-      return databaseMutation(async () => {
-        try {
-          switch (draft.action) {
-            case "create":
-              return await entityRepository.createAggregateRoot(
-                entityType,
-                draft,
-                auth.accessibleBy(ability, "create").ofType(entityType.name),
-              );
-            case "update":
-              return await entityRepository.updateAggregateRoot(
-                entityType,
-                draft,
-                auth.accessibleBy(ability, "update").ofType(entityType.name),
-              );
-            default:
-              throw new Error("Unexpected save action.");
-          }
+      try {
+        switch (draft.action) {
+          case "create":
+            return await entityRepository.createAggregateRoot(
+              entityType,
+              draft,
+              auth.accessibleBy(ability, "create").ofType(entityType.name),
+            );
+          case "update":
+            return await entityRepository.updateAggregateRoot(
+              entityType,
+              draft,
+              auth.accessibleBy(ability, "update").ofType(entityType.name),
+            );
+          default:
+            throw new Error("Unexpected save action.");
         }
-        catch (error) {
-          if (error instanceof AggregateRootUnavailableError) {
-            throw new HTTPException(403, {
-              message: draft.action === "create" ? "Create denied." : "Update denied.",
-            });
-          }
-          throw error;
+      }
+      catch (error) {
+        if (error instanceof AggregateRootUnavailableError) {
+          throw new HTTPException(403, {
+            message: draft.action === "create" ? "Create denied." : "Update denied.",
+          });
         }
-      });
+        if (error instanceof HTTPException) throw error;
+        throw new HTTPException(400, {
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
     },
 
   };

@@ -133,14 +133,16 @@ CREATE TYPE project_status AS ENUM ('active', 'planning', 'archived');
 ALTER TABLE users
   ALTER COLUMN role TYPE role USING role::role,
   ALTER COLUMN "tenantId" TYPE tenant USING "tenantId"::tenant;
-COMMENT ON TABLE users IS '@bind("tenantId" = user.tenantId)';
+
+-- @bind allows to bind user field to acting user field
+COMMENT ON TABLE users IS '@bind("tenantId" = actor.tenantId)';
 
 CREATE TABLE workspaces (
   id TEXT PRIMARY KEY NOT NULL DEFAULT gen_random_uuid()::text,
   name TEXT NOT NULL,
   "tenantId" tenant NOT NULL
 );
-COMMENT ON TABLE workspaces IS '@bind("tenantId" = user.tenantId)';
+COMMENT ON TABLE workspaces IS '@bind("tenantId" = actor.tenantId)';
 
 CREATE TABLE projects (
   id TEXT PRIMARY KEY NOT NULL DEFAULT gen_random_uuid()::text,
@@ -152,7 +154,7 @@ CREATE TABLE projects (
 );
 -- embedding allows to manage this entity through parent entity type
 -- It's possible to define multiple embedded entities: @embed(table as embedded_field, another_table as another_embedded_field, ...)
-COMMENT ON TABLE projects IS '@embed(project_memberships as members) @bind("tenantId" = user.tenantId)';
+COMMENT ON TABLE projects IS '@embed(project_memberships as members) @bind("tenantId" = actor.tenantId)';
 
 CREATE TABLE project_memberships (
   "tenantId" tenant NOT NULL,
@@ -162,5 +164,5 @@ CREATE TABLE project_memberships (
   PRIMARY KEY ("projectId", "userId"),
   FOREIGN KEY ("projectId", "tenantId") REFERENCES projects(id, "tenantId") ON DELETE CASCADE
 );
-COMMENT ON TABLE project_memberships IS '@bind("tenantId" = user.tenantId)';
+COMMENT ON TABLE project_memberships IS '@bind("tenantId" = actor.tenantId)';
 `;

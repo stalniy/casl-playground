@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { readResponse } from "../src/app/client";
-import { createApi } from "../src/api/routes";
+import { createApi } from "../src/api/createApi";
 import { registerEntities } from "../src/api/routes/entities";
 import type { Environment } from "../src/api/context";
 import { PostgresSessions } from "../src/api/db/postgres-sessions";

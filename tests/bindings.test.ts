@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseBindings } from "../src/api/db/bindings";
-import { parseEmbeddings } from "../src/api/db/embeddings";
+import { parseTableMetadata } from "../src/api/db/parseTableMetadata";
 import { createDbAdapter } from "../src/api/db/createDbAdapter";
 import { createPostgresDb } from "../src/api/db/postgres-schema";
 import { entityRepository } from "../src/api/repositories/entity-repository";
@@ -28,9 +27,8 @@ describe("Field bindings", () => {
   }
 
   it("parses multiple bindings and SQL identifiers", () => {
-    const type = entity("Description @bind(\"tenantId\" = user.tenantId, OWNER = user.id, \"@embed\" = user.name)");
-    parseEmbeddings([type]);
-    parseBindings([type]);
+    const type = entity("Description @bind(\"tenantId\" = actor.tenantId, OWNER = actor.id, \"@embed\" = actor.name)");
+    parseTableMetadata([type]);
     expect(type.bindings).toEqual([
       { column: "tenantId", userField: "tenantId" },
       { column: "owner", userField: "id" },
@@ -40,15 +38,15 @@ describe("Field bindings", () => {
 
   it.each([
     "@bind()",
-    "@bind(owner = user.id,)",
-    "@bind(owner = user.id",
+    "@bind(owner = actor.id,)",
+    "@bind(owner = actor.id",
     "@bind(owner = parent.id)",
-    "@bind(owner = user.unknown)",
-    "@bind(missing = user.id)",
-    "@bind(owner = user.id, OWNER = user.name)",
-    "@bind(owner = user.id) @bind(id = user.id)",
-  ])("rejects invalid declarations: %s", (comment) => {
-    expect(() => parseBindings([entity(comment)])).toThrow(/Invalid @bind on documents:/);
+    "@bind(owner = actor.unknown)",
+    "@bind(missing = actor.id)",
+    "@bind(owner = actor.id, OWNER = actor.name)",
+    "@bind(owner = actor.id) @bind(id = actor.id)",
+  ])("rejects invalid declarations: %s", (comment: string) => {
+    expect(() => parseTableMetadata([entity(comment)])).toThrow(/Invalid @bind on documents:/);
   });
 
   it("assigns all configured fields and prevents changes even with unrestricted writes", async () => {
@@ -59,7 +57,7 @@ describe("Field bindings", () => {
         owner TEXT NOT NULL REFERENCES users(id),
         title TEXT NOT NULL
       );
-      COMMENT ON TABLE documents IS '@bind("tenantId" = user.tenantId, owner = user.id)';
+      COMMENT ON TABLE documents IS '@bind("tenantId" = actor.tenantId, owner = actor.id)';
     `, { users: defaultSeeds.users });
     try {
       const schema = await findEntitySchema(db);

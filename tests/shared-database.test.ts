@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createApi } from "../src/api/routes";
+import { createApi } from "../src/api/createApi";
 import { persistentSessions } from "./persistent-sessions";
 import { postgresDefaultSql } from "../src/api/db/postgres-schema";
 import { defaultSeeds } from "../src/api/services/seeds/default-data";

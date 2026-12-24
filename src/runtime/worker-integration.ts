@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { handle } from "@hono/service-worker";
-import { type ExecutionTrace, PostgresSessions, createApi, openBrowserDatabase } from "../api";
+import { type ExecutionTrace, PostgresSessions, createApi } from "../api";
 import { defaultApiBase, normalizeApiBase, traceMessage, type HttpTrace } from "./protocol";
 
 async function observedResponse(
@@ -50,7 +50,7 @@ export function createPlaygroundFetchHandler(
   const base = normalizeApiBase(options.apiBase ?? defaultApiBase);
   let sessions = sessionsByWorker.get(worker);
   if (!sessions) {
-    sessions = new PostgresSessions(openBrowserDatabase);
+    sessions = new PostgresSessions();
     sessionsByWorker.set(worker, sessions);
   }
   const api = createApi(base, sessions);

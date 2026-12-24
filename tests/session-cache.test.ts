@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createApi } from "../src/api/routes";
+import { createApi } from "../src/api/createApi";
 import { PostgresSessions } from "../src/api/db/postgres-sessions";
 import * as schema from "../src/api/repositories/entity-schema-repository";
 import { postgresDefaultSql } from "../src/api/db/postgres-schema";
