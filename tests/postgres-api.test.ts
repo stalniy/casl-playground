@@ -237,9 +237,10 @@ describe("PostgreSQL API", () => {
       { trace: updateTrace },
     );
     expect(updated.status, await updated.clone().text()).toBe(200);
-    expect(updateTrace.authorization.every(check => check.stage === "sql-filter")).toBe(true);
+    expect(updateTrace.authorization[0]).toMatchObject({ stage: "type", allowed: true });
+    expect(updateTrace.authorization.slice(1).every(check => check.stage === "sql-filter")).toBe(true);
     expect(updateTrace.authorization.map(check => check.action))
-      .toEqual(["update", "update", "update", "update"]);
+      .toEqual(["update", "update", "update", "update", "update"]);
     expect(updateTrace.sql.some(statement => statement.sql.startsWith("WITH \"__proposed\" AS"))).toBe(true);
     expect(await updated.json()).toMatchObject({ id: "atlas", name: "Allowed" });
   }, 30000);

@@ -337,6 +337,7 @@ export class CaslPlayground extends LitElement {
       this._runtime = "error";
       this._loading = false;
       this._error = error instanceof Error ? error.message : String(error);
+      this.#emit("runtime-error", { message: this._error });
     }
   }
 

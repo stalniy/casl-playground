@@ -60,8 +60,8 @@ export function entitiesService(
     async get(name: string, key: Row) {
       const entityType = aggregateRoot(name);
 
-      if (!check('read', entityType)) {
-        throw new HTTPException(403, { message: `Reading ${entityType.name} is defined`});
+      if (!check("read", entityType)) {
+        throw new HTTPException(403, { message: "Read denied." });
       }
 
       const row = await entityRepository.find(
@@ -81,8 +81,8 @@ export function entitiesService(
         throw new HTTPException(400, { message: "Cannot delete the acting user." });
       }
 
-      if (!check('delete', entityType)) {
-        throw new HTTPException(403, { message: `Deleting ${entityType.name} is defined`});
+      if (!check("delete", entityType)) {
+        throw new HTTPException(403, { message: "Delete denied." });
       }
 
       if (!hasRelationalConditions("delete", entityType)) {
@@ -104,8 +104,8 @@ export function entitiesService(
       try {
         switch (draft.action) {
           case "create":
-            if (!check('create', entityType)) {
-              throw new HTTPException(403, { message: `Creating ${entityType.name} is defined`});
+            if (!check("create", entityType)) {
+              throw new HTTPException(403, { message: "Create denied." });
             }
 
             return await entityRepository.createAggregateRoot(
@@ -114,8 +114,8 @@ export function entitiesService(
               auth.accessibleBy(ability, "create").ofType(entityType.name),
             );
           case "update":
-            if (!check('update', entityType)) {
-              throw new HTTPException(403, { message: `Updating ${entityType.name} is defined`});
+            if (!check("update", entityType)) {
+              throw new HTTPException(403, { message: "Update denied." });
             }
             return await entityRepository.updateAggregateRoot(
               entityType,
