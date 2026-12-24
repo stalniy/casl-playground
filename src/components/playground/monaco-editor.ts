@@ -150,7 +150,7 @@ export abstract class MonacoEditor extends LitElement {
         ? html`
           <p class="feedback error" role="alert">Editor failed to load: ${this.#error}</p>
         <pre><code>${this.fallbackValue()}</code></pre>
-          <button type="button" @click=${() => void this.#mount()}>Retry editor</button>
+          <button class="btn" type="button" @click=${() => void this.#mount()}>Retry editor</button>
       `
         : nothing}
       ${this.#languageError

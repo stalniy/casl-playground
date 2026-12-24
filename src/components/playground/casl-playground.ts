@@ -678,7 +678,7 @@ export class CaslPlayground extends LitElement {
               <div class="error group result" role="alert">
                 ${this._error}
                 ${this._runtime === "error"
-                  ? html`<button @click=${() => this.#start()}>Retry</button>`
+                  ? html`<button class="btn" @click=${() => this.#start()}>Retry</button>`
                   : nothing}
               </div>
               `

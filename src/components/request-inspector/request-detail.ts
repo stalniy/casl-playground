@@ -24,6 +24,7 @@ export function requestDetail(view: RequestDetailView) {
           <div class="panel-head">
             <h3 class="mono">${selected.method} ${new URL(selected.url).pathname}</h3>
             <button
+              class="btn"
               title="Edit and resend this request"
               aria-haspopup="dialog"
               ?disabled=${!view.ready}
