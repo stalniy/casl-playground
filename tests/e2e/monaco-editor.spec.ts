@@ -1,3 +1,4 @@
+import { expect } from "@playwright/test";
 import { Ensure, containAtLeastOneItemThat, equals, includes, not } from "@serenity-js/assertions";
 import { isEnabled, isVisible } from "@serenity-js/web";
 import { test } from "./screenplay/test";
@@ -9,6 +10,31 @@ import {
 } from "./screenplay/browser";
 import { abilityEditor as editor } from "./screenplay/editors.serenity";
 import { playground } from "./screenplay/playground.serenity";
+
+test("the first records load before Monaco starts on desktop", async ({ actor, page }) => {
+  await page.addInitScript(() => {
+    window.addEventListener("casl-ready", () => performance.mark("playground-ready"), { once: true });
+  });
+  await actor.attemptsTo(playground.open(), editor.ready());
+  const timing = await page.evaluate(() => ({
+    ready: performance.getEntriesByName("playground-ready")[0].startTime,
+    monaco: performance.getEntriesByType("resource")
+      .find(entry => /\/assets\/monaco-setup-.*\.js$/.test(entry.name))!.startTime,
+  }));
+  expect(timing.monaco).toBeGreaterThanOrEqual(timing.ready);
+  await expect(page.locator("casl-schema-editor .monaco-editor")).toHaveCount(0);
+  await actor.attemptsTo(playground.showSchema());
+  await expect(page.locator("casl-schema-editor .monaco-editor")).toHaveCount(2);
+});
+
+test("compact mode waits for Settings to open before requesting Monaco", async ({ actor, page }) => {
+  await actor.attemptsTo(playground.open("/embed.html"));
+  const settings = await page.evaluate(() => performance.mark("open-settings").startTime);
+  await actor.attemptsTo(playground.showSettings(), editor.ready());
+  const monaco = await page.evaluate(() => performance.getEntriesByType("resource")
+    .find(entry => /\/assets\/monaco-setup-.*\.js$/.test(entry.name))!.startTime);
+  expect(monaco).toBeGreaterThanOrEqual(settings);
+});
 
 test("editor accepts typing while TypeScript worker loading fails", async ({ actor }) => {
   await actor.attemptsTo(

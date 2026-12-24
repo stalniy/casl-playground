@@ -38,6 +38,7 @@ export interface AuthorizationView extends EntitySchema, Pick<
 > {
   scope: string;
   blocked: boolean;
+  editorDeferred?: boolean;
 }
 
 type AuthorizationRequest = { draft: RequestDraft; operation: string };
@@ -180,7 +181,7 @@ export class Authorization extends LitElement {
             .scenario=${view.scenario}
           ></casl-scenario-picker>
           <div class="tab-enter">
-            ${permissionSource(view, this.#validationFor(view.draft), () => this.requestUpdate())}
+            ${permissionSource(view, this.view.editorDeferred ?? false, this.#validationFor(view.draft), () => this.requestUpdate())}
             <details class="code-details" @toggle=${(event: Event) => {
               if ((event.currentTarget as HTMLDetailsElement).open) view.inspect("rules");
             }}>
@@ -209,6 +210,7 @@ const validationFeedback = {
 
 function permissionSource(
   view: AuthorizationEditorView,
+  editorDeferred: boolean,
   validation: TypeScriptValidation,
   onValidationChange: () => void,
 ) {
@@ -238,6 +240,7 @@ function permissionSource(
       </div>
     </div>
     <casl-ability-editor .value=${view.draft} .applied=${view.source} .theme=${view.theme}
+      .deferred=${editorDeferred}
       .entities=${view.entities} .rootEntityTypes=${view.rootEntityTypes} .scenario=${view.scenario.id}
       @ability-input=${(event: CustomEvent<string>) => view.updateDraft(event.detail)}
       @validation-change=${onValidationChange}></casl-ability-editor>
