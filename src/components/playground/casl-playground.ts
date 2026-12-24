@@ -71,7 +71,7 @@ export class CaslPlayground extends LitElement {
     _directory: { state: true },
     _area: { state: true },
     _entitySchema: { state: true },
-    _records: { state: true },
+    _recordSnapshot: { state: true },
     _selectedEntity: { state: true },
     _tabLoading: { state: true },
     _settingsTab: { state: true },
@@ -97,7 +97,7 @@ export class CaslPlayground extends LitElement {
   private _area: Area = "Application";
   private _settingsTab: "Authorization" | "Schema & Seeds" = "Authorization";
   private _entitySchema: EntitySchema = { entities: [], rootEntityTypes: [] };
-  private _records: Record<string, Row[]> = {};
+  private _recordSnapshot?: { key: string; records: Record<string, Row[]> };
   private _selectedEntity = "";
   private _tabLoading = false;
   readonly #schema = new SchemaDrafts({
@@ -106,7 +106,7 @@ export class CaslPlayground extends LitElement {
     request: (draft, operation) => this.#request(draft, operation),
     applied: async (response) => {
       this.#inspector?.select(response.headers.get("x-request-id") ?? undefined);
-      await this.#refresh(true);
+      await this.#refresh("context");
     },
     update: () => this.requestUpdate(),
   });
@@ -131,6 +131,8 @@ export class CaslPlayground extends LitElement {
   #listeners?: AbortController;
   #online?: string;
   #loadedAbility?: { key: string; value: AnyAbility };
+  #schemaCurrent = false;
+  #directoryCurrent = false;
 
   get #inspector() {
     return this.renderRoot.querySelector("casl-request-inspector");
@@ -142,6 +144,10 @@ export class CaslPlayground extends LitElement {
 
   get #abilityKey() {
     return json([this.#scopeKey, this.#user]);
+  }
+
+  #recordScope(table: string) {
+    return json([this.#abilityKey, this.identity, table]);
   }
 
   get #ability() {
@@ -264,7 +270,7 @@ export class CaslPlayground extends LitElement {
       void this.#start();
     }
     else if (selectionChanged) {
-      if (this.#ready) void this.#refresh(true);
+      if (this.#ready) void this.#refresh(scenarioChanged || sessionChanged ? "context" : "identity");
       else if (this.#online && this._runtime === "starting") void this.#start();
     }
     syncDialog(this.renderRoot, !!this._dialog);
@@ -327,7 +333,7 @@ export class CaslPlayground extends LitElement {
       });
       if (sequence !== this.#connection || key !== this.#connectionKey) return;
       this.#online = key;
-      await this.#refresh(true, sequence);
+      await this.#refresh("context", sequence);
       if (sequence !== this.#connection) return;
       this._runtime = "ready";
       this.#emit("ready", { scenario: this.#scenario.id });
@@ -388,36 +394,49 @@ export class CaslPlayground extends LitElement {
     return response;
   }
 
-  async #refresh(clear = false, connecting?: number) {
+  async #refresh(
+    reason: "context" | "identity" | "mutation" | "reload" = "reload",
+    connecting?: number,
+  ) {
     this.#load?.abort();
     this.#tabLoad?.abort();
     const controller = new AbortController();
     this.#load = controller;
     this._loading = true;
     this._tabLoading = false;
-    this._records = {};
-    if (clear) {
+    if (reason !== "mutation") this._recordSnapshot = undefined;
+    if (reason !== "identity") this.#directoryCurrent = false;
+    if (reason === "context" || reason === "reload") this.#schemaCurrent = false;
+    if (reason === "context") {
       this._entitySchema = { entities: [], rootEntityTypes: [] };
     }
     this._error = "";
     try {
       const scope = this.#scopeKey;
+      const identity = this.identity;
 
-      const directory = await this.#listUsers(this.#selection, controller.signal);
-      if (controller.signal.aborted || scope !== this.#scopeKey) return;
-      this._directory = { scope, data: directory };
+      if (!this.#directoryCurrent || !this.#directory) {
+        const directory = await this.#listUsers(this.#selection, controller.signal);
+        if (controller.signal.aborted || scope !== this.#scopeKey) return;
+        this._directory = { scope, data: directory };
+        this.#directoryCurrent = true;
+      }
       const abilityKey = this.#abilityKey;
       const [model, policy] = await Promise.all([
-        this.#request({ method: "GET", path: "/model" }, "read-model", controller.signal).then(
-          readResponse<EntitySchema & { sql: string; readonlySql: string; seeds: string }>,
-        ),
+        this.#schemaCurrent
+          ? undefined
+          : this.#request({ method: "GET", path: "/model" }, "read-model", controller.signal).then(
+              readResponse<EntitySchema & { sql: string; readonlySql: string; seeds: string }>,
+            ),
         this.#request(
           { method: "GET", path: "/ability" },
           "read-ability",
           controller.signal,
         ).then(readResponse<AbilityDefinition>),
       ]);
-      if (controller.signal.aborted || scope !== this.#scopeKey) return;
+      if (controller.signal.aborted || scope !== this.#scopeKey || identity !== this.identity) {
+        return;
+      }
       const defaults = [
         "projects",
         "workspaces",
@@ -433,17 +452,20 @@ export class CaslPlayground extends LitElement {
           || a.table.localeCompare(b.table)
         );
       };
-      this._entitySchema = {
-        entities: [...model.entities].sort(compareEntities),
-        rootEntityTypes: [...model.rootEntityTypes].sort(compareEntities),
-      };
+      if (model) {
+        this._entitySchema = {
+          entities: [...model.entities].sort(compareEntities),
+          rootEntityTypes: [...model.rootEntityTypes].sort(compareEntities),
+        };
+        this.#schema.load(this.#databaseScopeKey, model);
+        this.#schemaCurrent = true;
+      }
       this.#loadedAbility = {
         key: abilityKey,
         value: this.#scenario.id === "claims"
           ? new Ability<string>(policy.rules)
           : createMongoAbility(policy.rules),
       };
-      this.#schema.load(this.#databaseScopeKey, model);
       this.#authorization?.load(scope, policy.source);
       const selected = this._entitySchema.rootEntityTypes.find(
         entity => entity.table === this._selectedEntity,
@@ -453,6 +475,7 @@ export class CaslPlayground extends LitElement {
     }
     catch (error) {
       if (controller.signal.aborted) return;
+      this._recordSnapshot = undefined;
       if (connecting !== undefined) throw error;
       this._error = error instanceof Error ? error.message : String(error);
     }
@@ -481,12 +504,14 @@ export class CaslPlayground extends LitElement {
     const controller = new AbortController();
     this.#tabLoad = controller;
     const selection = this.#selection;
-    this._records = {};
+    const key = this.#recordScope(entity.table);
     this._tabLoading = true;
     try {
       const records = await loadTabRecords(this._entitySchema, entity, (target, filters) =>
         this.#listRecords(target, filters, controller.signal, selection));
-      if (!controller.signal.aborted) this._records = records;
+      if (!controller.signal.aborted && key === this.#recordScope(this._selectedEntity)) {
+        this._recordSnapshot = { key, records };
+      }
     }
     catch (error) {
       if (!controller.signal.aborted) throw error;
@@ -501,6 +526,7 @@ export class CaslPlayground extends LitElement {
     const entity = this._entitySchema.rootEntityTypes.find(item => item.table === table);
     if (!entity) return;
     this._selectedEntity = table;
+    this._recordSnapshot = undefined;
     this._error = "";
     try {
       await this.#loadTab(entity);
@@ -563,10 +589,13 @@ export class CaslPlayground extends LitElement {
   }
 
   async #entityRequest(draft: RequestDraft, operation: string) {
+    const scope = this.#databaseScopeKey;
     const response = await this.#request(draft, operation);
     this.#inspector?.select(response.headers.get("x-request-id") ?? undefined);
     await readResponse(response);
-    await this.#refresh();
+    if (scope === this.#databaseScopeKey && this.isConnected && this.#ready) {
+      void this.#refresh("mutation");
+    }
   }
 
   #dialogContent(dialog: Dialog, view: DialogActions): DialogContent {
@@ -617,6 +646,10 @@ export class CaslPlayground extends LitElement {
     const user = this.#user;
     const ability = this.#ability;
     const selection = this.#selection;
+    const snapshot = this._recordSnapshot;
+    const records = snapshot?.key === this.#recordScope(this._selectedEntity)
+      ? snapshot.records
+      : {};
     const dialog = this._dialog;
     const dialogView = {
       ready: this.#ready,
@@ -673,7 +706,7 @@ export class CaslPlayground extends LitElement {
               .view=${{
                 active: this._area === "Application",
                 ...this._entitySchema,
-                records: this._records,
+                records,
                 selected: this._selectedEntity,
                 selectEntity: (table: string) => this.#selectEntity(table),
                 loading: this._loading || this._tabLoading,

@@ -32,6 +32,9 @@ export const sharedStyles = css`
     padding: .38rem .63rem;
     font-size: .875rem;
   }
+  button {
+    border: none;
+  }
   button, select {
     cursor: pointer
   }

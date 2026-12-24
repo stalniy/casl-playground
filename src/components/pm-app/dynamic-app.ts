@@ -1,5 +1,6 @@
 import { LitElement, html, css, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { repeat } from "lit/directives/repeat.js";
+import { styleMap } from "lit/directives/style-map.js";
 import type { AnyAbility } from "@casl/ability";
 import type {
   EntitySchema,
@@ -80,6 +81,19 @@ export class DynamicApp extends LitElement {
     .identity select {
       max-width: 100%
     }
+    .identity-tenant {
+      display: flex;
+      align-items: baseline;
+      gap: .4rem;
+      min-width: 0;
+      margin: 0;
+      color: var(--muted);
+      font-size: .77rem
+    }
+    .identity-tenant code {
+      color: var(--text);
+      overflow-wrap: anywhere
+    }
     .project-list-head {
       display: flex;
       flex-wrap: wrap;
@@ -129,10 +143,42 @@ export class DynamicApp extends LitElement {
       color: var(--accent)
     }
     .dynamic-nav small {
-      color: var(--muted)
+      color: var(--muted);
+      min-width: 1ch;
+      text-align: end
     }
     .dynamic-content {
+      position: relative;
       min-width: 0
+    }
+    .records-progress {
+      position: absolute;
+      inset: 0 0 auto;
+      height: 2px;
+      overflow: hidden;
+      pointer-events: none
+    }
+    .records-progress::after {
+      content: '';
+      display: block;
+      height: 100%;
+      width: 30%;
+      background: var(--accent);
+      animation: records-progress 1.15s ease-in-out 120ms infinite both
+    }
+    @keyframes records-progress {
+      from {
+        transform: translateX(-100%)
+      }
+      to {
+        transform: translateX(334%)
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .records-progress::after {
+        width: 100%;
+        animation: none
+      }
     }
     .dynamic-table-wrap {
       overflow: auto;
@@ -143,6 +189,9 @@ export class DynamicApp extends LitElement {
       border-collapse: collapse;
       font-size: .8rem
     }
+    .dynamic-table[data-placeholder-layout] {
+      table-layout: fixed
+    }
     .dynamic-table th, .dynamic-table td {
       text-align: left;
       padding: .45rem .55rem;
@@ -151,6 +200,20 @@ export class DynamicApp extends LitElement {
     }
     .dynamic-table th {
       background: var(--raised)
+    }
+    .record-placeholder td {
+      height: var(--record-placeholder-height, 2.45rem)
+    }
+    .record-placeholder span {
+      display: block;
+      width: 65%;
+      max-width: 5rem;
+      height: .55rem;
+      border-radius: .2rem;
+      background: var(--border)
+    }
+    .record-placeholder:nth-child(even) span {
+      width: 48%
     }
     .dynamic-table .id-column {
       width: 50px;
@@ -165,7 +228,14 @@ export class DynamicApp extends LitElement {
     .dynamic-actions button {
       padding: .22rem;
       background: transparent;
-      border-color: transparent
+    }
+    @media (hover: hover) {
+      .dynamic-actions button:not(:disabled):hover {
+        color: var(--accent)
+      }
+      .dynamic-actions .delete-action:not(:disabled):hover {
+        color: var(--danger)
+      }
     }
     .dynamic-actions svg {
       width: 1rem;
@@ -177,6 +247,10 @@ export class DynamicApp extends LitElement {
       color: var(--accent);
       text-decoration: underline;
       padding: 0
+    }
+    .relation-link[aria-disabled=true] {
+      color: inherit;
+      text-decoration: none
     }
     .dynamic-dialog form {
       display: grid;
@@ -330,6 +404,7 @@ export class DynamicApp extends LitElement {
   #form?: RecordForm;
   #formLoad?: AbortController;
   #expanded = new Set<number>();
+  #placeholderLayout?: { columns: number[]; width: number; height: number; rows: number };
 
   get entity() {
     const entities = this.view?.rootEntityTypes ?? [];
@@ -339,6 +414,25 @@ export class DynamicApp extends LitElement {
   protected willUpdate(changed: PropertyValues<this>) {
     const previous = changed.get("view");
     if (previous && previous.scope !== this.view?.scope) this.#close();
+    const table = this.entity?.table;
+    if (!table || !previous || previous.selected !== this.view?.selected
+      || this.view.records[table]) {
+      this.#placeholderLayout = undefined;
+    }
+    else if (previous.records[table]?.length) {
+      const wrapper = this.renderRoot.querySelector(".dynamic-table-wrap");
+      const grid = wrapper?.querySelector("table");
+      const height = grid?.tBodies[0]?.rows[0]?.getBoundingClientRect().height;
+      if (wrapper && grid && height) {
+        this.#placeholderLayout = {
+          columns: Array.from(grid.tHead?.rows[0]?.cells ?? [], cell =>
+            cell.getBoundingClientRect().width),
+          width: grid.getBoundingClientRect().width,
+          height,
+          rows: Math.min(previous.records[table].length, Math.ceil(wrapper.clientHeight / height)),
+        };
+      }
+    }
   }
 
   disconnectedCallback() {
@@ -434,8 +528,11 @@ export class DynamicApp extends LitElement {
     return html`<a
         class="relation-link"
         href=${`#${target.table}/${routeKey(target, related)}`}
+        aria-disabled=${view.busy ? "true" : nothing}
+        tabindex=${view.busy ? "-1" : nothing}
         @click=${(event: Event) => {
           event.preventDefault();
+          if (this.view?.busy) return;
           view.selectEntity(target.table);
           this.#open(undefined, { entity: target, row: related });
         }}
@@ -718,7 +815,15 @@ export class DynamicApp extends LitElement {
     const view = this.view;
     if (!view) return nothing;
     const entity = this.entity;
-    const rows = entity ? view.records[entity.table] ?? [] : [];
+    const records = entity ? view.records[entity.table] : undefined;
+    const rows = records ?? [];
+    const placeholders = view.loading && !records;
+    const layout = placeholders ? this.#placeholderLayout : undefined;
+    const status = view.loading
+      ? records ? "Refreshing records…" : "Loading records…"
+      : records
+        ? `${rows.length} visible ${rows.length === 1 ? "record" : "records"}`
+        : "Records unavailable";
     return html`<section
         class="panel application dynamic-app"
         data-active=${view.active}
@@ -730,6 +835,7 @@ export class DynamicApp extends LitElement {
           >Acting as
             <select
               aria-label="Current user"
+              aria-describedby=${view.user ? "actor-tenant" : nothing}
               @change=${(event: Event) =>
                 view.selectIdentity((event.target as HTMLSelectElement).value)}
             >
@@ -739,8 +845,14 @@ export class DynamicApp extends LitElement {
                       ${user.name} (${user.role})
                     </option>`,
               )}
-            </select></label
-        >
+            </select>
+          </label>
+          ${view.user
+            ? html`<p
+                class="identity-tenant"
+                id="actor-tenant"
+              >Tenant ID <code>${view.user.tenantId}</code></p>`
+            : nothing}
         </div>
         <div class="dynamic-layout">
           <nav class="dynamic-nav" aria-label="Entities">
@@ -754,18 +866,24 @@ export class DynamicApp extends LitElement {
                     }}
                   >
                     ${item.name}
-                    ${item.table === entity?.table && !view.loading
-                      ? html`<small>${rows.length}</small>`
+                    ${item.table === entity?.table
+                      ? html`<small>${records ? rows.length : nothing}</small>`
                       : nothing}
                   </button>`,
             )}
           </nav>
           <div class="dynamic-content">
+            ${view.loading && entity
+              ? html`<div
+                  class="records-progress"
+                  aria-hidden="true"
+                ></div>`
+              : nothing}
             ${entity
               ? html`<header class="project-list-head">
                   <div>
                     <h3>${entity.name}</h3>
-                    <p class="meta">${view.loading ? "Loading records…" : `${rows.length} visible records`}</p>
+                    <p class="meta" role="status">${status}</p>
                   </div>
                   <button
                     class="primary"
@@ -775,8 +893,20 @@ export class DynamicApp extends LitElement {
                     ${icon("plus")} New ${entity.name}
                   </button>
                 </header>
-                <div class="dynamic-table-wrap" ?hidden=${view.loading}>
-                  <table class="dynamic-table">
+                <div class="dynamic-table-wrap" aria-busy=${view.loading}>
+                  <table
+                    class="dynamic-table"
+                    ?data-placeholder-layout=${!!layout}
+                    style=${styleMap({
+                      "minWidth": layout ? `${layout.width}px` : undefined,
+                      "--record-placeholder-height": layout ? `${layout.height}px` : undefined,
+                    })}
+                  >
+                    ${layout
+                      ? html`<colgroup>
+                          ${layout.columns.map(width => html`<col style=${styleMap({ width: `${width}px` })}>`)}
+                        </colgroup>`
+                      : nothing}
                     <thead>
                       <tr>
                         ${entity.columns.map(column => html`<th class=${column.name === "id" ? "id-column" : nothing}>${column.name}</th>`)}
@@ -784,38 +914,50 @@ export class DynamicApp extends LitElement {
                       </tr>
                     </thead>
                     <tbody>
-                      ${rows.map(
-                        row =>
-                          html`<tr>
-                              ${entity.columns.map(
-                                column => html`<td class=${column.name === "id" ? "id-column" : nothing}>${this.#cell(entity, column.name, row)}</td>`,
-                              )}
-                              <td class="dynamic-actions">
-                                <button
-                                  aria-label="Inspect ${entity.name}"
-                                  title="Resource attributes"
-                                  @click=${() => this.#open(undefined, { entity, row })}
-                                >
-                                  ◉
-                                </button>
-                                <button
-                                  aria-label="Edit ${entity.name}"
-                                  ?disabled=${!this.#can("update", entity, row)}
-                                  @click=${() => this.#open({ entity, row })}
-                                >
-                                  ${icon("edit")}
-                                </button>
-                                <button
-                                  aria-label="Delete ${entity.name}"
-                                  ?disabled=${(entity.table === "users" && row.id === view.user?.id)
-                                  || !this.#can("delete", entity, row)}
-                                  @click=${() => this.#open({ entity, row, remove: true })}
-                                >
-                                  ${icon("delete")}
-                                </button>
-                              </td>
-                            </tr>`,
-                      )}
+                      ${placeholders
+                        ? Array.from({ length: layout?.rows ?? 3 }, () => html`<tr
+                            class="record-placeholder"
+                            aria-hidden="true"
+                          >
+                            ${entity.columns.map(() => html`<td><span></span></td>`)}
+                            <td><span></span></td>
+                          </tr>`)
+                        : repeat(
+                            rows,
+                            row => `${entity.table}/${routeKey(entity, row)}`,
+                            row =>
+                              html`<tr>
+                                  ${entity.columns.map(
+                                    column => html`<td class=${column.name === "id" ? "id-column" : nothing}>${this.#cell(entity, column.name, row)}</td>`,
+                                  )}
+                                  <td class="dynamic-actions">
+                                    <button
+                                      aria-label="Inspect ${entity.name}"
+                                      title="Resource attributes"
+                                      ?disabled=${view.busy}
+                                      @click=${() => this.#open(undefined, { entity, row })}
+                                    >
+                                      ${icon("eye")}
+                                    </button>
+                                    <button
+                                      aria-label="Edit ${entity.name}"
+                                      ?disabled=${view.busy || !this.#can("update", entity, row)}
+                                      @click=${() => this.#open({ entity, row })}
+                                    >
+                                      ${icon("edit")}
+                                    </button>
+                                    <button
+                                      class="delete-action"
+                                      aria-label="Delete ${entity.name}"
+                                      ?disabled=${view.busy || (entity.table === "users" && row.id === view.user?.id)
+                                      || !this.#can("delete", entity, row)}
+                                      @click=${() => this.#open({ entity, row, remove: true })}
+                                    >
+                                      ${icon("delete")}
+                                    </button>
+                                  </td>
+                                </tr>`,
+                          )}
                     </tbody>
                   </table>
                 </div>`
