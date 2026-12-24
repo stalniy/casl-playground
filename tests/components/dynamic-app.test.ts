@@ -32,7 +32,7 @@ function reference(
   return { id, columns, target, targetColumns, unique: false };
 }
 
-function setup() {
+function setup(extraMembershipFields = false) {
   const project = entity("Project", "projects", ["id", "name", "tenantId"]);
   project.bindings = [{ column: "tenantId", userField: "tenantId" }];
   project.embeddings = [
@@ -40,6 +40,13 @@ function setup() {
     { field: "notes", entityTypeName: "Note", table: "notes", foreignKeys: [1, 2] },
   ];
   const membership = entity("ProjectMembership", "project_memberships", ["projectId", "userId", "audit", "tenantId"], ["projectId", "userId"]);
+  if (extraMembershipFields) {
+    const { columns } = entity("ProjectMembership", "project_memberships", ["notes", "role", "status"]);
+    columns[0].notNull = true;
+    columns[1].enumValues = ["viewer", "projectAdmin"];
+    columns[2].enumValues = ["active", "inactive"];
+    membership.columns.push(...columns);
+  }
   membership.bindings = [{ column: "tenantId", userField: "tenantId" }];
   membership.foreignKeys = [
     reference(1, ["projectId"], "projects"),
@@ -149,6 +156,10 @@ describe(DynamicApp.name, () => {
       .toBeVisible();
     await expect.element(dialog.getByRole("group", { name: "notes (target)", exact: true }))
       .toBeVisible();
+    const membership = dialog.getByRole("group", { name: "ProjectMembership fields", exact: true });
+    const details = membership.getByRole("button", { name: "Details", exact: true });
+    await expect.element(details).toHaveAttribute("aria-expanded", "false");
+    await details.click();
     await expect.element(dialog.getByRole("group", { name: "history", exact: true })).toBeVisible();
     await expect.element(dialog.getByRole("group", { name: "recursive", exact: true }))
       .not.toBeInTheDocument();
@@ -177,7 +188,7 @@ describe(DynamicApp.name, () => {
     await screen.getByRole("button", { name: "New Project", exact: true }).click();
     const dialog = screen.getByRole("dialog");
     await dialog.getByRole("textbox", { name: "name", exact: true }).fill("New project");
-    await dialog.getByRole("button", { name: "Add ProjectMembership", exact: true }).click();
+    await dialog.getByRole("button", { name: "Add member", exact: true }).click();
     const member = dialog.getByRole("group", { name: "New ProjectMembership", exact: true });
     await expect.element(member.getByRole("combobox", { name: "projectId → Project" }))
       .not.toBeInTheDocument();
@@ -190,5 +201,38 @@ describe(DynamicApp.name, () => {
     expect(draft.children[0].operations[0].data).toMatchObject({ userId: "alice" });
     expect(draft.children[0].operations[0].data).not.toHaveProperty("projectId");
     expect(draft.children[0].operations[0].data).not.toHaveProperty("tenantId");
+  });
+
+  it("reveals invalid details and preserves their edits when undoing removal", async () => {
+    using fixture = setup(true);
+    const { screen, request } = fixture;
+    await screen.getByRole("button", { name: "New Project", exact: true }).click();
+    const dialog = screen.getByRole("dialog");
+    await dialog.getByRole("button", { name: "Add member", exact: true }).click();
+    const member = dialog.getByRole("group", { name: "New ProjectMembership", exact: true });
+    const details = member.getByRole("button", { name: "Details", exact: true });
+    const audit = member.getByRole("combobox", { name: "audit → AuditEntry" }).element();
+    await expect.poll(() => (audit.getRootNode() as ShadowRoot).activeElement).toBe(audit);
+    await expect.element(member.getByRole("combobox", { name: "role", exact: true })).toBeVisible();
+    await expect.element(member.getByRole("combobox", { name: "status", exact: true })).toBeVisible();
+    await expect.element(details).toHaveAttribute("aria-expanded", "false");
+
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    const notes = member.getByRole("textbox", { name: "notes", exact: true });
+    const notesInput = notes.element();
+    await expect.poll(() => (notesInput.getRootNode() as ShadowRoot).activeElement)
+      .toBe(notesInput);
+    await notes.fill("Access review");
+    await details.click();
+    await member.getByRole("button", { name: "Remove", exact: true }).click();
+    await dialog.getByRole("button", { name: "Undo", exact: true }).click();
+    await details.click();
+    await expect.element(notes).toHaveValue("Access review");
+    await details.click();
+
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    expect(request).toHaveBeenCalledOnce();
+    const draft = JSON.parse(request.mock.calls[0][0].body!);
+    expect(draft.children[0].operations[0].data).toMatchObject({ notes: "Access review" });
   });
 });
