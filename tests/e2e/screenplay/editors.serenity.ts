@@ -5,6 +5,7 @@ import {
   Click,
   ExecuteScript,
   PageElement,
+  PageElements,
   Key,
   Press,
   Scroll,
@@ -34,6 +35,10 @@ export class AbilityEditor {
     this.root(),
     element => (element as HTMLElement & { value: string }).value,
   );
+
+  loadTime = () => browserState("Monaco module request time", () =>
+    performance.getEntriesByType("resource")
+      .find(entry => /\/assets\/monaco-setup-.*\.js$/.test(entry.name))!.startTime);
 
   diagnostics = () => browserState("TypeScript diagnostics", scripts.diagnosticMessages);
   fallbackSource = () => Text.of(this.root().element(By.css("pre")));
@@ -108,6 +113,8 @@ export class AbilityEditor {
 }
 
 export class SchemaEditor {
+  mountedCount = () => PageElements.located(By.css("casl-schema-editor .monaco-editor")).count();
+
   setSchemaAndSeeds = (sql: string, seeds: unknown) => Task.where(
     "#actor edits SQL and seeds",
     ExecuteScript.sync((schema: string, records: unknown) => {
