@@ -18,7 +18,7 @@ export class RecordForm {
   private group = (name: string) => this.dialog().element(By.role("group", { name, exact: true }));
   private button = (name: string) => this.dialog().element(By.role("button", { name, exact: true }));
   private field = (name: string, group?: string) => (group ? this.group(group) : this.dialog())
-    .element(By.role("combobox", { name }));
+    .element(By.role("combobox", { name, exact: true }));
 
   editAction = (record: string, entity: string) => PageElement.located(By.css("casl-dynamic-app"))
     .element(By.cssContainingText("tbody tr", record))
@@ -44,8 +44,7 @@ export class RecordForm {
   multiSelectCount = () => this.dialog().elements(By.css("select[multiple]")).count();
   embeddedRecordCount = () => this.dialog().elements(By.css(".embedded-record")).count();
   error = () => Text.of(this.dialog().element(By.role("alert")));
-  addAction = (entity: string) => this.button(`Add ${entity}`);
-  removeAction = (entity: string) => this.button(`Remove ${entity}`);
+  addAction = (entity: string) => this.button(entity === "ProjectMembership" ? "Add member" : `Add ${entity}`);
 
   choose = (name: string, value: string, group?: string) =>
     Task.where(
@@ -81,17 +80,16 @@ export class RecordForm {
   enclosingProject = () => this.group("New ProjectMembership")
     .element(By.role("combobox", { name: "projectId → Project", exact: true }));
 
-  membershipProject = () => this.group("memberships")
-    .elements(By.role("combobox", { name: "projectId → Project", exact: true })).first();
+  readOnlyValue = (section: string) =>
+    Text.of(this.group(section).elements(By.css(".read-only-field > span:last-child")).first());
 
-  changeMembershipRole = (projectId: string, role: string) =>
+  membershipProject = () => this.readOnlyValue("memberships");
+
+  changeMembershipRole = (project: string, role: string) =>
     Task.where(
-      `#actor changes the ${projectId} membership role to ${role}`,
+      `#actor changes the ${project} membership role to ${role}`,
       Select.value(role).from(this.group("memberships").elements(By.css(".embedded-record"))
-        .where(Value.of(PageElement.located(By.role("combobox", {
-          name: "projectId → Project",
-          exact: true,
-        }))), equals(JSON.stringify([projectId, "tenant-1"])))
+        .where(Text.of(PageElement.located(By.css(".read-only-field > span:last-child"))), equals(project))
         .first().element(By.role("combobox", { name: "role", exact: true }))),
     );
 
@@ -102,7 +100,7 @@ export class RecordForm {
   removeLastMembership = () => Task.where(
     "#actor removes the last membership",
     Click.on(this.dialog().elements(By.css(".embedded-record")).last()
-      .element(By.role("button", { name: "Remove ProjectMembership", exact: true }))),
+      .element(By.role("button", { name: "Remove", exact: true }))),
   );
 }
 

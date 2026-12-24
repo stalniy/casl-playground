@@ -29,7 +29,7 @@ test("loads the selected entity, batches related titles, and loads dropdowns on 
     recordForm.open("Atlas API", "Project"),
     Ensure.that(entityReads().as(reads => reads.slice(-2).sort()), equals(["users", "workspaces"])),
     recordForm.add("ProjectMembership"),
-    recordForm.choose("userId → User", "[\"maya\"]", "New ProjectMembership"),
+    recordForm.choose("User", "[\"maya\"]", "New ProjectMembership"),
     recordForm.cancel(),
     playground.chooseIdentity("eli"),
     Ensure.eventually(playground.records(), includes("Platform")),

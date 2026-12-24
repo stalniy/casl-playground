@@ -1,4 +1,4 @@
-import { LitElement, html, css, nothing, type PropertyValues } from "lit";
+import { LitElement, html, css, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import type { AnyAbility } from "@casl/ability";
 import type {
@@ -19,6 +19,12 @@ import { RecordForm, fieldName, inputValue, type FormNode } from "./record-form"
 import { loadFormRecords, managedFields, matchesReference } from "./references";
 
 type Mutation = { entity: EntityType; row?: Row; remove?: boolean };
+type FormField = {
+  content: TemplateResult;
+  relation?: boolean;
+  editable: boolean;
+  enum?: boolean;
+};
 export interface DynamicView extends EntitySchema {
   active: boolean;
   records: Record<string, Row[]>;
@@ -187,10 +193,120 @@ export class DynamicApp extends LitElement {
       border: 0;
       padding: 0
     }
-    .embedded-section, .embedded-record {
-      border: 1px solid var(--border);
-      padding: .65rem;
-      border-radius: .35rem
+    .embedded-section {
+      container-type: inline-size;
+      display: block;
+      min-width: 0
+    }
+    .embedded-heading, .embedded-actions, .embedded-removed {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: .25rem .5rem
+    }
+    .embedded-heading, .embedded-removed {
+      justify-content: space-between
+    }
+    .embedded-heading h3 {
+      margin: 0;
+      font-size: inherit;
+      font-weight: 650
+    }
+    .embedded-record {
+      border-top: 1px solid var(--border);
+      padding: .45rem 0
+    }
+    .embedded-record [hidden] {
+      display: none
+    }
+    .embedded-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: end;
+      gap: .4rem .65rem
+    }
+    .embedded-row > label, .embedded-row > .read-only-field {
+      flex: 1 1 6rem;
+      min-width: 0
+    }
+    .embedded-row > .embedded-actions {
+      margin-inline-start: auto;
+      min-height: 2rem
+    }
+    .embedded-section button {
+      background: transparent;
+      border-color: transparent;
+      padding: .3rem .4rem;
+      font-size: .8rem
+    }
+    .embedded-section button:hover:not(:disabled) {
+      background: var(--raised);
+      border-color: var(--border)
+    }
+    .embedded-add, .embedded-undo {
+      color: var(--accent)
+    }
+    .embedded-add, .embedded-details-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: .25rem
+    }
+    .embedded-add svg, .embedded-details-toggle svg {
+      width: .85rem;
+      height: .85rem
+    }
+    .embedded-details-toggle[aria-expanded=true] svg {
+      transform: rotate(90deg)
+    }
+    .embedded-row label, .embedded-details label, .read-only-field > span:first-child,
+    .embedded-empty, .embedded-removed {
+      font-size: .8rem;
+      color: var(--muted)
+    }
+    .read-only-field {
+      display: grid;
+      gap: .25rem
+    }
+    .read-only-field > span:last-child {
+      min-height: 2rem;
+      display: flex;
+      align-items: center;
+      overflow-wrap: anywhere
+    }
+    .embedded-row input, .embedded-row select, .embedded-details input, .embedded-details select {
+      min-width: 0;
+      width: 100%
+    }
+    .embedded-row select {
+      padding-inline: .5rem 1.25rem;
+      background-position: calc(100% - 10px) 51%, calc(100% - 6px) 51%
+    }
+    .embedded-details {
+      padding: .35rem 0 .25rem;
+      margin-inline-start: .65rem
+    }
+    .embedded-details:not([hidden]), .embedded-extra-fields {
+      display: grid;
+      gap: .6rem
+    }
+    .embedded-extra-fields {
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr))
+    }
+    .embedded-empty {
+      margin: .25rem 0
+    }
+    @container (max-width: 24rem) {
+      .embedded-row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        align-items: start
+      }
+      .embedded-row > .embedded-actions {
+        margin-inline-start: 0
+      }
+      .embedded-details {
+        margin-inline-start: 0
+      }
     }
   `];
 
@@ -213,6 +329,7 @@ export class DynamicApp extends LitElement {
   private formRecords?: Record<string, Row[]>;
   #form?: RecordForm;
   #formLoad?: AbortController;
+  #expanded = new Set<number>();
 
   get entity() {
     const entities = this.view?.rootEntityTypes ?? [];
@@ -242,6 +359,7 @@ export class DynamicApp extends LitElement {
     this.formRecords = undefined;
     this.formLoading = false;
     this.error = "";
+    this.#expanded.clear();
     this.mutation = mutation;
     this.#form = mutation && !mutation.remove
       ? new RecordForm(
@@ -354,132 +472,227 @@ export class DynamicApp extends LitElement {
     return row ? this.#can("update", entity, row) : this.#can("create", entity);
   }
 
-  #fields(node: FormNode) {
+  #fields(node: FormNode, embedded = false): FormField[] {
     const { entity, row } = node;
-    const editable = this.#formEditable;
     const view = this.view!;
     const grouped = new Set(entity.foreignKeys.flatMap(fk => fk.columns));
     const managed = managedFields(entity, node.bound);
-    return html`<fieldset
-        ?disabled=${!editable}
-        aria-label=${`${entity.name} fields`}
-        aria-describedby=${this.error.includes(`${entity.name}:`) ? "form-error" : nothing}
-      >${entity.columns
-        .filter(column => !managed.has(column.name) && !grouped.has(column.name)
-          && !(!row && entity.key.length === 1 && entity.key[0] === "id"
-            && column.name === "id" && column.defaultValue !== null))
-        .map(
-          column =>
-            html`<label
-              >${column.name}
-                ${column.enumValues
-                  ? html`<select
-                      name=${fieldName(node, column.name)}
-                      aria-label=${column.name}
-                      ?disabled=${!!row && entity.key.includes(column.name)}
-                      ?required=${column.notNull}
-                    >
+    const columns = entity.columns
+      .filter(column => !managed.has(column.name) && !grouped.has(column.name)
+        && !(!row && entity.key.length === 1 && entity.key[0] === "id"
+          && column.name === "id" && column.defaultValue !== null))
+      .map((column) => {
+        const locked = !!row && (entity.key.includes(column.name)
+          || (entity.table === "users" && column.name === "id"));
+        return {
+          editable: !locked,
+          enum: !!column.enumValues,
+          content: html`<label
+            >${embedded && column.name === "role" ? "Role" : column.name}
+              ${column.enumValues
+                ? html`<select
+                    name=${fieldName(node, column.name)}
+                    aria-label=${column.name}
+                    ?disabled=${!!row && entity.key.includes(column.name)}
+                    ?required=${column.notNull}
+                  >
                 ${!column.notNull ? html`<option value="">None</option>` : nothing}
-                      ${column.enumValues.map(value => html`<option
-                          value=${value}
-                          ?selected=${(row?.[column.name]
-                            ?? column.defaultValue?.match(/^'((?:[^']|'')*)'/)?.[1]?.replaceAll("''", "'")) === value}
-                        >${value}</option>`)}
-                    </select>`
-                  : html`
-                    <input
-                      name=${fieldName(node, column.name)}
-                      aria-label=${column.name}
-                      .value=${inputValue(column, row)}
-                      ?required=${column.notNull && column.defaultValue === null && !column.primaryKey}
-                      ?disabled=${!!row
-                      && (entity.key.includes(column.name)
-                        || (entity.table === "users" && column.name === "id"))}
-                      inputmode=${/INT|REAL|NUM|DEC/i.test(column.type) ? "decimal" : "text"}
-                    />
+                    ${column.enumValues.map(value => html`<option
+                        value=${value}
+                        ?selected=${(row?.[column.name]
+                          ?? column.defaultValue?.match(/^'((?:[^']|'')*)'/)?.[1]?.replaceAll("''", "'")) === value}
+                      >${value}</option>`)}
+                  </select>`
+                : html`
+                  <input
+                    name=${fieldName(node, column.name)}
+                    aria-label=${column.name}
+                    .value=${inputValue(column, row)}
+                    ?required=${column.notNull && column.defaultValue === null && !column.primaryKey}
+                    ?disabled=${locked}
+                    inputmode=${/INT|REAL|NUM|DEC/i.test(column.type) ? "decimal" : "text"}
+                  />
               `}
-              </label>`,
-        )}
-        ${entity.foreignKeys.map((fk) => {
-          const visibleColumns = fk.columns.filter(column => !managed.has(column));
-          if (!visibleColumns.length) return nothing;
-          const target = findTarget(view.entities, fk);
-          if (!target) return nothing;
-          const options = (this.formRecords?.[target.table] ?? []).filter(candidate =>
-            (entity.bindings ?? []).every(({ column, userField }) => {
-              const index = fk.columns.indexOf(column);
-              const value = row ? row[column] : view.user?.[userField];
-              return index === -1
-                || candidate[fk.targetColumns[index]] === value;
-            }));
-          const selectedValues = fk.columns.map(field => row?.[field]);
-          const restricted
-            = row
-              && fk.columns.every(field => row[field] != null)
-              && !options.some(candidate =>
-                matchesReference(fk, row, target, candidate));
-          return html`<label
-            >${visibleColumns.join(", ")} → ${target.name}
-              <select
-                name=${fieldName(node, `fk:${fk.id}`)}
-                ?disabled=${!!row && fk.columns.some(field => entity.key.includes(field))}
-                ?required=${visibleColumns.some(
-                  field => entity.columns.find(column => column.name === field)?.notNull,
-                )}
-              >
-                <option value="">None</option>
-                ${restricted
-                  ? html`<option
-                      value="__preserve"
-                      selected
-                    >Restricted record (keep current)</option>`
-                  : nothing}
-                ${options.map(
-                  candidate =>
-                    html`<option
-                        value=${JSON.stringify(
-                          fk.targetColumns.map((field, i) => candidate[field || target.key[i]]),
-                        )}
-                        ?selected=${fk.columns.every(
-                          (_, i) =>
-                            selectedValues[i] === candidate[fk.targetColumns[i] || target.key[i]],
-                        )}
-                      >
-                        ${recordTitle(target, candidate)}
-                      </option>`,
-                )}
-              </select>
-            </label>`;
-        })}
-      </fieldset>`;
+            </label>`,
+        };
+      });
+    const relations = entity.foreignKeys.flatMap((fk) => {
+      const visibleColumns = fk.columns.filter(column => !managed.has(column));
+      if (!visibleColumns.length) return [];
+      const target = findTarget(view.entities, fk);
+      if (!target) return [];
+      const options = (this.formRecords?.[target.table] ?? []).filter(candidate =>
+        (entity.bindings ?? []).every(({ column, userField }) => {
+          const index = fk.columns.indexOf(column);
+          const value = row ? row[column] : view.user?.[userField];
+          return index === -1
+            || candidate[fk.targetColumns[index]] === value;
+        }));
+      const selectedValues = fk.columns.map(field => row?.[field]);
+      const related = row && options.find(candidate =>
+        matchesReference(fk, row, target, candidate));
+      const restricted = row && fk.columns.every(field => row[field] != null) && !related;
+      const locked = !!row && fk.columns.some(field => entity.key.includes(field));
+      const schemaLabel = `${visibleColumns.join(", ")} → ${target.name}`;
+      const label = embedded && ((target.table === "users" && visibleColumns.join() === "userId")
+        || (target.table === "projects" && visibleColumns.join() === "projectId"))
+        ? target.name
+        : schemaLabel;
+      const content = embedded && locked
+        ? html`<div class="read-only-field">
+            <span>${label}</span>
+            <span>${related ? recordTitle(target, related) : restricted ? "Restricted record" : "None"}</span>
+          </div>`
+        : html`<label
+          >${label}
+            <select
+              name=${fieldName(node, `fk:${fk.id}`)}
+              ?disabled=${locked}
+              ?required=${visibleColumns.some(
+                field => entity.columns.find(column => column.name === field)?.notNull,
+              )}
+            >
+              <option value="">${embedded && !row ? `Select ${target.name.toLowerCase()}` : "None"}</option>
+              ${restricted
+                ? html`<option
+                    value="__preserve"
+                    selected
+                  >Restricted record (keep current)</option>`
+                : nothing}
+              ${options.map(
+                candidate =>
+                  html`<option
+                      value=${JSON.stringify(
+                        fk.targetColumns.map((field, i) => candidate[field || target.key[i]]),
+                      )}
+                      ?selected=${fk.columns.every(
+                        (_, i) =>
+                          selectedValues[i] === candidate[fk.targetColumns[i] || target.key[i]],
+                      )}
+                    >
+                      ${recordTitle(target, candidate)}
+                    </option>`,
+              )}
+            </select>
+          </label>`;
+      return [{ content, relation: true, editable: !locked }];
+    });
+    return [...columns, ...relations];
   }
 
-  #formFields(node: FormNode): unknown {
-    return html`${this.#fields(node)}${node.sections.map(section => html`
-      <fieldset class="embedded-section">
-        <legend>${section.field}${node.sections.filter(item => item.field === section.field).length > 1 ? ` (${section.fk.columns.join(", ")})` : ""}</legend>
-        ${repeat(section.nodes, child => child.id, child => child.removed
-          ? nothing
-          : html`
-            <fieldset class="embedded-record">
-              <legend>${child.row ? child.entity.name : `New ${child.entity.name}`}</legend>
-              ${this.#formFields(child)}
-              <button
-                type="button"
-                ?disabled=${!this.#formEditable}
-                @click=${() => {
-                  child.removed = true;
-                  this.requestUpdate();
-                }}
-              >Remove ${child.entity.name}</button>
-            </fieldset>
-        `)}
-        <button type="button" ?disabled=${!this.#formEditable} @click=${() => {
-          this.#form!.add(node, section);
-          this.requestUpdate();
-        }}>Add ${section.child.name}</button>
-      </fieldset>
-    `)}`;
+  #formFields(node: FormNode) {
+    return html`<fieldset
+        ?disabled=${!this.#formEditable}
+        aria-label=${`${node.entity.name} fields`}
+        aria-describedby=${this.error.includes(`${node.entity.name}:`) ? "form-error" : nothing}
+      >${this.#fields(node).map(field => field.content)}</fieldset>
+      ${this.#embeddedSections(node)}`;
+  }
+
+  #embeddedSections(node: FormNode): TemplateResult[] {
+    return node.sections.map((section, index) => {
+      const heading = `section-${node.id}-${index}`;
+      const members = section.field === "members" && section.child.table === "project_memberships";
+      const title = members ? "Members" : section.field;
+      const qualifier = node.sections.filter(item => item.field === section.field).length > 1
+        ? ` (${section.fk.columns.join(", ")})`
+        : "";
+      return html`<section class="embedded-section" aria-labelledby=${heading} role="group">
+          <div class="embedded-heading">
+            <h3 id=${heading}>${title}${qualifier}</h3>
+            <button
+              class="embedded-add"
+              type="button"
+              ?disabled=${!this.#formEditable}
+              @click=${() => {
+                const child = this.#form!.add(node, section);
+                this.requestUpdate();
+                this.#focusRow(child);
+              }}
+            >${icon("plus")} ${members ? "Add member" : `Add ${section.child.name}`}</button>
+          </div>
+          ${section.nodes.some(child => !child.removed)
+            ? nothing
+            : html`
+              <p class="embedded-empty">${members ? "No members yet." : "No records yet."}</p>`}
+          ${repeat(section.nodes, child => child.id, child => this.#embeddedRecord(child))}
+        </section>`;
+    });
+  }
+
+  #embeddedRecord(child: FormNode) {
+    const fields = this.#fields(child, true);
+    const ordered = [
+      ...fields.filter(field => field.relation),
+      ...fields.filter(field => !field.relation && field.editable && field.enum),
+      ...fields.filter(field => !field.relation && field.editable && !field.enum),
+      ...fields.filter(field => !field.relation && !field.editable),
+    ];
+    const inline = ordered.slice(0, 3);
+    const extra = ordered.slice(3);
+    const hasDetails = extra.length > 0 || child.sections.length > 0;
+    const expanded = this.#expanded.has(child.id);
+    const detailsId = `details-${child.id}`;
+    return html`<div class="embedded-record" id=${`embedded-${child.id}`}>
+        <fieldset
+          ?hidden=${child.removed}
+          ?disabled=${child.removed || !this.#formEditable}
+          aria-label=${child.row ? `${child.entity.name} fields` : `New ${child.entity.name}`}
+          aria-describedby=${this.error.includes(`${child.entity.name}:`) ? "form-error" : nothing}
+        >
+          <div class="embedded-row">
+            ${inline.map(field => field.content)}
+            <div class="embedded-actions">
+              ${hasDetails
+                ? html`<button class="embedded-details-toggle" type="button"
+                    aria-controls=${detailsId} aria-expanded=${String(expanded)} @click=${() => {
+                      if (expanded) this.#expanded.delete(child.id);
+                      else this.#expanded.add(child.id);
+                      this.requestUpdate();
+                    }}>${icon("chevronRight")} Details</button>`
+                : nothing}
+              <button type="button" @click=${() => {
+                child.removed = true;
+                this.requestUpdate();
+                this.#focusRow(child, ".embedded-undo");
+              }}>Remove</button>
+            </div>
+          </div>
+          ${hasDetails
+            ? html`<div class="embedded-details" id=${detailsId}
+                data-record-id=${child.id} ?hidden=${!expanded}>
+          ${extra.length ? html`<div class="embedded-extra-fields">${extra.map(field => field.content)}</div>` : nothing}
+                ${this.#embeddedSections(child)}
+              </div>`
+            : nothing}
+        </fieldset>
+        ${child.removed
+          ? html`<div class="embedded-removed">
+              <span>${child.row ? "Marked for removal" : "Draft removed"}</span>
+              <button class="embedded-undo" type="button" @click=${() => {
+                child.removed = false;
+                this.requestUpdate();
+                this.#focusRow(child);
+              }}>Undo</button>
+            </div>`
+          : nothing}
+      </div>`;
+  }
+
+  #focusRow(child: FormNode, selector = ".embedded-row :is(input, select, button):enabled") {
+    void this.updateComplete.then(() => {
+      this.renderRoot.querySelector<HTMLElement>(`#embedded-${child.id} ${selector}`)?.focus();
+    });
+  }
+
+  #revealInvalidField(event: Event) {
+    if (!(event.target instanceof HTMLElement)) return;
+    for (let parent = event.target.parentElement; parent; parent = parent.parentElement) {
+      if (!parent.matches(".embedded-details[hidden]")) continue;
+      this.#expanded.add(Number(parent.dataset.recordId));
+      parent.hidden = false;
+    }
+    this.requestUpdate();
   }
 
   async #submit(event: SubmitEvent) {
@@ -646,6 +859,7 @@ ${JSON.stringify(this.#inspectAttributes(this.inspected.entity, this.inspected.r
                 <div class="dialog-body">
                   <form
                     @submit=${this.#submit}
+                    @invalid=${{ handleEvent: (event: Event) => this.#revealInvalidField(event), capture: true }}
                     aria-describedby=${this.error ? "form-error" : nothing}
                   >
                     ${this.mutation.remove

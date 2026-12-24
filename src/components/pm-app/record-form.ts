@@ -36,7 +36,9 @@ export class RecordForm {
     const path: string[] = [];
     for (let node: FormNode | undefined = parent; node; node = node.parent)
       path.push(node.entity.table);
-    section.nodes.push(this.#node(section.child, undefined, path, section.fk, parent));
+    const child = this.#node(section.child, undefined, path, section.fk, parent);
+    section.nodes.push(child);
+    return child;
   }
 
   draft(data: FormData) {
