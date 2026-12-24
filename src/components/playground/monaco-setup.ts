@@ -64,9 +64,12 @@ editor.defineTheme("casl-dark", {
   },
 });
 
+export type TypeScriptValidation = "pending" | "valid" | "invalid" | "unavailable";
+
 export interface MonacoHandle {
   setValue(value: string): void;
   setDeclarations(content: string): void;
+  validationFor(value: string, declarations: string): TypeScriptValidation;
   setTheme(theme: "light" | "dark"): void;
   layout(): void;
   focus(): void;
@@ -80,6 +83,7 @@ export function mountMonaco(
   theme: "light" | "dark",
   onInput: (value: string) => void,
   onLanguageError: (message: string) => void,
+  onValidationChange: () => void,
   language = "typescript",
 ): MonacoHandle {
   editor.setTheme(`casl-${theme}`);
@@ -211,6 +215,37 @@ export function mountMonaco(
   let declarations = "";
   let schema: { dispose(): void } | undefined;
   let typescript: typeof import("./monaco-typescript") | undefined;
+  let validate: typeof import("./monaco-typescript").hasTypeScriptIssues | undefined;
+  let validation: TypeScriptValidation = "pending";
+  let validationVersion = 0;
+  let validatedModelVersion = 0;
+  let validationTimer: ReturnType<typeof setTimeout> | undefined;
+  const setValidation = (next: TypeScriptValidation) => {
+    if (validation === next) return;
+    validation = next;
+    onValidationChange();
+  };
+  const scheduleValidation = () => {
+    if (!validate) return;
+    const check = validate;
+    const version = ++validationVersion;
+    const modelVersion = model.getVersionId();
+    setValidation("pending");
+    clearTimeout(validationTimer);
+    validationTimer = setTimeout(async () => {
+      try {
+        const issues = await check(model);
+        if (!disposed && version === validationVersion) {
+          validatedModelVersion = modelVersion;
+          setValidation(issues ? "invalid" : "valid");
+        }
+      }
+      catch {
+        if (!disposed && version === validationVersion) setValidation("unavailable");
+      }
+    }, 250);
+  };
+  const validationListener = model.onDidChangeContent(scheduleValidation);
 
   if (language === "typescript") {
     requestAnimationFrame(() => {
@@ -221,9 +256,14 @@ export function mountMonaco(
           typescript = module;
           schema = module.registerSchema(model, declarations);
           await module.enableTypeScript(model);
+          if (disposed) return;
+          validate = module.hasTypeScriptIssues;
+          scheduleValidation();
         })
         .catch((error) => {
-          if (!disposed) onLanguageError(error instanceof Error ? error.message : String(error));
+          if (disposed) return;
+          setValidation("unavailable");
+          onLanguageError(error instanceof Error ? error.message : String(error));
         });
     });
   }
@@ -235,7 +275,14 @@ export function mountMonaco(
       if (typescript) {
         schema?.dispose();
         schema = typescript.registerSchema(model, content);
+        scheduleValidation();
       }
+    },
+    validationFor(value, content) {
+      if (validation === "unavailable") return validation;
+      if (model.getVersionId() !== validatedModelVersion
+        || model.getValue() !== value || declarations !== content) return "pending";
+      return validation;
     },
     restrictEditing(lines: number[]) {
       lockedLines = [...lines];
@@ -262,10 +309,12 @@ export function mountMonaco(
       disposed = true;
       schema?.dispose();
       clearTimeout(hoverTimer);
+      clearTimeout(validationTimer);
       colorObserver.disconnect();
       hoverListener.dispose();
       focusListener.dispose();
       listener.dispose();
+      validationListener.dispose();
       selectionListener.dispose();
       instance.dispose();
       model.dispose();

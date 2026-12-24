@@ -63,6 +63,16 @@ export function registerSchema(model: editor.ITextModel, content: string) {
   return typescriptDefaults.addExtraLib(content, path);
 }
 
+export async function hasTypeScriptIssues(model: editor.ITextModel) {
+  const worker = await (await getTypeScriptWorker())(model.uri);
+  const path = model.uri.toString();
+  const [syntax, semantic] = await Promise.all([
+    worker.getSyntacticDiagnostics(path),
+    worker.getSemanticDiagnostics(path),
+  ]);
+  return syntax.length > 0 || semantic.length > 0;
+}
+
 export async function enableTypeScript(model: editor.ITextModel) {
   editor.setModelLanguage(model, "typescript");
 

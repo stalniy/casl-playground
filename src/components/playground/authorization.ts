@@ -9,6 +9,7 @@ import { panelStyles, sharedStyles } from "../shared/styles";
 import "./ability-editor";
 import { AuthorizationDrafts } from "./authorization-drafts";
 import type { Theme } from "./chrome";
+import type { TypeScriptValidation } from "./monaco-setup";
 import "./scenario-picker";
 import { abilitySource } from "./source";
 
@@ -66,6 +67,7 @@ export class Authorization extends LitElement {
   readonly #drafts = new AuthorizationDrafts({
     scope: () => this.view.scope,
     ready: () => this.view.ready && !this.view.blocked,
+    canSave: source => this.#validationFor(source) === "valid",
     request: async (draft, operation) => {
       const event = new AuthorizationRequestEvent(draft, operation);
       this.dispatchEvent(event);
@@ -115,6 +117,11 @@ export class Authorization extends LitElement {
 
   #notify(type: string, detail?: unknown) {
     this.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true }));
+  }
+
+  #validationFor(source: string): TypeScriptValidation {
+    const editor = this.renderRoot.querySelector("casl-ability-editor");
+    return editor?.validationFor(source, this.view, this.view.scenario.id) ?? "pending";
   }
 
   static styles = [
@@ -173,7 +180,7 @@ export class Authorization extends LitElement {
             .scenario=${view.scenario}
           ></casl-scenario-picker>
           <div class="tab-enter">
-            ${permissionSource(view)}
+            ${permissionSource(view, this.#validationFor(view.draft), () => this.requestUpdate())}
             <details class="code-details" @toggle=${(event: Event) => {
               if ((event.currentTarget as HTMLDetailsElement).open) view.inspect("rules");
             }}>
@@ -193,7 +200,18 @@ export class Authorization extends LitElement {
 
 if (!customElements.get("casl-authorization")) customElements.define("casl-authorization", Authorization);
 
-function permissionSource(view: AuthorizationEditorView) {
+const validationFeedback = {
+  pending: "Checking TypeScript…",
+  invalid: "Fix the TypeScript issues in the ability source before saving.",
+  unavailable: "TypeScript validation is unavailable. The ability cannot be saved.",
+  valid: "",
+};
+
+function permissionSource(
+  view: AuthorizationEditorView,
+  validation: TypeScriptValidation,
+  onValidationChange: () => void,
+) {
   const dirty = view.draft !== view.source;
   return html`
     <div class="code-heading group">
@@ -205,7 +223,7 @@ function permissionSource(view: AuthorizationEditorView) {
             >Discard changes</button>
             <button
               class="primary"
-              ?disabled=${!view.ready || view.saving}
+              ?disabled=${!view.ready || view.saving || validation !== "valid"}
               @click=${view.save}
             >Save &amp; apply</button>`
           : nothing}
@@ -221,7 +239,11 @@ function permissionSource(view: AuthorizationEditorView) {
     </div>
     <casl-ability-editor .value=${view.draft} .applied=${view.source} .theme=${view.theme}
       .entities=${view.entities} .rootEntityTypes=${view.rootEntityTypes} .scenario=${view.scenario.id}
-      @ability-input=${(event: CustomEvent<string>) => view.updateDraft(event.detail)}></casl-ability-editor>
+      @ability-input=${(event: CustomEvent<string>) => view.updateDraft(event.detail)}
+      @validation-change=${onValidationChange}></casl-ability-editor>
+    ${dirty && validationFeedback[validation]
+      ? html`<p class="policy-feedback meta" role="status">${validationFeedback[validation]}</p>`
+      : nothing}
     ${view.error ? html`<p class="policy-feedback error" role="alert">${view.error}</p>` : nothing}
     ${view.saving
       ? html`<p

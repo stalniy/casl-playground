@@ -2,6 +2,7 @@ import { defaultSeeds } from "../../src/api/services/seeds/default-data";
 import { html } from "lit";
 import { describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-lit/pure";
+import "monaco-editor/languages/features/typescript/tsMode.js";
 import {
   Authorization,
   type AuthorizationView,
@@ -9,6 +10,8 @@ import {
   type AuthorizationAppliedEvent,
 } from "../../src/components/playground/authorization";
 import { scenarios } from "../../src/scenarios";
+
+const editedSource = "export const policy = 'edited';";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -54,7 +57,11 @@ describe(Authorization.name, () => {
     const request = vi.fn((event: Event) => {
       const save = event as AuthorizationRequestEvent;
       expect(save.detail).toEqual({
-        draft: { method: "PUT", path: "/ability", body: JSON.stringify({ source: "edited policy" }, null, 2) },
+        draft: {
+          method: "PUT",
+          path: "/ability",
+          body: JSON.stringify({ source: editedSource }, null, 2),
+        },
         operation: "save-ability",
       });
       save.response = Promise.resolve(Response.json({}));
@@ -65,19 +72,63 @@ describe(Authorization.name, () => {
     });
     state.screen.container.addEventListener("authorization-request", request);
     state.screen.container.addEventListener("authorization-applied", applied);
-    await state.edit("edited policy");
+    await state.edit(editedSource);
     expect(state.element.dirty).toBe(true);
     await state.screen.getByRole("button", { name: "Save & apply" }).click();
     await expect.poll(() => applied.mock.calls.length).toBe(1);
     expect(request).toHaveBeenCalledOnce();
     expect(state.element.busy).toBe(true);
-    state.element.load("first", "edited policy");
+    state.element.load("first", editedSource);
     refresh.resolve();
     await expect.poll(() => state.element.busy).toBe(false);
     expect(state.element.dirty).toBe(false);
     await expect.element(state.screen.getByRole("status")).toHaveTextContent(
       "Ability applied to the UI, API, and PostgreSQL.",
     );
+  });
+
+  it("blocks saving until the latest draft has no TypeScript issues", async () => {
+    using state = await setup();
+    const request = vi.fn();
+    state.element.addEventListener("authorization-request", request);
+    await state.edit(editedSource);
+    const save = state.screen.getByRole("button", { name: "Save & apply" });
+    await expect.element(save).toBeEnabled();
+
+    for (const invalid of ["export const policy: string = 1;", "export const policy = ;"]) {
+      state.element.shadowRoot!.querySelector("casl-ability-editor")!.dispatchEvent(
+        new CustomEvent("ability-input", { detail: invalid }),
+      );
+      save.element().dispatchEvent(new MouseEvent("click"));
+      await expect.element(save).toBeDisabled();
+      await expect.element(state.screen.getByRole("status")).toHaveTextContent(
+        "Fix the TypeScript issues in the ability source before saving.",
+      );
+      expect(request).not.toHaveBeenCalled();
+      await state.edit(editedSource);
+      await expect.element(save).toBeEnabled();
+    }
+  });
+
+  it("rechecks the draft when the generated schema changes", async () => {
+    using state = await setup();
+    const view = state.element.view;
+    const entities = [{ name: "Project", table: "projects", columns: [], key: [], foreignKeys: [] }];
+    state.element.view = { ...view, entities, rootEntityTypes: entities };
+    await state.edit(
+      "import type { EntityTypes } from './schema'; export const subject: keyof EntityTypes = 'Project';",
+    );
+    const save = state.screen.getByRole("button", { name: "Save & apply" });
+    await expect.element(save).toBeEnabled();
+
+    state.element.view = { ...state.element.view, rootEntityTypes: [] };
+    await expect.element(save).toBeDisabled();
+    await expect.element(state.screen.getByRole("status")).toHaveTextContent(
+      "Fix the TypeScript issues in the ability source before saving.",
+    );
+
+    state.element.view = { ...state.element.view, rootEntityTypes: entities };
+    await expect.element(save).toBeEnabled();
   });
 
   it("ignores a pending response after disconnection", async () => {
@@ -88,7 +139,7 @@ describe(Authorization.name, () => {
     });
     const applied = vi.fn();
     state.element.addEventListener("authorization-applied", applied);
-    await state.edit("edited policy");
+    await state.edit(editedSource);
     await state.screen.getByRole("button", { name: "Save & apply" }).click();
     state.element.remove();
     response.resolve(Response.json({}));

@@ -1,5 +1,5 @@
 import { Ensure, containAtLeastOneItemThat, equals, includes, not } from "@serenity-js/assertions";
-import { isVisible } from "@serenity-js/web";
+import { isEnabled, isVisible } from "@serenity-js/web";
 import { test } from "./screenplay/test";
 import {
   answerNextConfirmation,
@@ -24,6 +24,7 @@ test("editor accepts typing while TypeScript worker loading fails", async ({ act
       equals(initialSource.length + 1),
     ),
     Ensure.that(editor.saveAction(), isVisible()),
+    Ensure.that(editor.saveAction(), not(isEnabled())),
   );
 });
 

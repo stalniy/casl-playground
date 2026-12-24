@@ -1,7 +1,7 @@
 import { css } from "lit";
 import { MonacoEditor } from "./monaco-editor";
 import { abilityTypes } from "../../auth/ability-types";
-import type { EntityType, ScenarioId } from "../../app/domain";
+import type { EntitySchema, EntityType, ScenarioId } from "../../app/domain";
 
 export class AbilityEditor extends MonacoEditor {
   static properties = {
@@ -28,7 +28,17 @@ export class AbilityEditor extends MonacoEditor {
   protected editorLabel = "Ability definition editor";
   protected fallbackValue() { return this.applied; }
   protected declarations() { return abilityTypes(this, this.scenario); }
+
+  validationFor(source: string, schema: EntitySchema, scenario: ScenarioId) {
+    return this.typeScriptValidation(source, abilityTypes(schema, scenario));
+  }
 }
 
 if (!customElements.get("casl-ability-editor"))
   customElements.define("casl-ability-editor", AbilityEditor);
+
+declare global {
+  interface HTMLElementTagNameMap {
+    "casl-ability-editor": AbilityEditor;
+  }
+}
