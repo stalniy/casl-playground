@@ -92,7 +92,8 @@ describe("Entity authorization", () => {
       expect(schema.safeParse(data).success).toBe(false);
       await expect(service.save("Document", { action: "create", data })).rejects.toMatchObject({ status: 400 });
     }
-    expect(trace.authorization).toHaveLength(0);
+    expect(trace.authorization).toEqual(invalid.map(() =>
+      expect.objectContaining({ stage: "type", action: "create", allowed: true })));
     expect(trace.sql.some(item => /^(INSERT|UPDATE|DELETE)/.test(item.sql))).toBe(false);
     expect(await service.save("Document", {
       action: "create",
@@ -144,9 +145,10 @@ describe("Entity authorization", () => {
       .toMatchObject({ title: "Changed", tenant: "a", state: "draft" });
     expect(trace.sql.filter(item => item.sql === "ROLLBACK")).toHaveLength(3);
     expect(guardedUpdates()).toHaveLength(3);
-    expect(trace.authorization).toHaveLength(11);
-    expect(trace.authorization.every(item => item.stage === "sql-filter" && item.action === "update"))
-      .toBe(true);
+    expect(trace.authorization).toHaveLength(15);
+    expect(trace.authorization.filter(item => item.stage === "type")).toHaveLength(4);
+    expect(trace.authorization.every(item => item.action === "update"
+      && (item.stage === "sql-filter" || (item.stage === "type" && item.allowed)))).toBe(true);
   });
 
   it("uses nested relationships and composite joins for reads, updates and UI permissions", async () => {
@@ -288,7 +290,8 @@ describe("Entity authorization", () => {
       .rejects.toMatchObject({ status: 403 });
     expect(await service.delete("Document", { id: "allowed" }, "alice")).toBeUndefined();
     expect((await db.query("SELECT id FROM documents")).rows).toEqual([{ id: "blocked" }]);
-    expect(trace.authorization.every(item => item.stage === "sql-filter")).toBe(true);
+    expect(trace.authorization.map(item => item.stage))
+      .toEqual(["type", "sql-filter", "type", "sql-filter"]);
     expect(trace.sql.filter(item => item.sql.startsWith("DELETE"))).toHaveLength(2);
   });
 
@@ -351,9 +354,10 @@ describe("Entity authorization", () => {
     expect((await db.query("SELECT count(*)::int AS count FROM documents")).rows)
       .toEqual([{ count: 3 }]);
     expect(trace.sql.filter(item => item.sql === "ROLLBACK")).toHaveLength(2);
-    expect(trace.authorization).toHaveLength(5);
-    expect(trace.authorization.every(item => item.stage === "sql-filter" && item.action === "create"))
-      .toBe(true);
+    expect(trace.authorization).toHaveLength(8);
+    expect(trace.authorization.filter(item => item.stage === "type")).toHaveLength(3);
+    expect(trace.authorization.every(item => item.action === "create"
+      && (item.stage === "sql-filter" || (item.stage === "type" && item.allowed)))).toBe(true);
     const inserts = trace.sql.filter(item => item.sql.startsWith("INSERT"));
     expect(inserts).toHaveLength(3);
     expect(inserts.every(item => item.sql.includes("SELECT") && item.sql.includes("WHERE"))).toBe(true);
@@ -384,24 +388,23 @@ describe("Entity authorization", () => {
     expect((await db.query("SELECT * FROM document_grants")).rows).toHaveLength(2);
   });
 
-  it("rejects unavailable records using SQL and denies unauthorized creates before insertion", async () => {
+  it("short-circuits record operations without a type grant and filters lists in SQL", async () => {
     await using fixture = await setup(() => {});
     const { db, service, trace } = fixture;
     await expect(service.save("Document", { action: "update", key: { id: "allowed" }, data: { title: "Denied" } }))
       .rejects.toMatchObject({ status: 403, message: "Update denied." });
     await expect(service.get("Document", { id: "allowed" }))
-      .rejects.toMatchObject({ status: 403 });
+      .rejects.toMatchObject({ status: 403, message: "Read denied." });
     await expect(service.save("Document", { action: "create", data: { title: "Denied" } }))
-      .rejects.toMatchObject({ status: 403 });
+      .rejects.toMatchObject({ status: 403, message: "Create denied." });
+    expect(trace.authorization).toEqual(["update", "read", "create"].map(action =>
+      expect.objectContaining({ stage: "type", action, subject: "Document", allowed: false })));
+    expect(trace.sql).toHaveLength(0);
     expect(await service.list("Document")).toEqual([]);
     expect((await db.query("SELECT id, title FROM documents ORDER BY id")).rows)
       .toEqual([{ id: "allowed", title: "Allowed" }, { id: "blocked", title: "Blocked" }]);
-    const writes = trace.sql.filter(item => /\b(INSERT|UPDATE|DELETE)\b/.test(item.sql));
-    expect(writes).toHaveLength(1);
-    expect(writes[0].sql).toContain("WHERE");
-    expect(writes[0].sql).toMatch(/^INSERT INTO "documents".*SELECT/);
-    expect(trace.sql.filter(item => item.sql.includes("FROM \"documents\"")))
-      .toHaveLength(3);
+    expect(trace.sql).toHaveLength(1);
+    expect(trace.sql[0].sql).toMatch(/^SELECT.*FROM "documents".*WHERE/s);
   });
 
   it("authorizes deletes in SQL independently of read permission", async () => {
@@ -429,9 +432,12 @@ describe("Entity authorization", () => {
     }, "abac");
     await expect(fixture.service.save("Document", { action: "update", key: { id: "allowed" }, data: { tenant: "b" } }))
       .rejects.toMatchObject({ status: 403 });
-    expect(fixture.trace.authorization).toHaveLength(3);
-    expect(fixture.trace.authorization.every(item => item.stage === "sql-filter" && item.action === "update"))
-      .toBe(true);
+    expect(fixture.trace.authorization.map(item => [item.stage, item.action])).toEqual([
+      ["type", "update"],
+      ["sql-filter", "update"],
+      ["sql-filter", "update"],
+      ["sql-filter", "update"],
+    ]);
     const update = fixture.trace.sql.find(item => /\bUPDATE "documents"/.test(item.sql));
     expect(update?.sql).toContain("WITH \"__proposed\" AS");
     expect((await fixture.db.query("SELECT tenant FROM documents WHERE id = 'allowed'")).rows)

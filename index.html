@@ -13,10 +13,121 @@
     >
     <meta name="theme-color" content="#111522">
     <title>CASL Authorization Playground</title>
-    <style>body{margin:0;background:#111522;color:#e9edf8} @media(prefers-color-scheme:light){body{background:#f1f3f9;color:#20283a}}</style>
+    <style>
+      :root {
+        color-scheme: light;
+        --startup-bg: #f0f3f9;
+        --startup-text: #20283a;
+        --startup-muted: #576680;
+        --startup-track: #d7dfed;
+        --startup-accent: #006a58;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          color-scheme: dark;
+          --startup-bg: #111522;
+          --startup-text: #e8ecf7;
+          --startup-muted: #a7b3cd;
+          --startup-track: #2b354d;
+          --startup-accent: #8de5c4;
+        }
+      }
+      body {
+        margin: 0;
+        background: var(--startup-bg);
+        color: var(--startup-text);
+      }
+      .startup {
+        position: fixed;
+        inset: 0;
+        z-index: 4;
+        display: grid;
+        place-items: center;
+        overflow: auto;
+        padding: 1.5rem;
+        background: var(--startup-bg);
+        font: 1rem/1.45 "Inter", "Segoe UI", system-ui, sans-serif;
+        text-align: center;
+      }
+      .startup__mark {
+        display: block;
+        margin: 0 auto 1rem;
+      }
+      .startup__title {
+        margin: 0;
+        font-size: 1.375rem;
+        letter-spacing: -.025em;
+      }
+      .startup__status {
+        margin: .35rem 0 0;
+        color: var(--startup-muted);
+        font-size: .9rem;
+      }
+      .startup__track {
+        display: block;
+        width: 7rem;
+        height: 2px;
+        overflow: hidden;
+        margin: 1.25rem auto 0;
+        border-radius: 2px;
+        background: var(--startup-track);
+      }
+      .startup__track::after {
+        content: "";
+        display: block;
+        width: 33.333%;
+        height: 100%;
+        border-radius: inherit;
+        background: var(--startup-accent);
+        transform: translateX(100%);
+      }
+      .startup__retry {
+        color: var(--startup-accent);
+        text-underline-offset: .18em;
+      }
+      .startup__track[hidden] {
+        display: none;
+      }
+      .startup[data-complete] {
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        .startup__track::after {
+          animation: startup-sweep 1000ms cubic-bezier(.16, 1, .3, 1) both;
+        }
+        .startup[data-complete] {
+          transition: opacity 220ms ease-out, visibility 0s 220ms;
+        }
+      }
+      @keyframes startup-sweep {
+        from { transform: translateX(-100%); }
+        to { transform: translateX(100%); }
+      }
+    </style>
   </head>
   <body>
-    <casl-playground session="standalone"></casl-playground>
+    <div class="startup">
+      <div>
+        <img
+          class="startup__mark"
+          src="./src/components/playground/casl-logo.png"
+          alt=""
+          width="48"
+          height="48"
+        >
+        <h1 class="startup__title">CASL Playground</h1>
+        <p class="startup__status" role="status">Starting the browser runtime…</p>
+        <span class="startup__track" aria-hidden="true"></span>
+        <a class="startup__retry" href="" hidden>Reload playground</a>
+      </div>
+    </div>
+    <noscript>
+      <style>.startup { display: none; }</style>
+      <p>Enable JavaScript to run the CASL Playground.</p>
+    </noscript>
+    <casl-playground session="standalone" inert></casl-playground>
     <script type="module" src="/src/standalone.ts"></script>
   </body>
 </html>

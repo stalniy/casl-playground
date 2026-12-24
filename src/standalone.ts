@@ -2,6 +2,18 @@ import type { CaslPlayground } from "./components/casl-playground";
 import { findScenario } from "./scenarios";
 
 const element = document.querySelector<CaslPlayground>("casl-playground")!;
+const startup = document.querySelector<HTMLElement>(".startup")!;
+const startupListeners = new AbortController();
+const finishStartup = () => {
+  startupListeners.abort();
+  element.inert = false;
+  startup.inert = true;
+  startup.dataset.complete = "";
+};
+for (const event of ["casl-ready", "casl-runtime-error"]) {
+  element.addEventListener(event, finishStartup, { signal: startupListeners.signal });
+}
+
 const base = new URL(".", location.href);
 const worker = import.meta.env.DEV
   ? "/src/runtime/worker.ts"
@@ -22,4 +34,8 @@ element.addEventListener("casl-scenario-change", (event) => {
 window.addEventListener("popstate", () => {
   element.scenario = locationScenario();
 });
-void import("./components/casl-playground");
+void import("./components/casl-playground").catch(() => {
+  startup.querySelector(".startup__status")!.textContent = "The playground could not load.";
+  startup.querySelector<HTMLElement>(".startup__track")!.hidden = true;
+  startup.querySelector<HTMLElement>(".startup__retry")!.hidden = false;
+});
