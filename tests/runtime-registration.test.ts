@@ -40,13 +40,22 @@ it("updates an existing compatible worker before loading the API", async () => {
   vi.stubGlobal("location", new URL("http://localhost/"));
   vi.stubGlobal("fetch", fetch);
 
-  await connectRuntime({ apiBase: "/api", workerUrl: "/worker.js", workerScope: "/" });
+  await connectRuntime({
+    apiBase: "/api",
+    workerUrl: "/worker.js",
+    workerScope: "/",
+    session: "test-session",
+  });
   expect(container.register).toHaveBeenCalledWith(new URL(url), {
     scope: "http://localhost/",
     type: "module",
     updateViaCache: "none",
   });
   expect(fetch).toHaveBeenCalledOnce();
+  expect(fetch).toHaveBeenCalledWith("/api/health", {
+    cache: "no-store",
+    headers: { "x-playground-session": "test-session" },
+  });
 });
 
 it("waits for the update check when registration initially exposes only the old worker", async () => {

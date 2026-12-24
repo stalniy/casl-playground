@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { handle } from "@hono/service-worker";
-import { type ExecutionTrace, PostgresSessions, createApi } from "../api";
+import { type ExecutionTrace, PostgresSessions, createApi, identifier } from "../api";
 import { defaultApiBase, normalizeApiBase, traceMessage, type HttpTrace } from "./protocol";
 
 async function observedResponse(
@@ -87,6 +87,13 @@ export function createPlaygroundFetchHandler(
     const url = new URL(event.request.url);
     if (url.origin !== origin || (url.pathname !== base && !url.pathname.startsWith(`${base}/`)))
       return false;
+    if (url.pathname === `${base}/health` && event.request.method === "GET") {
+      const session = identifier.safeParse(event.request.headers.get("x-playground-session"));
+      if (session.success) {
+        event.waitUntil(sessions.warmup(session.data).catch(error =>
+          console.error("CASL Playground database warmup", error)));
+      }
+    }
     dispatch(event);
     return true;
   };

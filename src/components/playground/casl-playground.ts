@@ -330,6 +330,7 @@ export class CaslPlayground extends LitElement {
         apiBase: this.apiBase,
         workerUrl: this.workerUrl,
         workerScope: this.workerScope,
+        session: this.#selection.session,
       });
       if (sequence !== this.#connection || key !== this.#connectionKey) return;
       this.#online = key;

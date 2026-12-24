@@ -4,10 +4,14 @@ export interface RuntimeConfig {
   apiBase: string;
   workerUrl?: string;
   workerScope?: string;
+  session?: string;
 }
 
-async function probe(base: string) {
-  const response = await fetch(`${base}/health`, { cache: "no-store" });
+async function probe(base: string, session?: string) {
+  const response = await fetch(`${base}/health`, {
+    cache: "no-store",
+    headers: session === undefined ? undefined : { "x-playground-session": session },
+  });
   if (response.ok && response.headers.get("x-casl-playground") === "1") {
     const body = await response.json();
     if (body.service === "casl-playground") return body.protocol === protocolVersion;
@@ -62,7 +66,7 @@ export async function connectRuntime(config: RuntimeConfig) {
     throw new Error("Service Workers require HTTPS or localhost and a browser that supports them.");
   if (!config.workerUrl) {
     await waitForController(container);
-    if (!(await probe(apiBase)))
+    if (!(await probe(apiBase, config.session)))
       throw new Error("Update the host-managed playground worker to enable this version.");
     return;
   }
@@ -118,9 +122,9 @@ export async function connectRuntime(config: RuntimeConfig) {
     worker && worker !== previousController ? previousController : undefined,
   );
   const previous = container.controller;
-  if (await probe(apiBase)) return;
+  if (await probe(apiBase, config.session)) return;
   await registration.update();
   await waitForController(container, workerUrl.href, previous);
-  if (!(await probe(apiBase)))
+  if (!(await probe(apiBase, config.session)))
     throw new Error("The active playground worker is from an incompatible build.");
 }

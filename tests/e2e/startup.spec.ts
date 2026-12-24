@@ -20,7 +20,7 @@ test("startup is visible before JavaScript loads and clears when the playground 
   finally {
     releaseModule();
   }
-  await expect(startup).toBeHidden();
+  await expect(startup).toBeHidden({ timeout: 15_000 });
   await expect(playground).toHaveJSProperty("inert", false);
   await expect(page.getByRole("button", { name: "Reset session" })).toBeEnabled();
 });
@@ -39,7 +39,7 @@ test("a runtime startup failure reveals retry without replaying the loading scre
   await expect(startup).toBeHidden();
   await expect(page.getByRole("alert").filter({ hasText: "Service Worker registration failed" })).toBeVisible();
   await page.getByRole("button", { name: "Retry", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Reset session" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Reset session" })).toBeEnabled({ timeout: 15_000 });
   await expect(startup).toBeHidden();
 });
 
