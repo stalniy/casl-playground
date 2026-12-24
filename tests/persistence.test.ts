@@ -41,6 +41,7 @@ describe("Session persistence", () => {
       const inserting = new Promise<void>((resolve) => {
         started = resolve;
       });
+      const warmup = sessions.warmup("test");
       const first = sessions.use("test", async (tx) => {
         await tx.query("INSERT INTO workspaces VALUES ('first', 'first', 'tenant-1')");
         started();
@@ -52,10 +53,24 @@ describe("Session persistence", () => {
       });
       await inserting;
       release();
-      await Promise.all([first, second]);
+      await Promise.all([warmup, first, second]);
       expect(open).toHaveBeenCalledTimes(1);
       const rows = await sessions.use("test", tx => tx.query("SELECT id FROM workspaces WHERE id IN ('first', 'second') ORDER BY id"));
       expect(rows.rows).toEqual([{ id: "first" }, { id: "second" }]);
+    }
+    finally {
+      await sessions.close();
+    }
+  });
+
+  it("retries opening a session after a failed warmup", async () => {
+    const open = vi.fn(() => PGlite.create())
+      .mockRejectedValueOnce(new Error("Database unavailable"));
+    const sessions = new PostgresSessions(open);
+    try {
+      await expect(sessions.warmup("test")).rejects.toThrow("Database unavailable");
+      expect(await name(sessions)).toBe("Atlas API");
+      expect(open).toHaveBeenCalledTimes(2);
     }
     finally {
       await sessions.close();

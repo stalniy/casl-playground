@@ -54,6 +54,10 @@ export class PostgresSessions {
     return opening;
   }
 
+  async warmup(session: string) {
+    await this.#get(session);
+  }
+
   async use<T>(
     session: string,
     work: (tx: Transaction, cache: SessionCache, db: PGlite) => Promise<T>,

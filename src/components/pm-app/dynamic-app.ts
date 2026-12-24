@@ -221,6 +221,10 @@ export class DynamicApp extends LitElement {
       overflow: hidden;
       text-overflow: ellipsis
     }
+    .dynamic-actions-header,
+    .dynamic-actions {
+      width: 100px;
+    }
     .dynamic-actions {
       display: flex;
       gap: .15rem
@@ -866,9 +870,6 @@ export class DynamicApp extends LitElement {
                     }}
                   >
                     ${item.name}
-                    ${item.table === entity?.table
-                      ? html`<small>${records ? rows.length : nothing}</small>`
-                      : nothing}
                   </button>`,
             )}
           </nav>
@@ -910,7 +911,7 @@ export class DynamicApp extends LitElement {
                     <thead>
                       <tr>
                         ${entity.columns.map(column => html`<th class=${column.name === "id" ? "id-column" : nothing}>${column.name}</th>`)}
-                        <th>Actions</th>
+                        <th class="dynamic-actions-header">Actions</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -930,31 +931,33 @@ export class DynamicApp extends LitElement {
                                   ${entity.columns.map(
                                     column => html`<td class=${column.name === "id" ? "id-column" : nothing}>${this.#cell(entity, column.name, row)}</td>`,
                                   )}
-                                  <td class="dynamic-actions">
-                                    <button
-                                      aria-label="Inspect ${entity.name}"
-                                      title="Resource attributes"
-                                      ?disabled=${view.busy}
-                                      @click=${() => this.#open(undefined, { entity, row })}
-                                    >
-                                      ${icon("eye")}
-                                    </button>
-                                    <button
-                                      aria-label="Edit ${entity.name}"
-                                      ?disabled=${view.busy || !this.#can("update", entity, row)}
-                                      @click=${() => this.#open({ entity, row })}
-                                    >
-                                      ${icon("edit")}
-                                    </button>
-                                    <button
-                                      class="delete-action"
-                                      aria-label="Delete ${entity.name}"
-                                      ?disabled=${view.busy || (entity.table === "users" && row.id === view.user?.id)
-                                      || !this.#can("delete", entity, row)}
-                                      @click=${() => this.#open({ entity, row, remove: true })}
-                                    >
-                                      ${icon("delete")}
-                                    </button>
+                                  <td>
+                                    <div class="dynamic-actions">
+                                      <button
+                                        aria-label="Inspect ${entity.name}"
+                                        title="Resource attributes"
+                                        ?disabled=${view.busy}
+                                        @click=${() => this.#open(undefined, { entity, row })}
+                                      >
+                                        ${icon("eye")}
+                                      </button>
+                                      <button
+                                        aria-label="Edit ${entity.name}"
+                                        ?disabled=${view.busy || !this.#can("update", entity, row)}
+                                        @click=${() => this.#open({ entity, row })}
+                                      >
+                                        ${icon("edit")}
+                                      </button>
+                                      <button
+                                        class="delete-action"
+                                        aria-label="Delete ${entity.name}"
+                                        ?disabled=${view.busy || (entity.table === "users" && row.id === view.user?.id)
+                                        || !this.#can("delete", entity, row)}
+                                        @click=${() => this.#open({ entity, row, remove: true })}
+                                      >
+                                        ${icon("delete")}
+                                      </button>
+                                    </div>
                                   </td>
                                 </tr>`,
                           )}
