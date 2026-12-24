@@ -15,9 +15,18 @@ export type RecordPredicate = (alias: string, offset: number) => {
   params: unknown[];
 };
 
-type PermissionPredicates = Record<"update" | "delete", RecordPredicate>;
+type FieldPermissionAction = "read" | "update";
+type PermissionPredicates = Record<FieldPermissionAction, {
+  allowed: RecordPredicate;
+  defaultFieldAllowed: RecordPredicate;
+  fields: Record<string, RecordPredicate>;
+}> & { delete: { allowed: RecordPredicate } };
 export type RowWithPermissions = Row & {
-  $permissions?: Record<"update" | "delete", boolean>;
+  $permissions?: Record<FieldPermissionAction, {
+    allowed: boolean;
+    defaultFieldAllowed: boolean;
+    fields: Record<string, boolean>;
+  }> & { delete: boolean };
 };
 
 export class AggregateRootUnavailableError extends Error {
@@ -224,11 +233,27 @@ function selectFields(
 ): string {
   const fields = [`${quote(alias)}.*`];
   if (permissions) {
-    const update = permissions.update(alias, params.length);
-    params.push(...update.params);
-    const remove = permissions.delete(alias, params.length);
-    params.push(...remove.params);
-    fields.push(`jsonb_build_object('update', COALESCE((${update.sql}), false), 'delete', COALESCE((${remove.sql}), false)) AS "$permissions"`);
+    const entries = Object.entries(permissions).map(([action, permission]) => {
+      const allowed = permission.allowed(alias, params.length);
+      params.push(...allowed.params);
+      const allowedSql = `COALESCE((${allowed.sql}), false)`;
+      if (!("fields" in permission)) return `'${action}', ${allowedSql}`;
+
+      const defaultField = permission.defaultFieldAllowed === permission.allowed
+        ? allowed
+        : permission.defaultFieldAllowed(alias, params.length);
+      if (defaultField !== allowed) params.push(...defaultField.params);
+      const overrides = Object.entries(permission.fields).map(([field, predicate]) => {
+        const condition = predicate(alias, params.length);
+        params.push(...condition.params, field);
+        return `($${params.length}::text, COALESCE((${condition.sql}), false))`;
+      });
+      const granted = overrides.length
+        ? `(SELECT jsonb_object_agg(field, allowed) FROM (VALUES ${overrides.join(", ")}) AS "__field_permissions"(field, allowed))`
+        : "'{}'::jsonb";
+      return `'${action}', jsonb_build_object('allowed', ${allowedSql}, 'defaultFieldAllowed', COALESCE((${defaultField.sql}), false), 'fields', ${granted})`;
+    });
+    fields.push(`jsonb_build_object(${entries.join(", ")}) AS "$permissions"`);
   }
 
   const nextPath = [...path, entityType.table];

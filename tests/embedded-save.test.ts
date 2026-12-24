@@ -145,7 +145,10 @@ describe("Embedded save", () => {
     expect(await service.list("Project")).toEqual([expect.objectContaining({
       id: "atlas",
       members: expect.arrayContaining([expect.objectContaining(key)]),
-      $permissions: { update: true, delete: false },
+      $permissions: expect.objectContaining({
+        update: expect.objectContaining({ allowed: true }),
+        delete: false,
+      }),
     })]);
     expect(await service.get("User", { id: "maya" })).toMatchObject({
       memberships: expect.arrayContaining([expect.objectContaining({ userId: "maya" })]),

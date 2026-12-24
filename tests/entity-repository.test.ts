@@ -119,14 +119,21 @@ describe("Entity repository", () => {
   it("finds records with optional filters and selects permission flags with the correct parameters", async () => {
     await using fixture = await setup();
     const { entity, repository } = fixture;
-    const permissions = { update: tenantIs("a"), delete: tenantIs("b") };
+    const read = () => ({ sql: "true", params: [] });
+    const update = tenantIs("a");
+    const remove = tenantIs("b");
+    const permissions = {
+      read: { allowed: read, defaultFieldAllowed: read, fields: {} },
+      update: { allowed: update, defaultFieldAllowed: () => ({ sql: "false", params: [] }), fields: { title: update } },
+      delete: { allowed: remove },
+    };
 
     expect(await repository.find(entity, { id: "one" })).toMatchObject({ id: "one" });
     expect(await repository.find(entity, { id: "one" }, tenantIs("b"))).toBeUndefined();
     expect(await repository.find(entity, { id: "one" }, tenantIs("a"), permissions))
-      .toMatchObject({ id: "one", $permissions: { update: true, delete: false } });
+      .toMatchObject({ id: "one", $permissions: { read: { allowed: true, defaultFieldAllowed: true, fields: {} }, update: { allowed: true, defaultFieldAllowed: false, fields: { title: true } }, delete: false } });
     expect(await repository.list(entity, tenantIs("b"), permissions))
-      .toEqual([expect.objectContaining({ id: "two", $permissions: { update: false, delete: true } })]);
+      .toEqual([expect.objectContaining({ id: "two", $permissions: { read: { allowed: true, defaultFieldAllowed: true, fields: {} }, update: { allowed: false, defaultFieldAllowed: false, fields: { title: false } }, delete: true } })]);
   });
 
   it("binds composite references and prohibits changing any embedded foreign key", async () => {

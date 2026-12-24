@@ -1,5 +1,6 @@
 import type { AnyAbility } from "@casl/ability";
-import { rulesToAST } from "@casl/ability/extra";
+import { rulesToCondition } from "@casl/ability/extra";
+import { buildAnd, buildOr, CompoundCondition, type Condition } from "@ucast/core";
 import type { RelationMetadata } from "@ucast/sql";
 import { allInterpreters, createSqlInterpreter, pg } from "@ucast/sql";
 import type { Action, ResourceType, ScenarioId, Value } from "../../app/domain";
@@ -18,16 +19,27 @@ export function accessibleBy(
   action: Action,
   type: ResourceType,
   entitySchema: EntitySchema,
-  options: { alias?: string; offset?: number } = {},
+  options: { alias?: string; offset?: number; field?: string; defaultFieldOnly?: boolean } = {},
 ) {
   const entity = entitySchema.getEntityType(type);
   if (!entity) throw new Error(`Unknown entity type "${type}".`);
 
   const target = ruleTarget(scenario, action, type);
-  const ast = rulesToAST(ability, target.action, target.type);
-  if (!ast) return { sql: "0 = 1", params: [], ast };
+  const applicableRules = ability.rulesFor(target.action, target.type, options.field);
+  const rules = options.defaultFieldOnly
+    ? applicableRules.filter(rule => !rule.fields)
+    : applicableRules;
+  const ast = rulesToCondition<AnyAbility, Condition, Condition>(
+    rules,
+    (rule) => {
+      if (!rule.ast) throw new Error(`Ability rule "${JSON.stringify(rule)}" does not have "ast" property. So, cannot be used to generate AST`);
+      return rule.inverted ? new CompoundCondition("not", [rule.ast]) : rule.ast;
+    },
+    { and: buildAnd, or: buildOr, empty: () => buildAnd([]) },
+  );
+  if (!ast) return { sql: "0 = 1", params: [], ast, rules };
   if (ast.operator === "and" && Array.isArray(ast.value) && ast.value.length === 0) {
-    return { sql: "1 = 1", params: [], ast };
+    return { sql: "1 = 1", params: [], ast, rules };
   }
   const [sql, params] = toSQLWhere(ast, {
     ...pg,
@@ -42,7 +54,7 @@ export function accessibleBy(
       },
     },
   });
-  return { sql, params: params as Value[], ast };
+  return { sql, params: params as Value[], ast, rules };
 }
 
 function relationsFor(entitySchema: EntitySchema, type: string): Record<string, RelationMetadata> {

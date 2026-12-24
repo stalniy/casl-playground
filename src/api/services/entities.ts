@@ -23,10 +23,34 @@ export function entitiesService(
     return auth.check(ability, action, entity.name, row);
   }
 
-  const permissions = (name: string) => ({
-    update: auth.accessibleBy(ability, "update").ofType(name),
-    delete: auth.accessibleBy(ability, "delete").ofType(name),
-  });
+  function permissions(entity: EntityType) {
+    const paths = entitySchema.getFieldPaths(entity);
+    const forAction = (action: Action) => {
+      const predicate = auth.accessibleBy(ability, action);
+      const allowed = predicate.ofType(entity.name);
+      const target = ruleTarget(auth.scenario, action, entity.name);
+      const fieldRules = auth.scenario === "claims"
+        ? []
+        : ability.possibleRulesFor(target.action, target.type).filter(rule => rule.fields);
+      const affectedPaths = paths.filter(field =>
+        fieldRules.some(rule => rule.matchesField(field)));
+      return {
+        allowed,
+        defaultFieldAllowed: fieldRules.some(rule => !rule.inverted)
+          ? predicate.ofType(entity.name, { defaultFieldOnly: true })
+          : allowed,
+        fields: Object.fromEntries(affectedPaths.map(field => [
+          field,
+          predicate.ofType(entity.name, { field }),
+        ])),
+      };
+    };
+    return {
+      read: forAction("read"),
+      update: forAction("update"),
+      delete: { allowed: auth.accessibleBy(ability, "delete").ofType(entity.name) },
+    };
+  }
 
   function aggregateRoot(name: string) {
     const entity = entitySchema.getEntityTypeOrThrow(name);
@@ -52,7 +76,7 @@ export function entitiesService(
       return entityRepository.list(
         entityType,
         auth.accessibleBy(ability, "read").ofType(entityType.name),
-        permissions(entityType.name),
+        permissions(entityType),
         columnFilters,
       );
     },
@@ -68,7 +92,7 @@ export function entitiesService(
         entityType,
         key,
         auth.accessibleBy(ability, "read").ofType(entityType.name),
-        permissions(entityType.name),
+        permissions(entityType),
       );
       if (!row) throw new HTTPException(403, { message: "Read denied." });
       return row;

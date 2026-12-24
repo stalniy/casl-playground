@@ -108,10 +108,18 @@ describe("Authorization", () => {
             expect.objectContaining({
               id: project.id,
               members: project.memberships,
-              $permissions: { update: allowed("update", project), delete: allowed("delete", project) },
+              $permissions: {
+                read: { allowed: true, defaultFieldAllowed: true, fields: {} },
+                update: {
+                  allowed: allowed("update", project),
+                  defaultFieldAllowed: allowed("update", project),
+                  fields: {},
+                },
+                delete: allowed("delete", project),
+              },
             }))));
           await expect(service.list("ProjectMembership")).rejects.toMatchObject({ status: 400 });
-          expect(trace.authorization).toHaveLength(3);
+          expect(trace.authorization).toHaveLength(4);
           expect(trace.authorization.every(check => check.subject === "Project")).toBe(true);
         }
       });

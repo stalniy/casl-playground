@@ -1024,7 +1024,11 @@ ${JSON.stringify(this.#inspectAttributes(this.inspected.entity, this.inspected.r
                         >${this.error}</p>`
                       : nothing}
                     <div class="dialog-actions">
-                      <button class="btn" type="button" @click=${() => this.#close()}>Cancel</button>
+                      <button
+                        class="btn"
+                        type="button"
+                        @click=${() => this.#close()}
+                      >Cancel</button>
                       <button
                         class="btn ${this.mutation.remove ? "danger" : "primary"}"
                         ?disabled=${this.saving || (!this.mutation.remove

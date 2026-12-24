@@ -35,6 +35,17 @@ export class EntitySchema {
     return z.strictObject(fields);
   }
 
+  getFieldPaths(entityType: EntityType, ancestors: string[] = []): string[] {
+    const path = [...ancestors, entityType.table];
+    const fields = entityType.columns.map(column => column.name);
+    for (const embedding of entityType.embeddings ?? []) {
+      const child = this.getEntityTypeOrThrow(embedding.entityTypeName);
+      if (path.includes(child.table)) continue;
+      fields.push(...this.getFieldPaths(child, path).map(field => `${embedding.field}.${field}`));
+    }
+    return fields;
+  }
+
   isEmbeddedEntity(name: string): boolean {
     return this.#embeddedEntityTypes.has(name);
   }
