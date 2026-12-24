@@ -19,6 +19,7 @@ describe(AuthorizationDrafts.name, () => {
     const drafts = new AuthorizationDrafts({
       scope: () => scope,
       ready: () => true,
+      canSave: () => true,
       request,
       applied,
       update: vi.fn(),

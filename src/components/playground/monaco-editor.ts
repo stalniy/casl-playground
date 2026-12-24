@@ -79,6 +79,10 @@ export abstract class MonacoEditor extends LitElement {
   protected lockedLines(): number[] { return []; }
   protected declarations(): string { return ""; }
 
+  protected typeScriptValidation(value: string, declarations: string) {
+    return this.#editor?.validationFor(value, declarations) ?? "pending";
+  }
+
   #effectiveTheme(): "light" | "dark" {
     return this.theme === "auto" ? (this.#scheme.matches ? "dark" : "light") : this.theme;
   }
@@ -110,6 +114,7 @@ export abstract class MonacoEditor extends LitElement {
           this.#languageError = `TypeScript hints unavailable: ${message}`;
           this.requestUpdate();
         },
+        () => this.dispatchEvent(new Event("validation-change")),
         this.language,
       );
       this.#editor.restrictEditing(this.lockedLines());

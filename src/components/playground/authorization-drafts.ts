@@ -12,6 +12,7 @@ type Presentation = EntitySchema & Pick<
 interface Host {
   scope: () => string;
   ready: () => boolean;
+  canSave: (source: string) => boolean;
   request: (draft: RequestDraft, operation: string) => Promise<Response>;
   applied: (response: Response, restore: boolean) => Promise<void>;
   update: () => void;
@@ -108,6 +109,7 @@ export class AuthorizationDrafts {
   async #save(restore = false) {
     if (!this.host.ready() || this.busy) return;
     const submittedSource = this.#draft;
+    if (!restore && (!this.dirty || !this.host.canSave(submittedSource))) return;
     const token = Symbol();
     this.#operation = token;
     this.#restoring = restore;

@@ -55,6 +55,33 @@ export default defineConfig({
         source: `/*\n  Content-Security-Policy: ${contentSecurityPolicy}\n`,
       });
     },
+  }, {
+    name: "pglite-preload",
+    apply: "build",
+    transformIndexHtml: {
+      order: "post",
+      handler(_html, { path, bundle }) {
+        if (path !== "/index.html" || !bundle) return;
+
+        return ["pglite.wasm", "pglite.data"].map((name) => {
+          const asset = Object.values(bundle).find(
+            item => item.type === "asset" && item.names.includes(name),
+          );
+          if (!asset) throw new Error(`Missing PGlite asset: ${name}`);
+
+          return {
+            tag: "link",
+            injectTo: "head-prepend",
+            attrs: {
+              rel: "preload",
+              as: "fetch",
+              crossorigin: "anonymous",
+              href: `./${asset.fileName}`,
+            },
+          };
+        });
+      },
+    },
   }],
   server: {
     headers: {
