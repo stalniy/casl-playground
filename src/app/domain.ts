@@ -50,6 +50,10 @@ export interface Embedding {
   table: string;
   foreignKeys: number[];
 }
+export interface FieldBinding {
+  column: string;
+  userField: keyof Identity;
+}
 export interface EntityType {
   name: string;
   table: string;
@@ -60,6 +64,7 @@ export interface EntityType {
   foreignKeys: ForeignKey[];
   comment?: string | null;
   embeddings?: Embedding[];
+  bindings?: FieldBinding[];
 }
 export interface EntitySchema {
   entities: EntityType[];

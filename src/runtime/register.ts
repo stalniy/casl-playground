@@ -110,7 +110,7 @@ export async function connectRuntime(config: RuntimeConfig) {
   const previousController = container.controller;
   const registration = await next;
   if (registration.active && !registration.installing && !registration.waiting)
-    await registration.update();
+    await registration.update().catch(error => console.error("Unable to update registration:", error));
   const worker = registration.installing ?? registration.waiting ?? registration.active;
   await waitForController(
     container,

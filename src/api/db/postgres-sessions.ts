@@ -3,6 +3,7 @@ import { defaultSeeds } from "../services/seeds/default-data";
 import { initializePostgresDb, postgresDefaultSql } from "./postgres-schema";
 import { replaceModel, validateDraft } from "../services/model";
 import { SessionCache } from "../services/session-cache";
+import { openDatabase } from "./createDbAdapter";
 
 interface Session {
   db: PGlite;
@@ -12,16 +13,16 @@ interface Session {
 export class PostgresSessions {
   readonly #openDatabases = new Map<string, Promise<Session>>();
   readonly #failedPersistence = new Set<string>();
+  readonly #openDb: typeof openDatabase;
 
   constructor(
-    private readonly openDatabase: (
-      session: string,
-      reportPersistence: (persisted: boolean) => void,
-    ) => Promise<PGlite> = () => PGlite.create(),
-  ) {}
+    openDb: typeof openDatabase = openDatabase,
+  ) {
+    this.#openDb = openDb;
+  }
 
   async #open(session: string): Promise<Session> {
-    const db = await this.openDatabase(session, (persisted) => {
+    const db = await this.#openDb(session, (persisted) => {
       if (persisted) this.#failedPersistence.delete(session);
       else this.#failedPersistence.add(session);
     });

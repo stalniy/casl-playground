@@ -3,6 +3,13 @@ import { recordKey } from "../../utils";
 
 type ListRecords = (entity: EntityType, filters?: URLSearchParams) => Promise<Row[]>;
 
+export function managedFields(entity: EntityType, bound?: ForeignKey) {
+  return new Set([
+    ...(bound?.columns ?? []),
+    ...(entity.bindings?.map(binding => binding.column) ?? []),
+  ]);
+}
+
 export function matchesReference(fk: ForeignKey, row: Row, target: EntityType, candidate: Row) {
   return fk.columns.every((column, i) =>
     row[column] != null && row[column] === candidate[fk.targetColumns[i] || target.key[i]]);
@@ -81,8 +88,9 @@ export async function loadFormRecords(
 ) {
   const targets = new Set<EntityType>();
   function visit(type: EntityType, path: string[], bound?: ForeignKey) {
+    const managed = managedFields(type, bound);
     for (const fk of type.foreignKeys) {
-      if (fk.id === bound?.id) continue;
+      if (fk.columns.every(column => managed.has(column))) continue;
       const target = schema.rootEntityTypes.find(item => item.table === fk.target);
       if (target) targets.add(target);
     }

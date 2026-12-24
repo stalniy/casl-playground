@@ -1,6 +1,5 @@
 import { PGlite, type Results, type Transaction } from "@electric-sql/pglite";
 import { pgDump } from "@electric-sql/pglite-tools/pg_dump";
-import { HTTPException } from "hono/http-exception";
 import type { ExecutionTrace, SqlTrace } from "../trace";
 import { Value } from "../../app/domain";
 
@@ -77,18 +76,6 @@ export function createDbAdapter(
   return adapter;
 }
 
-export async function databaseMutation<T>(work: () => Promise<T>) {
-  try {
-    return await work();
-  }
-  catch (error) {
-    if (error instanceof HTTPException) throw error;
-    throw new HTTPException(400, {
-      message: error instanceof Error ? error.message : String(error),
-    });
-  }
-}
-
 export interface DbAdapter {
   query<T extends Record<string, unknown> = Record<string, unknown>>(
     sql: string,
@@ -96,4 +83,36 @@ export interface DbAdapter {
   ): Promise<Results<T>>;
   transaction<T>(work: (adapter: DbAdapter) => Promise<T>): Promise<T>;
   dump(): Promise<string>;
+}
+
+export async function openDatabase(
+  session: string,
+  reportPersistence: (persisted: boolean) => void,
+): Promise<PGlite> {
+  const dataDir = `idb://casl-playground-${session}`;
+  let db: PGlite;
+  try {
+    db = await PGlite.create(dataDir);
+  }
+  catch (error) {
+    console.warn("Could not open IndexedDB persistence", error);
+    reportPersistence(false);
+    return PGlite.create();
+  }
+
+  const syncToFs = db.syncToFs.bind(db);
+  let persisted = true;
+  db.syncToFs = async () => {
+    try {
+      await syncToFs();
+      persisted = true;
+      reportPersistence(true);
+    }
+    catch (error) {
+      if (persisted) console.warn("Could not persist the PostgreSQL database to IndexedDB", error);
+      persisted = false;
+      reportPersistence(false);
+    }
+  };
+  return db;
 }

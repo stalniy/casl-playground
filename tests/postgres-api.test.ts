@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { readResponse } from "../src/app/client";
-import { createApi } from "../src/api/routes";
+import { createApi } from "../src/api/createApi";
 import { registerEntities } from "../src/api/routes/entities";
 import type { Environment } from "../src/api/context";
 import { PostgresSessions } from "../src/api/db/postgres-sessions";
@@ -104,11 +104,12 @@ describe("PostgreSQL API", () => {
       action: "create",
       data: {
         name: "New",
-        tenantId: "tenant-1",
       },
     });
     expect(created.status, await created.clone().text()).toBe(200);
-    const generated = (await created.json()).id;
+    const createdWorkspace = await created.json();
+    expect(createdWorkspace.tenantId).toBe("tenant-1");
+    const generated = createdWorkspace.id;
     expect(generated).toMatch(/^[a-f0-9-]{36}$/);
     const explicit = await request("/entities/Workspace", "PUT", {
       action: "create",

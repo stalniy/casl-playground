@@ -1,7 +1,7 @@
 import type { PGlite, Transaction } from "@electric-sql/pglite";
-import type { Column, EntityType, ForeignKey } from "../../app/domain";
+import type { Column, EntityType, ForeignKey, Identity } from "../../app/domain";
 
-import { parseEmbeddings } from "../db/embeddings";
+import { parseTableMetadata } from "../db/parseTableMetadata";
 import { EntitySchema } from "../domain/entity-schema";
 
 export async function findEntitySchema(db: PGlite | Transaction): Promise<EntitySchema> {
@@ -124,7 +124,7 @@ export async function findEntitySchema(db: PGlite | Transaction): Promise<Entity
       "The built-in users table must retain its identity fields and primary key.",
     );
   }
-  parseEmbeddings(entityTypes);
+  parseTableMetadata(entityTypes);
 
   return new EntitySchema(entityTypes);
 }
@@ -148,7 +148,7 @@ function entityName(table: string) {
   return /^[A-Za-z]/.test(name) ? name : `Entity${name}`;
 }
 
-const EXPECTED_USER_COLUMNS = ["id", "name", "role", "tenantId"];
+const EXPECTED_USER_COLUMNS: ReadonlyArray<keyof Identity> = ["id", "name", "role", "tenantId"];
 function isValidUserEntityType(entityType: EntityType | undefined) {
   return entityType
     && entityType.key.length === 1

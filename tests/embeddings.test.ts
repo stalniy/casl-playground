@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { parseEmbeddings } from "../src/api/db/embeddings";
+import { parseTableMetadata } from "../src/api/db/parseTableMetadata";
 import type { EntityType } from "../src/app/domain";
 
-describe(parseEmbeddings, () => {
+describe(parseTableMetadata, () => {
   function entities(comment: string): EntityType[] {
     return [
       { name: "Parent", table: "parents", comment, key: ["id"], columns: [{ name: "id", type: "text", notNull: true, primaryKey: 1, defaultValue: null, enumValues: null }], foreignKeys: [] },
@@ -18,7 +18,7 @@ describe(parseEmbeddings, () => {
 
   it("resolves only declared embeddings with SQL identifier case and escape rules", () => {
     const model = entities("Description @embed(CHILDREN as MEMBERS, \"Quoted\"\"Child\" as \"Mixed Alias\") more text");
-    parseEmbeddings(model);
+    parseTableMetadata(model);
     expect(model[0].embeddings).toEqual([
       { field: "members", entityTypeName: "Child", table: "children", foreignKeys: [1, 2] },
       { field: "Mixed Alias", entityTypeName: "Quoted", table: "Quoted\"Child", foreignKeys: [3] },
@@ -41,18 +41,18 @@ describe(parseEmbeddings, () => {
     "@embed(children as members) @embed(children as other)",
     "@embed(parents as members)",
   ])("rejects invalid declarations with parent and entry diagnostics: %s", (comment) => {
-    expect(() => parseEmbeddings(entities(comment))).toThrow(/Invalid @embed on parents:/);
+    expect(() => parseTableMetadata(entities(comment))).toThrow(/Invalid @embed on parents:/);
   });
 
   it("leaves unannotated parents without embedded collections", () => {
     const model = entities("Description only");
-    parseEmbeddings(model);
+    parseTableMetadata(model);
     expect(model[0].embeddings).toEqual([]);
   });
 
   it("allows declaration markers inside quoted identifiers", () => {
     const model = entities("@embed(children as \"@embed\")");
-    parseEmbeddings(model);
+    parseTableMetadata(model);
     expect(model[0].embeddings?.[0].field).toBe("@embed");
   });
 });

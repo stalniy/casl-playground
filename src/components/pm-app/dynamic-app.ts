@@ -16,7 +16,7 @@ import { sharedStyles, panelStyles, dialogStyles } from "../shared/styles";
 import { icon } from "../shared/icon";
 import { recordTitle } from "./record-title";
 import { RecordForm, fieldName, inputValue, type FormNode } from "./record-form";
-import { loadFormRecords, matchesReference } from "./references";
+import { loadFormRecords, managedFields, matchesReference } from "./references";
 
 type Mutation = { entity: EntityType; row?: Row; remove?: boolean };
 export interface DynamicView extends EntitySchema {
@@ -359,12 +359,13 @@ export class DynamicApp extends LitElement {
     const editable = this.#formEditable;
     const view = this.view!;
     const grouped = new Set(entity.foreignKeys.flatMap(fk => fk.columns));
+    const managed = managedFields(entity, node.bound);
     return html`<fieldset
         ?disabled=${!editable}
         aria-label=${`${entity.name} fields`}
         aria-describedby=${this.error.includes(`${entity.name}:`) ? "form-error" : nothing}
       >${entity.columns
-        .filter(column => !grouped.has(column.name)
+        .filter(column => !managed.has(column.name) && !grouped.has(column.name)
           && !(!row && entity.key.length === 1 && entity.key[0] === "id"
             && column.name === "id" && column.defaultValue !== null))
         .map(
@@ -400,30 +401,33 @@ export class DynamicApp extends LitElement {
               </label>`,
         )}
         ${entity.foreignKeys.map((fk) => {
+          const visibleColumns = fk.columns.filter(column => !managed.has(column));
+          if (!visibleColumns.length) return nothing;
           const target = findTarget(view.entities, fk);
           if (!target) return nothing;
-          const parent = fk.id === node.bound?.id ? node.parent?.row : undefined;
-          const options = fk.id === node.bound?.id
-            ? parent ? [parent] : []
-            : this.formRecords?.[target.table] ?? [];
-          const selectedValues = parent
-            ? fk.targetColumns.map(field => parent[field])
-            : fk.columns.map(field => row?.[field]);
+          const options = (this.formRecords?.[target.table] ?? []).filter(candidate =>
+            (entity.bindings ?? []).every(({ column, userField }) => {
+              const index = fk.columns.indexOf(column);
+              const value = row ? row[column] : view.user?.[userField];
+              return index === -1
+                || candidate[fk.targetColumns[index]] === value;
+            }));
+          const selectedValues = fk.columns.map(field => row?.[field]);
           const restricted
             = row
               && fk.columns.every(field => row[field] != null)
               && !options.some(candidate =>
                 matchesReference(fk, row, target, candidate));
           return html`<label
-            >${fk.columns.join(", ")} → ${target.name}${fk.id === node.bound?.id ? " (enclosing parent)" : ""}
+            >${visibleColumns.join(", ")} → ${target.name}
               <select
                 name=${fieldName(node, `fk:${fk.id}`)}
-                ?disabled=${fk.id === node.bound?.id || (!!row && fk.columns.some(field => entity.key.includes(field)))}
-                ?required=${fk.columns.some(
+                ?disabled=${!!row && fk.columns.some(field => entity.key.includes(field))}
+                ?required=${visibleColumns.some(
                   field => entity.columns.find(column => column.name === field)?.notNull,
                 )}
               >
-                <option value="">${fk.id === node.bound?.id && !parent && !row ? "Assigned on save" : "None"}</option>
+                <option value="">None</option>
                 ${restricted
                   ? html`<option
                       value="__preserve"

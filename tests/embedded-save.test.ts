@@ -25,7 +25,7 @@ describe("Embedded save", () => {
         else builder.can("manage", "all");
         const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
         const service = entitiesService(
-          entityRepository(createDbAdapter(db, trace), model),
+          entityRepository(createDbAdapter(db, trace), model, defaultSeeds.users[0]),
           model,
           builder.build(),
           traceAuthorization("rebac", trace, model),
@@ -52,6 +52,44 @@ describe("Embedded save", () => {
   function project(name: string): CreateRecordDraft {
     return { action: "create", data: { name, tenantId: "tenant-1", workspaceId: "platform", status: "active" } };
   }
+
+  it("binds actor and parent fields without accepting conflicting values", async () => {
+    await using fixture = await setup();
+    const { db, context, section } = fixture;
+    const { service } = context(({ can }) => {
+      can("create", "Project", { tenantId: "tenant-1" });
+      can("update", "Project");
+    });
+    const created = await service.save("Project", {
+      action: "create",
+      data: { name: "Bound", workspaceId: "platform", status: "active" },
+      children: [section("projects", [
+        { action: "create", data: { userId: "maya" } },
+      ])],
+    });
+    expect(created).toMatchObject({
+      tenantId: "tenant-1",
+      members: [{ projectId: created.id, userId: "maya", tenantId: "tenant-1" }],
+    });
+    await expect(service.save("Project", {
+      action: "create",
+      data: { name: "Spoofed", tenantId: "tenant-2", workspaceId: "platform", status: "active" },
+    })).rejects.toThrow("Bound field \"tenantId\"");
+    await expect(service.save("Project", {
+      action: "update",
+      key: { id: "atlas" },
+      data: { tenantId: "tenant-2" },
+    })).rejects.toThrow("Bound field \"tenantId\"");
+    await expect(service.save("Project", {
+      action: "update",
+      key: { id: "orbit-launch" },
+      data: { name: "Changed" },
+      children: [section("projects", [{ action: "create", data: { userId: "alice" } }])],
+    })).rejects.toThrow("Bound field \"tenantId\"");
+    expect((await db.query("SELECT name FROM projects WHERE id = 'orbit-launch'")).rows)
+      .toEqual([{ name: "Orbit Launch" }]);
+    expect((await db.query("SELECT name FROM projects WHERE name = 'Spoofed'")).rows).toEqual([]);
+  });
 
   it("binds generated parent keys and applies child defaults with parent create permission", async () => {
     await using fixture = await setup();
@@ -313,7 +351,7 @@ describe("Embedded save", () => {
       const recursiveModel = await findEntitySchema(recursive);
       const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
       const service = entitiesService(
-        entityRepository(createDbAdapter(recursive, trace), recursiveModel),
+        entityRepository(createDbAdapter(recursive, trace), recursiveModel, defaultSeeds.users[0]),
         recursiveModel,
         createMongoAbility([{ action: "create", subject: "Workspace" }]),
         traceAuthorization("rebac", trace, recursiveModel),
@@ -356,7 +394,11 @@ describe("Embedded save", () => {
         project_memberships: { $elemMatch: { userId: "alice", projectId: "atlas" } },
       } } });
       const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
-      const records = entityRepository(createDbAdapter(database, trace), dataModel);
+      const records = entityRepository(
+        createDbAdapter(database, trace),
+        dataModel,
+        defaultSeeds.users[0],
+      );
       const ability = builder.build();
       const auth = traceAuthorization("rebac", trace, dataModel);
       const service = entitiesService(records, dataModel, ability, auth);

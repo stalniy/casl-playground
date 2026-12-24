@@ -46,7 +46,7 @@ async function requestServices(
     ability,
     users,
     entities: entitiesService(
-      entityRepository(dbAdapter, cache.entitySchema),
+      entityRepository(dbAdapter, cache.entitySchema, user),
       cache.entitySchema,
       ability,
       auth,

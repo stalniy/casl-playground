@@ -79,9 +79,7 @@ export class RecordForm {
   );
 
   enclosingProject = () => this.group("New ProjectMembership")
-    .element(By.role("combobox", { name: "projectId → Project (enclosing parent)", exact: true }));
-
-  enclosingProjectValue = () => Value.of(this.enclosingProject());
+    .element(By.role("combobox", { name: "projectId → Project", exact: true }));
 
   membershipProject = () => this.group("memberships")
     .elements(By.role("combobox", { name: "projectId → Project", exact: true })).first();
@@ -93,7 +91,7 @@ export class RecordForm {
         .where(Value.of(PageElement.located(By.role("combobox", {
           name: "projectId → Project",
           exact: true,
-        }))), equals(JSON.stringify([projectId])))
+        }))), equals(JSON.stringify([projectId, "tenant-1"])))
         .first().element(By.role("combobox", { name: "role", exact: true }))),
     );
 

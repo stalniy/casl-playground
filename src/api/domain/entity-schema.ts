@@ -1,6 +1,6 @@
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
-import type { Column, EntityType, Row, Value } from "../../app/domain";
+import type { Column, EntityType, Identity, Row, Value } from "../../app/domain";
 
 export class EntitySchema {
   readonly #entityTypes: EntityType[];
@@ -98,10 +98,31 @@ function sameKeyValue(left: unknown, right: unknown) {
 
 export function updateValues(entityType: EntityType, current: Row, data: Row, embedded: boolean) {
   assertUnchangedKeys(entityType, current, data, embedded);
+  assertUnchangedBindings(entityType, current, data);
   const immutable = immutableFields(entityType, embedded);
+  for (const binding of entityType.bindings ?? []) immutable.add(binding.column);
   return Object.fromEntries(entityFields(entityType, data)
     .filter(field => !immutable.has(field))
     .map(field => [field, data[field]]));
+}
+
+export function assertUnchangedBindings(entityType: EntityType, expected: Row, data: Row) {
+  for (const { column } of entityType.bindings ?? []) {
+    if (column in data && expected[column] !== data[column]) {
+      throw new Error(`${entityType.name}: Bound field "${column}" cannot be changed.`);
+    }
+  }
+}
+
+export function boundCreateValues(entityType: EntityType, data: Row, user?: Identity): Row {
+  const bindings = entityType.bindings ?? [];
+  if (!bindings.length) return data;
+  if (!user) throw new Error(`${entityType.name}: Field bindings require an acting user.`);
+  const values = Object.fromEntries(
+    bindings.map(({ column, userField }) => [column, user[userField]]),
+  );
+  assertUnchangedBindings(entityType, values, data);
+  return { ...data, ...values };
 }
 
 function columnSchema(column: Column): z.ZodType<Value> {

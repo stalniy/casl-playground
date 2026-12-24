@@ -33,12 +33,14 @@ function reference(
 }
 
 function setup() {
-  const project = entity("Project", "projects", ["id", "name"]);
+  const project = entity("Project", "projects", ["id", "name", "tenantId"]);
+  project.bindings = [{ column: "tenantId", userField: "tenantId" }];
   project.embeddings = [
     { field: "members", entityTypeName: "ProjectMembership", table: "project_memberships", foreignKeys: [1] },
     { field: "notes", entityTypeName: "Note", table: "notes", foreignKeys: [1, 2] },
   ];
-  const membership = entity("ProjectMembership", "project_memberships", ["projectId", "userId", "audit"], ["projectId", "userId"]);
+  const membership = entity("ProjectMembership", "project_memberships", ["projectId", "userId", "audit", "tenantId"], ["projectId", "userId"]);
+  membership.bindings = [{ column: "tenantId", userField: "tenantId" }];
   membership.foreignKeys = [
     reference(1, ["projectId"], "projects"),
     reference(2, ["audit"], "audit_entries", ["code"]),
@@ -62,9 +64,11 @@ function setup() {
     projects: [{
       id: "atlas",
       name: "Atlas API",
+      tenantId: "tenant-1",
       members: [{
         projectId: "atlas",
         userId: "alice",
+        tenantId: "tenant-1",
         audit: null,
         history: [{ code: "entry", projectId: "atlas", userId: "alice", previous: null }],
       }],
@@ -140,6 +144,7 @@ describe(DynamicApp.name, () => {
     await expect.element(screen.getByRole("navigation", { name: "Entities" }).getByRole("button", { name: /ProjectMembership/ })).not.toBeInTheDocument();
     await screen.getByRole("button", { name: "Edit Project", exact: true }).click();
     const dialog = screen.getByRole("dialog");
+    await expect.element(dialog.getByRole("textbox", { name: "tenantId" })).not.toBeInTheDocument();
     await expect.element(dialog.getByRole("group", { name: "notes (source)", exact: true }))
       .toBeVisible();
     await expect.element(dialog.getByRole("group", { name: "notes (target)", exact: true }))
@@ -151,19 +156,39 @@ describe(DynamicApp.name, () => {
       .not.toBeInTheDocument();
     const existing = dialog.getByRole("group", { name: "AuditEntry fields", exact: true });
     await expect.element(existing.getByRole("combobox", { name: /projectId, userId → ProjectMembership/ }))
-      .toBeDisabled();
+      .not.toBeInTheDocument();
     await expect.element(existing.getByRole("combobox", { name: "previous → AuditEntry" }))
       .toBeEnabled();
     await dialog.getByRole("button", { name: "Add AuditEntry", exact: true }).click();
     const added = dialog.getByRole("group", { name: "New AuditEntry", exact: true });
     const parent = added.getByRole("combobox", { name: /projectId, userId → ProjectMembership/ });
-    await expect.element(parent).toHaveValue("[\"atlas\",\"alice\"]");
-    await expect.element(parent).toBeDisabled();
+    await expect.element(parent).not.toBeInTheDocument();
     await expect.element(added.getByRole("group", { name: "recursive", exact: true }))
       .not.toBeInTheDocument();
     const dialogElement = dialog.element();
     await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect.element(dialogElement).not.toBeVisible();
     expect(request).not.toHaveBeenCalled();
+  });
+
+  it("omits identity and enclosing parent fields in new record forms and drafts", async () => {
+    using fixture = setup();
+    const { screen, request } = fixture;
+    await screen.getByRole("button", { name: "New Project", exact: true }).click();
+    const dialog = screen.getByRole("dialog");
+    await dialog.getByRole("textbox", { name: "name", exact: true }).fill("New project");
+    await dialog.getByRole("button", { name: "Add ProjectMembership", exact: true }).click();
+    const member = dialog.getByRole("group", { name: "New ProjectMembership", exact: true });
+    await expect.element(member.getByRole("combobox", { name: "projectId → Project" }))
+      .not.toBeInTheDocument();
+    await expect.element(dialog.getByRole("textbox", { name: "tenantId" })).not.toBeInTheDocument();
+    await member.getByRole("textbox", { name: "userId", exact: true }).fill("alice");
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    expect(request).toHaveBeenCalledOnce();
+    const draft = JSON.parse(request.mock.calls[0][0].body!);
+    expect(draft.data).not.toHaveProperty("tenantId");
+    expect(draft.children[0].operations[0].data).toMatchObject({ userId: "alice" });
+    expect(draft.children[0].operations[0].data).not.toHaveProperty("projectId");
+    expect(draft.children[0].operations[0].data).not.toHaveProperty("tenantId");
   });
 });

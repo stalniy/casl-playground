@@ -7,8 +7,7 @@ export function abilityTypes(
   const definitions = entities.map((entity) => {
     const fields = new Map(entity.columns.map(column => [column.name, columnType(column)]));
     for (const child of entities) {
-      if (!child.foreignKeys.some(fk =>
-        fk.target === entity.table && fk.columns.length === 1 && fk.targetColumns.length === 1))
+      if (!child.foreignKeys.some(fk => fk.target === entity.table))
         continue;
       const related = `RecordTypes[${JSON.stringify(child.name)}][]`;
       if (!fields.has(child.table)) fields.set(child.table, related);
