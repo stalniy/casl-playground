@@ -34,15 +34,23 @@ export function entitiesService(
         : ability.possibleRulesFor(target.action, target.type).filter(rule => rule.fields);
       const affectedPaths = paths.filter(field =>
         fieldRules.some(rule => rule.matchesField(field)));
+      const groups = new Map<string, string[]>();
+      for (const field of affectedPaths) {
+        const key = ability.rulesFor(target.action, target.type, field)
+          .map(rule => rule.priority).join(",");
+        const group = groups.get(key);
+        if (group) group.push(field);
+        else groups.set(key, [field]);
+      }
       return {
         allowed,
         defaultFieldAllowed: fieldRules.some(rule => !rule.inverted)
           ? predicate.ofType(entity.name, { defaultFieldOnly: true })
           : allowed,
-        fields: Object.fromEntries(affectedPaths.map(field => [
-          field,
-          predicate.ofType(entity.name, { field }),
-        ])),
+        fieldGroups: [...groups.values()].map(fields => ({
+          fields,
+          predicate: predicate.ofType(entity.name, { field: fields[0] }),
+        })),
       };
     };
     return {

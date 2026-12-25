@@ -4,9 +4,6 @@ import { quote } from "../db/postgres-schema";
 import {
   assertUnchangedBindings,
   assertUnchangedKeys,
-  boundCreateValues,
-  entityFields,
-  updateValues,
   type EntitySchema,
 } from "../domain/entity-schema";
 
@@ -19,7 +16,7 @@ type FieldPermissionAction = "read" | "update";
 type PermissionPredicates = Record<FieldPermissionAction, {
   allowed: RecordPredicate;
   defaultFieldAllowed: RecordPredicate;
-  fields: Record<string, RecordPredicate>;
+  fieldGroups: { fields: string[]; predicate: RecordPredicate }[];
 }> & { delete: { allowed: RecordPredicate } };
 export type RowWithPermissions = Row & {
   $permissions?: Record<FieldPermissionAction, {
@@ -95,7 +92,7 @@ export function entityRepository(db: DbAdapter, entitySchema: EntitySchema, user
       return values;
     },
     async create(entityType: EntityType, data: Row, where?: RecordPredicate) {
-      const fields = entityFields(entityType, data);
+      const fields = entitySchema.pickEntityFields(entityType, data);
 
       if (!fields.length) {
         throw new Error(`Cannot create entity of type "${entityType.name}" without actual record`);
@@ -122,7 +119,7 @@ export function entityRepository(db: DbAdapter, entitySchema: EntitySchema, user
       return rows[0];
     },
     async update(entityType: EntityType, current: Row, data: Row, predicate?: RecordPredicate) {
-      const fields = entityFields(entityType, data);
+      const fields = entitySchema.pickEntityFields(entityType, data);
       if (!fields.length) return current;
 
       const initialParamOffset = predicate ? 1 : fields.length;
@@ -169,7 +166,7 @@ export function entityRepository(db: DbAdapter, entitySchema: EntitySchema, user
         if (draft.action !== "create") throw new Error("Expected a create draft.");
         validateDraft(entitySchema, entityType, draft);
         const records = entityRepository(dbInTx, entitySchema, user);
-        const supplied = boundCreateValues(entityType, draft.data ?? {}, user);
+        const supplied = entitySchema.withBoundValues(entityType, draft.data ?? {}, user);
         const data = await records.defaults(entityType, supplied);
         for (const column of entityType.columns) {
           const value = data[column.name];
@@ -201,7 +198,9 @@ export function entityRepository(db: DbAdapter, entitySchema: EntitySchema, user
         const records = entityRepository(dbInTx, entitySchema, user);
         const current = await records.find(entityType, draft.key, where);
         if (!current) throw new AggregateRootUnavailableError(entityType);
-        const data = updateValues(entityType, current, draft.data ?? {}, false);
+        assertUnchangedKeys(entityType, current, draft.data ?? {}, false);
+        assertUnchangedBindings(entityType, current, draft.data ?? {});
+        const data = entitySchema.getUpdateSchema(entityType, false).parse(draft.data ?? {}) as Row;
         const updated = await records.update(entityType, current, data, where);
         const root = Object.keys(data).length && updated
           ? await records.find(entityType, updated, where)
@@ -237,19 +236,19 @@ function selectFields(
       const allowed = permission.allowed(alias, params.length);
       params.push(...allowed.params);
       const allowedSql = `COALESCE((${allowed.sql}), false)`;
-      if (!("fields" in permission)) return `'${action}', ${allowedSql}`;
+      if (!("fieldGroups" in permission)) return `'${action}', ${allowedSql}`;
 
       const defaultField = permission.defaultFieldAllowed === permission.allowed
         ? allowed
         : permission.defaultFieldAllowed(alias, params.length);
       if (defaultField !== allowed) params.push(...defaultField.params);
-      const overrides = Object.entries(permission.fields).map(([field, predicate]) => {
+      const overrides = permission.fieldGroups.map(({ fields, predicate }) => {
         const condition = predicate(alias, params.length);
-        params.push(...condition.params, field);
-        return `($${params.length}::text, COALESCE((${condition.sql}), false))`;
+        params.push(...condition.params, fields);
+        return `($${params.length}::text[], COALESCE((${condition.sql}), false))`;
       });
       const granted = overrides.length
-        ? `(SELECT jsonb_object_agg(field, allowed) FROM (VALUES ${overrides.join(", ")}) AS "__field_permissions"(field, allowed))`
+        ? `(SELECT jsonb_object_agg(field, allowed) FROM (VALUES ${overrides.join(", ")}) AS "__field_permissions"(fields, allowed) CROSS JOIN LATERAL unnest("__field_permissions".fields) AS "__permission_field"(field))`
         : "'{}'::jsonb";
       return `'${action}', jsonb_build_object('allowed', ${allowedSql}, 'defaultFieldAllowed', COALESCE((${defaultField.sql}), false), 'fields', ${granted})`;
     });
@@ -338,7 +337,7 @@ function validateDraft(
 ) {
   if (draft.action !== "create") keyWhere(entityType, draft.key);
   if (draft.action === "delete") return;
-  const result = entitySchema.getRecordSchema(entityType.name).safeParse(draft.data ?? {});
+  const result = entitySchema.getValidationSchema(entityType).safeParse(draft.data ?? {});
   if (!result.success) {
     throw new Error(`${entityType.name}: ${result.error.issues.map(issue => issue.message).join(", ")}`);
   }
@@ -379,7 +378,7 @@ async function saveChildren(
       let current: Row | undefined;
       let expected: Row;
       if (operation.action === "create") {
-        const supplied = boundCreateValues(child, operation.data ?? {}, user);
+        const supplied = entitySchema.withBoundValues(child, operation.data ?? {}, user);
         const parentValues = Object.fromEntries(fk.columns.map((column, i) => [column, values[i]]));
         assertUnchangedBindings(child, supplied, parentValues);
         const data = { ...supplied, ...parentValues };
@@ -390,7 +389,9 @@ async function saveChildren(
         current = await repo.find(child, operation.key, link);
         if (!current) throw unavailable();
         expected = current;
-        const data = updateValues(child, current, operation.data ?? {}, true);
+        assertUnchangedKeys(child, current, operation.data ?? {}, true);
+        assertUnchangedBindings(child, current, operation.data ?? {});
+        const data = entitySchema.getUpdateSchema(child, true).parse(operation.data ?? {}) as Row;
         row = await repo.update(child, current, data, link);
       }
       if (!row) throw unavailable();

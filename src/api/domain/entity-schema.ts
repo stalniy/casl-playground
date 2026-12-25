@@ -5,6 +5,10 @@ import type { Column, EntityType, Identity, Row, Value } from "../../app/domain"
 export class EntitySchema {
   readonly #entityTypes: EntityType[];
   readonly #embeddedEntityTypes: Set<string>;
+  readonly #fieldPathsPerType = new WeakMap<EntityType, string[]>();
+  readonly #createValidationSchemaPerType = new WeakMap<EntityType, z.ZodObject>();
+  readonly #updateValidationSchemaPerType = new WeakMap<EntityType, z.ZodObject>();
+  readonly #embeddedUpdateValidationSchemaPerType = new WeakMap<EntityType, z.ZodObject>();
 
   constructor(entityTypes: EntityType[]) {
     this.#entityTypes = entityTypes;
@@ -26,24 +30,58 @@ export class EntitySchema {
     return entityType;
   }
 
-  getRecordSchema(name: string) {
-    const entity = this.getEntityTypeOrThrow(name);
-    const fields = Object.fromEntries(entity.columns.map((column) => {
+  getValidationSchema(entityType: EntityType): z.ZodObject {
+    let validationSchema = this.#createValidationSchemaPerType.get(entityType);
+    if (validationSchema) return validationSchema;
+
+    const fields = Object.fromEntries(entityType.columns.map((column) => {
       const schema = columnSchema(column);
       return [column.name, (column.notNull ? schema : schema.nullable()).optional()];
     }));
-    return z.strictObject(fields);
+    validationSchema = z.strictObject(fields);
+    this.#createValidationSchemaPerType.set(entityType, validationSchema);
+
+    return validationSchema;
+  }
+
+  getUpdateSchema(entityType: EntityType, embedded: boolean): z.ZodObject {
+    const cache = embedded
+      ? this.#embeddedUpdateValidationSchemaPerType
+      : this.#updateValidationSchemaPerType;
+    let schema = cache.get(entityType);
+    if (schema) return schema;
+
+    const immutable = immutableFields(entityType, embedded);
+    for (const binding of entityType.bindings ?? []) immutable.add(binding.column);
+    const { shape } = this.getValidationSchema(entityType);
+    schema = z.object(Object.fromEntries(
+      Object.entries(shape).filter(([field]) => !immutable.has(field)),
+    ));
+    cache.set(entityType, schema);
+    return schema;
   }
 
   getFieldPaths(entityType: EntityType, ancestors: string[] = []): string[] {
+    let fields = this.#fieldPathsPerType.get(entityType);
+    if (fields) return fields;
+
     const path = [...ancestors, entityType.table];
-    const fields = entityType.columns.map(column => column.name);
+    fields = entityType.columns.map(column => column.name);
     for (const embedding of entityType.embeddings ?? []) {
       const child = this.getEntityTypeOrThrow(embedding.entityTypeName);
       if (path.includes(child.table)) continue;
-      fields.push(...this.getFieldPaths(child, path).map(field => `${embedding.field}.${field}`));
+
+      for (const nestedField of this.getFieldPaths(child, path)) {
+        fields.push(`${embedding.field}.${nestedField}`);
+      }
     }
+    this.#fieldPathsPerType.set(entityType, fields);
     return fields;
+  }
+
+  pickEntityFields(entityType: EntityType, data: Row) {
+    const { shape } = this.getValidationSchema(entityType);
+    return Object.keys(data).filter(field => Object.hasOwn(shape, field));
   }
 
   isEmbeddedEntity(name: string): boolean {
@@ -52,10 +90,6 @@ export class EntitySchema {
 
   rootEntityTypes(): EntityType[] {
     return this.#entityTypes.filter(type => !this.isEmbeddedEntity(type.name));
-  }
-
-  get entities(): EntityType[] {
-    return [...this.#entityTypes];
   }
 
   toJSON() {
@@ -68,21 +102,25 @@ export class EntitySchema {
   getEntityTypes(): readonly Readonly<EntityType>[] {
     return this.#entityTypes;
   }
+
+  withBoundValues(entityType: EntityType, data: Row, user?: Identity): Row {
+    if (!entityType.bindings?.length) return data;
+    if (!user) throw new Error(`${entityType.name}: Field bindings require an acting user.`);
+    const values = Object.create(null);
+    for (const binding of entityType.bindings) {
+      values[binding.column] = user[binding.userField];
+    }
+    assertUnchangedBindings(entityType, values, data);
+    return { ...data, ...values };
+  }
 }
 
-export function entityFields(entityType: EntityType, data: Row) {
-  const knownColumns = new Set(entityType.columns.map(column => column.name));
-  return Object.keys(data).filter(field => knownColumns.has(field));
-}
-
-function immutableFields(entityType: EntityType, embedded: boolean) {
-  const immutable = new Set(entityType.key);
-  if (embedded) {
-    for (const fk of entityType.foreignKeys) {
-      for (const column of fk.columns) immutable.add(column);
+export function assertUnchangedBindings(entityType: EntityType, expected: Row, data: Row) {
+  for (const { column } of entityType.bindings ?? []) {
+    if (column in data && expected[column] !== data[column]) {
+      throw new Error(`${entityType.name}: Bound field "${column}" cannot be changed.`);
     }
   }
-  return immutable;
 }
 
 export function assertUnchangedKeys(
@@ -98,6 +136,16 @@ export function assertUnchangedKeys(
   }
 }
 
+function immutableFields(entityType: EntityType, embedded: boolean) {
+  const immutable = new Set(entityType.key);
+  if (embedded) {
+    for (const fk of entityType.foreignKeys) {
+      for (const column of fk.columns) immutable.add(column);
+    }
+  }
+  return immutable;
+}
+
 function sameKeyValue(left: unknown, right: unknown) {
   if (left === right) return true;
   if (left == null || right == null) return false;
@@ -105,35 +153,6 @@ function sameKeyValue(left: unknown, right: unknown) {
     return JSON.stringify(left) === JSON.stringify(right);
   }
   return String(left) === String(right);
-}
-
-export function updateValues(entityType: EntityType, current: Row, data: Row, embedded: boolean) {
-  assertUnchangedKeys(entityType, current, data, embedded);
-  assertUnchangedBindings(entityType, current, data);
-  const immutable = immutableFields(entityType, embedded);
-  for (const binding of entityType.bindings ?? []) immutable.add(binding.column);
-  return Object.fromEntries(entityFields(entityType, data)
-    .filter(field => !immutable.has(field))
-    .map(field => [field, data[field]]));
-}
-
-export function assertUnchangedBindings(entityType: EntityType, expected: Row, data: Row) {
-  for (const { column } of entityType.bindings ?? []) {
-    if (column in data && expected[column] !== data[column]) {
-      throw new Error(`${entityType.name}: Bound field "${column}" cannot be changed.`);
-    }
-  }
-}
-
-export function boundCreateValues(entityType: EntityType, data: Row, user?: Identity): Row {
-  const bindings = entityType.bindings ?? [];
-  if (!bindings.length) return data;
-  if (!user) throw new Error(`${entityType.name}: Field bindings require an acting user.`);
-  const values = Object.fromEntries(
-    bindings.map(({ column, userField }) => [column, user[userField]]),
-  );
-  assertUnchangedBindings(entityType, values, data);
-  return { ...data, ...values };
 }
 
 function columnSchema(column: Column): z.ZodType<Value> {

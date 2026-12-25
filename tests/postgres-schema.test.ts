@@ -29,12 +29,12 @@ describe("PostgreSQL schema", () => {
       expect(result.rows).toEqual([{ role: "reader" }, { role: "editor" }]);
       const model = await findEntitySchema(db);
       expect(
-        model.entities.find(entity => entity.table === "notes")?.foreignKeys,
+        model.getEntityTypes().find(entity => entity.table === "notes")?.foreignKeys,
       ).toEqual(expect.arrayContaining([
         expect.objectContaining({ columns: ["userId"], target: "users" }),
       ]));
       expect(
-        model.entities.find(entity => entity.table === "users")?.columns
+        model.getEntityTypes().find(entity => entity.table === "users")?.columns
           .find(column => column.name === "role")?.enumValues,
       ).toEqual(["reader", "editor"]);
     }
@@ -48,21 +48,21 @@ describe("PostgreSQL schema", () => {
     try {
       const model = await findEntitySchema(db);
       expect(
-        model.entities
+        model.getEntityTypes()
           .find(entity => entity.table === "users")
           ?.columns.find(column => column.name === "role")?.enumValues,
       ).toEqual(["viewer", "projectAdmin", "workspaceAdmin"]);
       expect(
-        model.entities
+        model.getEntityTypes()
           .find(entity => entity.table === "project_memberships")
           ?.columns.find(column => column.name === "role")?.enumValues,
       ).toEqual(["viewer", "projectAdmin", "workspaceAdmin"]);
       expect(
-        model.entities
+        model.getEntityTypes()
           .find(entity => entity.table === "users")
           ?.columns.find(column => column.name === "tenantId")?.enumValues,
       ).toEqual(["tenant-1", "tenant-2"]);
-      expect(model.entities.find(entity => entity.table === "project_memberships")?.columns
+      expect(model.getEntityTypes().find(entity => entity.table === "project_memberships")?.columns
         .find(column => column.name === "tenantId")?.enumValues)
         .toEqual(["tenant-1", "tenant-2"]);
       expect((await db.query(`
@@ -72,7 +72,7 @@ describe("PostgreSQL schema", () => {
       await expect(db.query("INSERT INTO project_memberships DEFAULT VALUES"))
         .rejects.toThrow("null value in column \"tenantId\"");
       expect(
-        model.entities.find(entity => entity.table === "project_memberships")
+        model.getEntityTypes().find(entity => entity.table === "project_memberships")
           ?.foreignKeys,
       ).toEqual(
         expect.arrayContaining([
@@ -93,7 +93,7 @@ describe("PostgreSQL schema", () => {
       users: [{ id: "alice", name: "Alice", role: "custom", tenantId: "anywhere" }],
     }, false);
     for (const field of ["role", "tenantId"]) {
-      expect(model.entities.find(entity => entity.table === "users")?.columns
+      expect(model.getEntityTypes().find(entity => entity.table === "users")?.columns
         .find(column => column.name === field)).toMatchObject({ type: "text" });
     }
     const { generateModelSeeds } = await import("../src/api/services/model");
@@ -120,7 +120,7 @@ describe("PostgreSQL schema", () => {
       .rejects.toThrow("check constraint");
     for (const row of seeds.scores) row.score = -1;
     const model = await sessions.apply("generated", sql, seeds, false);
-    expect(model.entities.some(entity => entity.table === "scores")).toBe(true);
+    expect(model.getEntityTypes().some(entity => entity.table === "scores")).toBe(true);
   });
 
   it("does not convert user fields just because enums are defined", async () => {
@@ -131,7 +131,7 @@ describe("PostgreSQL schema", () => {
     try {
       const model = await findEntitySchema(db);
       for (const field of ["role", "tenantId"]) {
-        expect(model.entities.find(entity => entity.table === "users")?.columns
+        expect(model.getEntityTypes().find(entity => entity.table === "users")?.columns
           .find(column => column.name === field)).toMatchObject({ type: "text" });
       }
     }
@@ -177,7 +177,7 @@ describe("PostgreSQL schema", () => {
     try {
       const model = await findEntitySchema(db);
       expect(
-        model.entities
+        model.getEntityTypes()
           .find(entity => entity.table === "users")
           ?.columns.find(column => column.name === "role")?.enumValues,
       ).toEqual(["reader's ) value", "editor's"]);
@@ -247,7 +247,7 @@ CREATE TABLE group_labels (group_id text references groups(id), category text, c
     try {
       const model = await findEntitySchema(db);
       expect(
-        model.entities.find(entity => entity.table === "group_labels")
+        model.getEntityTypes().find(entity => entity.table === "group_labels")
           ?.foreignKeys,
       ).toEqual(expect.arrayContaining([
         expect.objectContaining({

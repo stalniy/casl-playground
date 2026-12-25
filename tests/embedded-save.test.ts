@@ -33,7 +33,7 @@ describe("Embedded save", () => {
         return { service, trace };
       }
       function section(parent: string, operations: EmbeddedRecordDraft[]) {
-        const entity = model.entities.find(item => item.table === parent)!;
+        const entity = model.getEntityTypes().find(item => item.table === parent)!;
         const embedding = entity.embeddings![0];
         return { field: embedding.field, foreignKey: embedding.foreignKeys[0], operations };
       }
@@ -359,8 +359,8 @@ describe("Embedded save", () => {
         createMongoAbility([{ action: "create", subject: "Workspace" }]),
         traceAuthorization("rebac", trace, recursiveModel),
       );
-      const workspace = recursiveModel.entities.find(entity => entity.table === "workspaces")!;
-      const project = recursiveModel.entities.find(entity => entity.table === "projects")!;
+      const workspace = recursiveModel.getEntityTypes().find(entity => entity.table === "workspaces")!;
+      const project = recursiveModel.getEntityTypes().find(entity => entity.table === "projects")!;
       const row = await service.save("Workspace", {
         action: "create",
         data: { name: "Recursive workspace", tenantId: "tenant-1" },
@@ -389,8 +389,8 @@ describe("Embedded save", () => {
     try {
       await database.query("UPDATE users SET workspace = 'platform' WHERE id IN ('alice', 'eli')");
       const dataModel = await findEntitySchema(database);
-      const workspace = dataModel.entities.find(entity => entity.table === "workspaces")!;
-      const project = dataModel.entities.find(entity => entity.table === "projects")!;
+      const workspace = dataModel.getEntityTypes().find(entity => entity.table === "workspaces")!;
+      const project = dataModel.getEntityTypes().find(entity => entity.table === "projects")!;
       const builder = new AbilityBuilder(createMongoAbility);
       builder.can("read", "all");
       builder.can("update", "Workspace", { projects: { $elemMatch: {

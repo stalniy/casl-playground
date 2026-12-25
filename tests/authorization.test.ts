@@ -137,7 +137,7 @@ describe("Authorization", () => {
                 .map(row => row.id);
               const { sql, params } = accessibleBy(ability, scenario.id, action, type, model);
               const actual = (await db.query<{ id: string }>(
-                `SELECT id FROM ${model.entities.find(entity => entity.name === type)!.table} WHERE (${sql}) ORDER BY id`,
+                `SELECT id FROM ${model.getEntityTypes().find(entity => entity.name === type)!.table} WHERE (${sql}) ORDER BY id`,
                 params,
               )).rows;
               expect(

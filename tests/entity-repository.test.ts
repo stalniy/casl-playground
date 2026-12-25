@@ -123,8 +123,8 @@ describe("Entity repository", () => {
     const update = tenantIs("a");
     const remove = tenantIs("b");
     const permissions = {
-      read: { allowed: read, defaultFieldAllowed: read, fields: {} },
-      update: { allowed: update, defaultFieldAllowed: () => ({ sql: "false", params: [] }), fields: { title: update } },
+      read: { allowed: read, defaultFieldAllowed: read, fieldGroups: [] },
+      update: { allowed: update, defaultFieldAllowed: () => ({ sql: "false", params: [] }), fieldGroups: [{ fields: ["title"], predicate: update }] },
       delete: { allowed: remove },
     };
 
@@ -161,6 +161,14 @@ describe("Entity repository", () => {
       const repository = entityRepository(createDbAdapter(db, trace), schema);
       const parent = schema.getEntityTypeOrThrow("parents");
       const child = schema.getEntityTypeOrThrow("children");
+      const childData = { id: "created", tenant: "a", parent_code: "new", owner_id: "one", title: "Changed" };
+      expect(schema.getUpdateSchema(child, false).parse(childData)).toEqual({
+        tenant: "a",
+        parent_code: "new",
+        owner_id: "one",
+        title: "Changed",
+      });
+      expect(schema.getUpdateSchema(child, true).parse(childData)).toEqual({ title: "Changed" });
       const foreignKey = parent.embeddings![0].foreignKeys[0];
       const key = { tenant: "a", code: "new" };
       const saved = await repository.createAggregateRoot(parent, {

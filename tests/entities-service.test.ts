@@ -77,10 +77,10 @@ describe("Entity authorization", () => {
         ADD COLUMN scores integer[], ADD COLUMN amount numeric(10, 2);
     `);
     const { model, service, trace } = fixture;
-    const schema = model.getRecordSchema("Document");
+    const schema = model.getValidationSchema(model.getEntityTypeOrThrow("Document"));
     expect(schema.parse({})).toEqual({});
     expect(schema.parse({ title: null, enabled: "true" })).toEqual({ title: null, enabled: true });
-    expect(model.getRecordSchema("documents").parse({ revision: 2 })).toEqual({ revision: 2 });
+    expect(model.getValidationSchema(model.getEntityTypeOrThrow("documents")).parse({ revision: 2 })).toEqual({ revision: 2 });
     const invalid: Row[] = [
       { unknown: "value" },
       { title: 1 },
@@ -242,11 +242,36 @@ describe("Entity authorization", () => {
       { allowed: true, defaultFieldAllowed: false, fields: { id: true, title: false } },
     ]);
     expect(trace.sql).toHaveLength(1);
-    expect(trace.sql[0].params).toContain("id");
-    expect(trace.sql[0].params).toContain("title");
-    expect(trace.sql[0].params).not.toContain("payload");
-    expect(trace.sql[0].params).not.toContain("state");
-    expect(trace.sql[0].params.some(Array.isArray)).toBe(false);
+    expect(trace.sql[0].params.filter(Array.isArray)).toEqual([["id"], ["title"]]);
+  });
+
+  it("shares SQL predicates across fields with identical ordered rules", async () => {
+    await using fixture = await setup(({ can, cannot }) => {
+      can("read", "Document");
+      can("update", "Document", ["title", "state", "payload"], {
+        grants: { $elemMatch: { user_id: "alice", grant_tags: { $elemMatch: { tag: "edit" } } } },
+      });
+      cannot("update", "Document", "title", { title: "Allowed" });
+    });
+    const { service, trace } = fixture;
+    const rows = await service.list("Document");
+    expect(rows.map(row => row.$permissions?.update)).toEqual([
+      {
+        allowed: true,
+        defaultFieldAllowed: false,
+        fields: { title: false, state: true, payload: true },
+      },
+      {
+        allowed: false,
+        defaultFieldAllowed: false,
+        fields: { title: false, state: false, payload: false },
+      },
+    ]);
+    expect(trace.sql).toHaveLength(1);
+    expect(trace.sql[0].params.filter(Array.isArray)).toEqual([["title"], ["state", "payload"]]);
+    expect(trace.sql[0].params.filter(value => value === "edit")).toHaveLength(3);
+    expect(await service.get("Document", { id: "allowed" })).toEqual(rows[0]);
+    expect(trace.sql[1].params.filter(Array.isArray)).toEqual([["title"], ["state", "payload"]]);
   });
 
   it("loads complete aggregate embeddings using only root permissions", async () => {
