@@ -445,14 +445,19 @@ export class DynamicApp extends LitElement {
     super.disconnectedCallback();
   }
 
-  #can(action: "create" | "read" | "update" | "delete", entity: EntityType, row?: Row) {
+  #can(action: "create" | "read" | "update" | "delete", entity: EntityType, row?: Row, field?: string) {
     const view = this.view!;
     const permissions = (row as RowWithPermissions | undefined)?.$permissions;
     const permission = action === "create" ? undefined : permissions?.[action];
     if (permission !== undefined) {
-      return typeof permission === "boolean" ? permission : permission.allowed;
+      if (typeof permission === "boolean") return permission;
+      if (field === undefined) return permission.allowed;
+      const fieldAllowed = Object.hasOwn(permission.fields, field)
+        ? permission.fields[field]
+        : permission.defaultFieldAllowed;
+      return permission.allowed && fieldAllowed;
     }
-    return inspectAbility(view.ability, view.scenario, action, entity.name, row).allowed;
+    return inspectAbility(view.ability, view.scenario, action, entity.name, row, field).allowed;
   }
 
   #open(mutation?: Mutation, inspected?: { entity: EntityType; row: Row }) {
@@ -532,6 +537,10 @@ export class DynamicApp extends LitElement {
     const related = view.records[target.table]?.find(candidate =>
       matchesReference(fk, row, target, candidate));
     if (!related) return "Restricted record";
+    const canRead = (field: string) => this.#can("read", target, related, field);
+    if (fk.targetColumns.some(field => !canRead(field))) return "Restricted record";
+    const title = recordTitle(target, related, canRead);
+    if (target.key.some(field => !canRead(field))) return title;
     return html`<a
         class="relation-link"
         href=${`#${target.table}/${routeKey(target, related)}`}
@@ -543,12 +552,16 @@ export class DynamicApp extends LitElement {
           view.selectEntity(target.table);
           this.#open(undefined, { entity: target, row: related });
         }}
-      >${recordTitle(target, related)}</a
+      >${title}</a
     >`;
   }
 
   #cell(entity: EntityType, column: string, row: Row) {
+    if (!this.#can("read", entity, row, column)) return "Restricted";
     const fk = entity.foreignKeys.find(fk => fk.columns.includes(column));
+    if (fk && fk.columns.some(field => !this.#can("read", entity, row, field))) {
+      return String(row[column] ?? "");
+    }
     return fk
       ? fk.columns[0] === column
         ? this.#related(fk, row)
@@ -573,31 +586,44 @@ export class DynamicApp extends LitElement {
 
   get #formEditable() {
     const { entity, row } = this.#form!.root;
-    return row ? this.#can("update", entity, row) : this.#can("create", entity);
+    return row
+      ? this.#can("update", entity, row) && entity.key.every(field => this.#can("read", entity, row, field))
+      : this.#can("create", entity);
   }
 
-  #fields(node: FormNode, embedded = false): FormField[] {
+  #fields(node: FormNode, path = "", readOnlyReason?: string): FormField[] {
     const { entity, row } = node;
+    const root = this.#form!.root;
+    const embedded = !!node.parent;
+    const can = (action: "read" | "update" | "create", field: string) =>
+      this.#can(action, root.entity, root.row, `${path}${field}`);
     const view = this.view!;
     const grouped = new Set(entity.foreignKeys.flatMap(fk => fk.columns));
     const managed = managedFields(entity, node.bound);
     const columns = entity.columns
       .filter(column => !managed.has(column.name) && !grouped.has(column.name)
+        && (root.row ? can("read", column.name) : can("create", column.name))
         && !(!row && entity.key.length === 1 && entity.key[0] === "id"
           && column.name === "id" && column.defaultValue !== null))
       .map((column) => {
-        const locked = !!row && (entity.key.includes(column.name)
+        const immutable = !!row && (entity.key.includes(column.name)
           || (entity.table === "users" && column.name === "id"));
+        const denied = !!root.row && !can("update", column.name);
+        const locked = immutable || denied || !!readOnlyReason;
+        const title = readOnlyReason ?? (denied
+          ? "Read-only: Update permission denied."
+          : immutable ? "Read-only: Primary keys cannot be changed." : nothing);
         return {
           editable: !locked,
           enum: !!column.enumValues,
-          content: html`<label
+          content: html`<label title=${title}
             >${embedded && column.name === "role" ? "Role" : column.name}
               ${column.enumValues
                 ? html`<select
                     name=${fieldName(node, column.name)}
                     aria-label=${column.name}
-                    ?disabled=${!!row && entity.key.includes(column.name)}
+                    ?disabled=${locked}
+                    title=${title}
                     ?required=${column.notNull}
                   >
                 ${!column.notNull ? html`<option value="">None</option>` : nothing}
@@ -614,6 +640,7 @@ export class DynamicApp extends LitElement {
                     .value=${inputValue(column, row)}
                     ?required=${column.notNull && column.defaultValue === null && !column.primaryKey}
                     ?disabled=${locked}
+                    title=${title}
                     inputmode=${/INT|REAL|NUM|DEC/i.test(column.type) ? "decimal" : "text"}
                   />
               `}
@@ -623,10 +650,14 @@ export class DynamicApp extends LitElement {
     const relations = entity.foreignKeys.flatMap((fk) => {
       const visibleColumns = fk.columns.filter(column => !managed.has(column));
       if (!visibleColumns.length) return [];
+      if (root.row
+        ? fk.columns.some(field => !can("read", field))
+        : visibleColumns.some(field => !can("create", field))) return [];
       const target = findTarget(view.entities, fk);
       if (!target) return [];
       const options = (this.formRecords?.[target.table] ?? []).filter(candidate =>
-        (entity.bindings ?? []).every(({ column, userField }) => {
+        fk.targetColumns.every(field => this.#can("read", target, candidate, field))
+        && (entity.bindings ?? []).every(({ column, userField }) => {
           const index = fk.columns.indexOf(column);
           const value = row ? row[column] : view.user?.[userField];
           return index === -1
@@ -636,22 +667,28 @@ export class DynamicApp extends LitElement {
       const related = row && options.find(candidate =>
         matchesReference(fk, row, target, candidate));
       const restricted = row && fk.columns.every(field => row[field] != null) && !related;
-      const locked = !!row && fk.columns.some(field => entity.key.includes(field));
+      const immutable = !!row && fk.columns.some(field => entity.key.includes(field));
+      const denied = !!root.row && visibleColumns.some(field => !can("update", field));
+      const locked = immutable || denied || !!readOnlyReason;
+      const title = readOnlyReason ?? (denied
+        ? "Read-only: Update permission denied."
+        : immutable ? "Read-only: Primary keys cannot be changed." : nothing);
       const schemaLabel = `${visibleColumns.join(", ")} → ${target.name}`;
       const label = embedded && ((target.table === "users" && visibleColumns.join() === "userId")
         || (target.table === "projects" && visibleColumns.join() === "projectId"))
         ? target.name
         : schemaLabel;
       const content = embedded && locked
-        ? html`<div class="read-only-field">
+        ? html`<div class="read-only-field" title=${title}>
             <span>${label}</span>
-            <span>${related ? recordTitle(target, related) : restricted ? "Restricted record" : "None"}</span>
+            <span>${related ? recordTitle(target, related, field => this.#can("read", target, related, field)) : restricted ? "Restricted record" : "None"}</span>
           </div>`
-        : html`<label
+        : html`<label title=${title}
           >${label}
             <select
               name=${fieldName(node, `fk:${fk.id}`)}
               ?disabled=${locked}
+              title=${title}
               ?required=${visibleColumns.some(
                 field => entity.columns.find(column => column.name === field)?.notNull,
               )}
@@ -674,7 +711,7 @@ export class DynamicApp extends LitElement {
                           selectedValues[i] === candidate[fk.targetColumns[i] || target.key[i]],
                       )}
                     >
-                      ${recordTitle(target, candidate)}
+                      ${recordTitle(target, candidate, field => this.#can("read", target, candidate, field))}
                     </option>`,
               )}
             </select>
@@ -693,8 +730,16 @@ export class DynamicApp extends LitElement {
       ${this.#embeddedSections(node)}`;
   }
 
-  #embeddedSections(node: FormNode): TemplateResult[] {
+  #embeddedSections(node: FormNode, path = "", readOnlyReason?: string): TemplateResult[] {
+    const root = this.#form!.root;
     return node.sections.map((section, index) => {
+      const childPath = `${path}${section.field}.`;
+      const unreadableLink = !!root.row && (
+        section.fk.targetColumns.some(field => !this.#can("read", root.entity, root.row, `${path}${field}`))
+        || section.fk.columns.some(field => !this.#can("read", root.entity, root.row, `${childPath}${field}`))
+      );
+      const sectionReadOnlyReason = readOnlyReason
+        ?? (unreadableLink ? "Read-only: Relationship key is restricted." : undefined);
       const heading = `section-${node.id}-${index}`;
       const members = section.field === "members" && section.child.table === "project_memberships";
       const title = members ? "Members" : section.field;
@@ -707,7 +752,8 @@ export class DynamicApp extends LitElement {
             <button
               class="btn embedded-add"
               type="button"
-              ?disabled=${!this.#formEditable}
+              ?disabled=${!this.#formEditable || !!sectionReadOnlyReason}
+              title=${sectionReadOnlyReason ?? nothing}
               @click=${() => {
                 const child = this.#form!.add(node, section);
                 this.requestUpdate();
@@ -719,13 +765,19 @@ export class DynamicApp extends LitElement {
             ? nothing
             : html`
               <p class="embedded-empty">${members ? "No members yet." : "No records yet."}</p>`}
-          ${repeat(section.nodes, child => child.id, child => this.#embeddedRecord(child))}
+          ${repeat(section.nodes, child => child.id, (child) => {
+            const unreadableKey = !!child.row && child.entity.key.some(field =>
+              !this.#can("read", root.entity, root.row, `${childPath}${field}`));
+            const childReadOnlyReason = sectionReadOnlyReason
+              ?? (unreadableKey ? "Read-only: Primary key is restricted." : undefined);
+            return this.#embeddedRecord(child, childPath, childReadOnlyReason);
+          })}
         </section>`;
     });
   }
 
-  #embeddedRecord(child: FormNode) {
-    const fields = this.#fields(child, true);
+  #embeddedRecord(child: FormNode, path: string, readOnlyReason?: string) {
+    const fields = this.#fields(child, path, readOnlyReason);
     const ordered = [
       ...fields.filter(field => field.relation),
       ...fields.filter(field => !field.relation && field.editable && field.enum),
@@ -755,18 +807,19 @@ export class DynamicApp extends LitElement {
                       this.requestUpdate();
                     }}>${icon("chevronRight")} Details</button>`
                 : nothing}
-              <button class="btn" type="button" @click=${() => {
-                child.removed = true;
-                this.requestUpdate();
-                this.#focusRow(child, ".embedded-undo");
-              }}>Remove</button>
+              <button class="btn" type="button" ?disabled=${!!readOnlyReason}
+                title=${readOnlyReason ?? nothing} @click=${() => {
+                  child.removed = true;
+                  this.requestUpdate();
+                  this.#focusRow(child, ".embedded-undo");
+                }}>Remove</button>
             </div>
           </div>
           ${hasDetails
             ? html`<div class="embedded-details" id=${detailsId}
                 data-record-id=${child.id} ?hidden=${!expanded}>
           ${extra.length ? html`<div class="embedded-extra-fields">${extra.map(field => field.content)}</div>` : nothing}
-                ${this.#embeddedSections(child)}
+                ${this.#embeddedSections(child, path, readOnlyReason)}
               </div>`
             : nothing}
         </fieldset>
@@ -824,8 +877,14 @@ export class DynamicApp extends LitElement {
     const entity = this.entity;
     const records = entity ? view.records[entity.table] : undefined;
     const rows = records ?? [];
+    const columns = entity?.columns.filter(column => rows.length
+      ? rows.some(row => this.#can("read", entity, row, column.name))
+      : this.#can("read", entity, undefined, column.name)) ?? [];
     const placeholders = view.loading && !records;
-    const layout = placeholders ? this.#placeholderLayout : undefined;
+    const placeholderLayout = placeholders ? this.#placeholderLayout : undefined;
+    const layout = placeholderLayout?.columns.length === columns.length + 1
+      ? placeholderLayout
+      : undefined;
     const status = view.loading
       ? records ? "Refreshing records…" : "Loading records…"
       : records
@@ -916,26 +975,28 @@ export class DynamicApp extends LitElement {
                       : nothing}
                     <thead>
                       <tr>
-                        ${entity.columns.map(column => html`<th class=${column.name === "id" ? "id-column" : nothing}>${column.name}</th>`)}
+                        ${columns.map(column => html`<th class=${column.name === "id" ? "id-column" : nothing}>${column.name}</th>`)}
                         <th class="dynamic-actions-header">Actions</th>
                       </tr>
                     </thead>
                     <tbody>
                       ${placeholders
-                        ? Array.from({ length: layout?.rows ?? 3 }, () => html`<tr
+                        ? Array.from({ length: placeholderLayout?.rows ?? 3 }, () => html`<tr
                             class="record-placeholder"
                             aria-hidden="true"
                           >
-                            ${entity.columns.map(() => html`<td><span></span></td>`)}
+                            ${columns.map(() => html`<td><span></span></td>`)}
                             <td><span></span></td>
                           </tr>`)
                         : repeat(
                             rows,
                             row => `${entity.table}/${routeKey(entity, row)}`,
-                            row =>
-                              html`
+                            (row) => {
+                              const keyRestricted = entity.key.some(field =>
+                                !this.#can("read", entity, row, field));
+                              return html`
                                 <tr>
-                                  ${entity.columns.map(
+                                  ${columns.map(
                                     column => html`<td class="${column.name === "id" ? "id-column" : nothing}">${this.#cell(entity, column.name, row)}</td>`,
                                   )}
                                   <td>
@@ -950,7 +1011,9 @@ export class DynamicApp extends LitElement {
                                       </button>
                                       <button
                                         aria-label="Edit ${entity.name}"
-                                        ?disabled=${view.busy || !this.#can("update", entity, row)}
+                                        title=${keyRestricted ? "Primary key is restricted." : nothing}
+                                        ?disabled=${view.busy || !this.#can("update", entity, row)
+                                        || keyRestricted}
                                         @click=${() => this.#open({ entity, row })}
                                       >
                                         ${icon("edit")}
@@ -958,15 +1021,18 @@ export class DynamicApp extends LitElement {
                                       <button
                                         class="delete-action"
                                         aria-label="Delete ${entity.name}"
+                                        title=${keyRestricted ? "Primary key is restricted." : nothing}
                                         ?disabled=${view.busy || (entity.table === "users" && row.id === view.user?.id)
-                                        || !this.#can("delete", entity, row)}
+                                        || !this.#can("delete", entity, row)
+                                        || keyRestricted}
                                         @click=${() => this.#open({ entity, row, remove: true })}
                                       >
                                         ${icon("delete")}
                                       </button>
                                     </div>
                                   </td>
-                                </tr>`,
+                                </tr>`;
+                            },
                           )}
                     </tbody>
                   </table>
