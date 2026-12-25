@@ -37,7 +37,7 @@ export function traceAuthorization(
   };
 }
 
-class AccessibleRecordsPredicate {
+export class AccessibleRecordsPredicate {
   readonly #ability: AnyAbility;
   readonly #action: Action;
   readonly #scenarioId: ScenarioId;

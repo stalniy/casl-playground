@@ -12,6 +12,7 @@ import type {
 } from "../../app/domain";
 import { recordKey } from "../../utils";
 import type { RequestDraft } from "../../app/client";
+import type { RowWithPermissions } from "../../api";
 import { inspectAbility } from "../../auth/enforcement";
 import { sharedStyles, panelStyles, dialogStyles } from "../shared/styles";
 import { icon } from "../shared/icon";
@@ -446,9 +447,11 @@ export class DynamicApp extends LitElement {
 
   #can(action: "create" | "read" | "update" | "delete", entity: EntityType, row?: Row) {
     const view = this.view!;
-    const permissions = (row as unknown as { $permissions?: Record<string, boolean> } | undefined)
-      ?.$permissions;
-    if (permissions && action in permissions) return permissions[action];
+    const permissions = (row as RowWithPermissions | undefined)?.$permissions;
+    const permission = action === "create" ? undefined : permissions?.[action];
+    if (permission !== undefined) {
+      return typeof permission === "boolean" ? permission : permission.allowed;
+    }
     return inspectAbility(view.ability, view.scenario, action, entity.name, row).allowed;
   }
 
