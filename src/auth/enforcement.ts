@@ -14,11 +14,12 @@ export function inspectAbility(
   action: Action,
   type: ResourceType,
   record?: object,
+  field?: string,
 ): AbilityDecision {
   const target = ruleTarget(scenario, action, type);
   const attributes = record && scenario !== "claims" ? { ...record } : undefined;
   const object = attributes ? subject(type, { ...attributes }) : target.type;
-  const matching = ability.relevantRuleFor(target.action, object);
+  const matching = ability.relevantRuleFor(target.action, object, scenario === "claims" ? undefined : field);
   return {
     action,
     subject: type,

@@ -108,6 +108,108 @@ function setup(extraMembershipFields = false) {
 }
 
 describe(DynamicApp.name, () => {
+  it("uses row field permissions for table visibility and read-only form controls", async () => {
+    using fixture = setup();
+    const app = fixture.screen.container.querySelector<DynamicApp>("casl-dynamic-app")!;
+    const view = app.view!;
+    const project = view.rootEntityTypes[0];
+    project.columns.push({ ...project.columns[1], name: "secret" });
+    project.columns.push({ ...project.columns[1], name: "summary" });
+    const row = {
+      id: "atlas",
+      name: "Atlas API",
+      tenantId: "hidden tenant",
+      secret: "hidden secret",
+      summary: "Current summary",
+      $permissions: {
+        read: {
+          allowed: true,
+          defaultFieldAllowed: false,
+          fields: { id: true, name: true, summary: true },
+        },
+        update: { allowed: true, defaultFieldAllowed: false, fields: { id: true, summary: true } },
+        delete: false,
+      },
+    };
+    app.view = { ...view, records: { [project.table]: [row, {
+      ...row,
+      id: "beacon",
+      name: "Hidden name",
+      $permissions: {
+        ...row.$permissions,
+        read: { ...row.$permissions.read, fields: { id: true, name: false } },
+      },
+    }] } };
+    await app.updateComplete;
+    const root = app.shadowRoot!;
+    expect(Array.from(root.querySelectorAll("th"), item => item.textContent))
+      .toEqual(["id", "name", "summary", "Actions"]);
+    expect(root.querySelector("tbody")?.textContent).toContain("Atlas API");
+    expect(root.querySelector("tbody")?.textContent).not.toContain("Hidden name");
+    expect(root.querySelector("tbody")?.textContent).toContain("Restricted");
+    root.querySelector<HTMLButtonElement>("[aria-label='Edit Project']")!.click();
+    const dialog = fixture.screen.getByRole("dialog");
+    const name = dialog.getByRole("textbox", { name: "name", exact: true });
+    await expect.element(name).toHaveValue("Atlas API");
+    await expect.element(name).toBeDisabled();
+    await expect.element(name).toHaveAttribute("title", "Read-only: Update permission denied.");
+    await expect.element(dialog.getByRole("textbox", { name: "secret" })).not.toBeInTheDocument();
+    await dialog.getByRole("textbox", { name: "summary" }).fill("New summary");
+    await dialog.getByRole("button", { name: "Save" }).click();
+    expect(JSON.parse(fixture.request.mock.calls[0][0].body!).data).toEqual({ summary: "New summary" });
+  });
+
+  it("disables root actions when its primary key is restricted", async () => {
+    using fixture = setup();
+    const app = fixture.screen.container.querySelector<DynamicApp>("casl-dynamic-app")!;
+    const view = app.view!;
+    const project = view.records.projects[0];
+    app.view = { ...view, records: { projects: [{ ...project, $permissions: {
+      read: { allowed: true, defaultFieldAllowed: true, fields: { id: false } },
+      update: { allowed: true, defaultFieldAllowed: true, fields: {} },
+      delete: true,
+    } }] } };
+    await app.updateComplete;
+    await expect.element(fixture.screen.getByRole("button", { name: "Edit Project" })).toBeDisabled();
+    await expect.element(fixture.screen.getByRole("button", { name: "Delete Project" })).toBeDisabled();
+    await expect.element(fixture.screen.getByRole("button", { name: "Inspect Project" })).toBeEnabled();
+  });
+
+  it("uses create field permissions for a new record", async () => {
+    using fixture = setup();
+    const app = fixture.screen.container.querySelector<DynamicApp>("casl-dynamic-app")!;
+    const view = app.view!;
+    app.view = { ...view, ability: createMongoAbility([
+      { action: "read", subject: "Project" },
+      { action: "create", subject: "Project", fields: ["name"] },
+    ]) };
+    await fixture.screen.getByRole("button", { name: "New Project" }).click();
+    const dialog = fixture.screen.getByRole("dialog");
+    await expect.element(dialog.getByRole("textbox", { name: "name" })).toBeVisible();
+    await expect.element(dialog.getByRole("textbox", { name: "id" })).not.toBeInTheDocument();
+  });
+
+  it("locks embedded records when their relationship key is restricted", async () => {
+    using fixture = setup(true);
+    const app = fixture.screen.container.querySelector<DynamicApp>("casl-dynamic-app")!;
+    const view = app.view!;
+    const project = view.records.projects[0];
+    app.view = { ...view, records: { ...view.records, projects: [{ ...project, $permissions: {
+      read: { allowed: true, defaultFieldAllowed: true, fields: { "members.projectId": false } },
+      update: { allowed: true, defaultFieldAllowed: true, fields: {} },
+      delete: true,
+    } }] } };
+    await fixture.screen.getByRole("button", { name: "Edit Project" }).click();
+    const dialog = fixture.screen.getByRole("dialog");
+    await expect.element(dialog.getByRole("textbox", { name: "name" })).toBeEnabled();
+    await expect.element(dialog.getByRole("button", { name: "Add member" })).toBeDisabled();
+    const member = dialog.getByRole("group", { name: "ProjectMembership fields" });
+    await expect.element(member.getByRole("button", { name: "Remove" })).toBeDisabled();
+    const userId = member.getByRole("textbox", { name: "userId" });
+    await expect.element(userId).toBeDisabled();
+    await expect.element(userId).toHaveAttribute("title", "Read-only: Relationship key is restricted.");
+  });
+
   it("uses column filters for composite references and matches complete keys", async () => {
     const source = entity("Source", "sources", ["id", "tenant", "code", "owner"]);
     const target = entity("Target", "targets", ["tenant", "code"], ["tenant", "code"]);
