@@ -11,6 +11,11 @@ import { entitiesService } from "../src/api/services/entities";
 import type { ExecutionTrace } from "../src/api/trace";
 
 describe("Entity authorization", () => {
+  const permissions = (update: boolean, remove: boolean) => ({
+    read: { allowed: true, defaultFieldAllowed: true, fields: {} },
+    update: { allowed: update, defaultFieldAllowed: update, fields: {} },
+    delete: remove,
+  });
   async function setup(
     rules: (builder: AbilityBuilder<ReturnType<typeof createMongoAbility>>) => void,
     scenario: ScenarioId = "rebac",
@@ -72,10 +77,10 @@ describe("Entity authorization", () => {
         ADD COLUMN scores integer[], ADD COLUMN amount numeric(10, 2);
     `);
     const { model, service, trace } = fixture;
-    const schema = model.getRecordSchema("Document");
+    const schema = model.getValidationSchema(model.getEntityTypeOrThrow("Document"));
     expect(schema.parse({})).toEqual({});
     expect(schema.parse({ title: null, enabled: "true" })).toEqual({ title: null, enabled: true });
-    expect(model.getRecordSchema("documents").parse({ revision: 2 })).toEqual({ revision: 2 });
+    expect(model.getValidationSchema(model.getEntityTypeOrThrow("documents")).parse({ revision: 2 })).toEqual({ revision: 2 });
     const invalid: Row[] = [
       { unknown: "value" },
       { title: 1 },
@@ -112,8 +117,8 @@ describe("Entity authorization", () => {
     `);
     const { service } = fixture;
     expect(await service.list("Item", { key: ["1", "2", "3"] })).toEqual([
-      { code: 1, tenant: "a", $permissions: { update: false, delete: false } },
-      { code: 2, tenant: "a", $permissions: { update: true, delete: false } },
+      { code: 1, tenant: "a", $permissions: permissions(false, false) },
+      { code: 2, tenant: "a", $permissions: permissions(true, false) },
     ]);
     await expect(service.list("DocumentGrant", { key: ["allowed"] }))
       .rejects.toMatchObject({ status: 400 });
@@ -162,11 +167,11 @@ describe("Entity authorization", () => {
     }, "abac");
     const { service, trace } = fixture;
     expect(await service.list("Document")).toEqual([
-      expect.objectContaining({ id: "allowed", $permissions: { update: true, delete: false } }),
+      expect.objectContaining({ id: "allowed", $permissions: permissions(true, false) }),
     ]);
     expect(trace.sql).toHaveLength(1);
     expect(await service.get("Document", { id: "allowed" })).toMatchObject({
-      $permissions: { update: true, delete: false },
+      $permissions: permissions(true, false),
     });
     expect(trace.sql).toHaveLength(2);
     await expect(service.get("Document", { id: "blocked" }))
@@ -187,16 +192,86 @@ describe("Entity authorization", () => {
     const { db, service, trace } = fixture;
     await db.query("INSERT INTO documents (id, title, state) VALUES ('nullable', NULL, 'published')");
     expect(await service.list("documents")).toEqual([
-      expect.objectContaining({ id: "allowed", $permissions: { update: true, delete: false } }),
-      expect.objectContaining({ id: "nullable", $permissions: { update: false, delete: true } }),
+      expect.objectContaining({ id: "allowed", $permissions: permissions(true, false) }),
+      expect.objectContaining({ id: "nullable", $permissions: permissions(false, true) }),
     ]);
     expect(trace.sql).toHaveLength(1);
-    expect(trace.sql[0].params).toEqual(["a", "Allowed", "published"]);
+    expect(trace.sql[0].params).toEqual(["a", "a", "Allowed", "published"]);
     expect(await service.get("Document", { id: "nullable" })).toMatchObject({
-      $permissions: { update: false, delete: true },
+      $permissions: permissions(false, true),
     });
     expect(trace.sql).toHaveLength(2);
-    expect(trace.sql[1].params).toEqual(["nullable", "a", "Allowed", "published"]);
+    expect(trace.sql[1].params).toEqual(["nullable", "a", "a", "Allowed", "published"]);
+  });
+
+  it("preserves fieldless record grants when all concrete fields are denied", async () => {
+    await using fixture = await setup(({ can, cannot }) => {
+      can("read", "Document", "title");
+      cannot("read", "Document", "title");
+      can("read", "Document", "title", { title: "Allowed" });
+      can("update", "Document", "title", { title: "Allowed" });
+    });
+    const { db, service } = fixture;
+    await db.query("INSERT INTO documents (id, title) VALUES ('nullable', NULL)");
+    const rows = await service.list("Document");
+    expect(rows.map(row => [row.id, row.$permissions])).toEqual([
+      ["allowed", {
+        read: { allowed: true, defaultFieldAllowed: false, fields: { title: true } },
+        update: { allowed: true, defaultFieldAllowed: false, fields: { title: true } },
+        delete: false,
+      }],
+      ...["blocked", "nullable"].map(id => [id, {
+        read: { allowed: true, defaultFieldAllowed: false, fields: { title: false } },
+        update: { allowed: false, defaultFieldAllowed: false, fields: { title: false } },
+        delete: false,
+      }]),
+    ]);
+    expect(await service.get("Document", { id: "blocked" })).toEqual(rows[1]);
+  });
+
+  it("computes a conditional default and only sends fields affected by scoped rules to SQL", async () => {
+    await using fixture = await setup(({ can, cannot }) => {
+      can("read", "Document", { tenant: "a" });
+      can("read", "Document", "id");
+      cannot("read", "Document", "title", { title: "Allowed" });
+    });
+    const { service, trace } = fixture;
+    const rows = await service.list("Document");
+    expect(rows.map(row => row.$permissions?.read)).toEqual([
+      { allowed: true, defaultFieldAllowed: true, fields: { id: true, title: false } },
+      { allowed: true, defaultFieldAllowed: false, fields: { id: true, title: false } },
+    ]);
+    expect(trace.sql).toHaveLength(1);
+    expect(trace.sql[0].params.filter(Array.isArray)).toEqual([["id"], ["title"]]);
+  });
+
+  it("shares SQL predicates across fields with identical ordered rules", async () => {
+    await using fixture = await setup(({ can, cannot }) => {
+      can("read", "Document");
+      can("update", "Document", ["title", "state", "payload"], {
+        grants: { $elemMatch: { user_id: "alice", grant_tags: { $elemMatch: { tag: "edit" } } } },
+      });
+      cannot("update", "Document", "title", { title: "Allowed" });
+    });
+    const { service, trace } = fixture;
+    const rows = await service.list("Document");
+    expect(rows.map(row => row.$permissions?.update)).toEqual([
+      {
+        allowed: true,
+        defaultFieldAllowed: false,
+        fields: { title: false, state: true, payload: true },
+      },
+      {
+        allowed: false,
+        defaultFieldAllowed: false,
+        fields: { title: false, state: false, payload: false },
+      },
+    ]);
+    expect(trace.sql).toHaveLength(1);
+    expect(trace.sql[0].params.filter(Array.isArray)).toEqual([["title"], ["state", "payload"]]);
+    expect(trace.sql[0].params.filter(value => value === "edit")).toHaveLength(3);
+    expect(await service.get("Document", { id: "allowed" })).toEqual(rows[0]);
+    expect(trace.sql[1].params.filter(Array.isArray)).toEqual([["title"], ["state", "payload"]]);
   });
 
   it("loads complete aggregate embeddings using only root permissions", async () => {
@@ -227,7 +302,7 @@ describe("Entity authorization", () => {
     expect(rows).toEqual([
       expect.objectContaining({
         id: "allowed",
-        $permissions: { update: true, delete: false },
+        $permissions: permissions(true, false),
         grants: [
           {
             document_id: "allowed",

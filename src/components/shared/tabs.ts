@@ -20,6 +20,7 @@ export class Tabs extends LitElement {
         ${this.items.map(item =>
           html`
             <button
+              class="btn"
               aria-pressed=${this.selected === item}
               @click=${() => this.dispatchEvent(new CustomEvent("tab-change", { detail: item }))}
             >${item}</button>

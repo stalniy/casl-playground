@@ -219,12 +219,14 @@ function permissionSource(
     <div class="code-heading group">
       <div class="group">
         ${dirty
-          ? html`<button
+          ? html`
+            <button
+              class="btn"
               ?disabled=${view.saving}
               @click=${view.discard}
             >Discard changes</button>
             <button
-              class="primary"
+              class="btn primary"
               ?disabled=${!view.ready || view.saving || validation !== "valid"}
               @click=${view.save}
             >Save &amp; apply</button>`
@@ -232,6 +234,7 @@ function permissionSource(
         ${view.edited
           ? html`
             <button
+              class="btn"
               aria-haspopup="dialog"
               ?disabled=${!view.ready || view.saving}
               @click=${view.restore}

@@ -12,6 +12,7 @@ import type {
 } from "../../app/domain";
 import { recordKey } from "../../utils";
 import type { RequestDraft } from "../../app/client";
+import type { RowWithPermissions } from "../../api";
 import { inspectAbility } from "../../auth/enforcement";
 import { sharedStyles, panelStyles, dialogStyles } from "../shared/styles";
 import { icon } from "../shared/icon";
@@ -446,9 +447,11 @@ export class DynamicApp extends LitElement {
 
   #can(action: "create" | "read" | "update" | "delete", entity: EntityType, row?: Row) {
     const view = this.view!;
-    const permissions = (row as unknown as { $permissions?: Record<string, boolean> } | undefined)
-      ?.$permissions;
-    if (permissions && action in permissions) return permissions[action];
+    const permissions = (row as RowWithPermissions | undefined)?.$permissions;
+    const permission = action === "create" ? undefined : permissions?.[action];
+    if (permission !== undefined) {
+      return typeof permission === "boolean" ? permission : permission.allowed;
+    }
     return inspectAbility(view.ability, view.scenario, action, entity.name, row).allowed;
   }
 
@@ -702,7 +705,7 @@ export class DynamicApp extends LitElement {
           <div class="embedded-heading">
             <h3 id=${heading}>${title}${qualifier}</h3>
             <button
-              class="embedded-add"
+              class="btn embedded-add"
               type="button"
               ?disabled=${!this.#formEditable}
               @click=${() => {
@@ -745,14 +748,14 @@ export class DynamicApp extends LitElement {
             ${inline.map(field => field.content)}
             <div class="embedded-actions">
               ${hasDetails
-                ? html`<button class="embedded-details-toggle" type="button"
+                ? html`<button class="btn embedded-details-toggle" type="button"
                     aria-controls=${detailsId} aria-expanded=${String(expanded)} @click=${() => {
                       if (expanded) this.#expanded.delete(child.id);
                       else this.#expanded.add(child.id);
                       this.requestUpdate();
                     }}>${icon("chevronRight")} Details</button>`
                 : nothing}
-              <button type="button" @click=${() => {
+              <button class="btn" type="button" @click=${() => {
                 child.removed = true;
                 this.requestUpdate();
                 this.#focusRow(child, ".embedded-undo");
@@ -770,7 +773,7 @@ export class DynamicApp extends LitElement {
         ${child.removed
           ? html`<div class="embedded-removed">
               <span>${child.row ? "Marked for removal" : "Draft removed"}</span>
-              <button class="embedded-undo" type="button" @click=${() => {
+              <button class="btn embedded-undo" type="button" @click=${() => {
                 child.removed = false;
                 this.requestUpdate();
                 this.#focusRow(child);
@@ -862,7 +865,9 @@ export class DynamicApp extends LitElement {
           <nav class="dynamic-nav" aria-label="Entities">
             ${view.rootEntityTypes.map(
               item =>
-                html`<button
+                html`
+                  <button
+                    class="btn"
                     aria-current=${item.table === entity?.table ? "page" : "false"}
                     ?disabled=${view.refreshing}
                     @click=${() => {
@@ -887,7 +892,7 @@ export class DynamicApp extends LitElement {
                     <p class="meta" role="status">${status}</p>
                   </div>
                   <button
-                    class="primary"
+                    class="btn primary"
                     ?disabled=${view.busy || !this.#can("create", entity)}
                     @click=${() => this.#open({ entity })}
                   >
@@ -904,7 +909,8 @@ export class DynamicApp extends LitElement {
                     })}
                   >
                     ${layout
-                      ? html`<colgroup>
+                      ? html`
+                        <colgroup>
                           ${layout.columns.map(width => html`<col style=${styleMap({ width: `${width}px` })}>`)}
                         </colgroup>`
                       : nothing}
@@ -927,9 +933,10 @@ export class DynamicApp extends LitElement {
                             rows,
                             row => `${entity.table}/${routeKey(entity, row)}`,
                             row =>
-                              html`<tr>
+                              html`
+                                <tr>
                                   ${entity.columns.map(
-                                    column => html`<td class=${column.name === "id" ? "id-column" : nothing}>${this.#cell(entity, column.name, row)}</td>`,
+                                    column => html`<td class="${column.name === "id" ? "id-column" : nothing}">${this.#cell(entity, column.name, row)}</td>`,
                                   )}
                                   <td>
                                     <div class="dynamic-actions">
@@ -991,7 +998,7 @@ export class DynamicApp extends LitElement {
                   : html`<pre>
 ${JSON.stringify(this.#inspectAttributes(this.inspected.entity, this.inspected.row), null, 2)}</pre>`}
                 <div class="dialog-actions">
-                  <button @click=${() => this.#close()}>Close</button>
+                  <button class="btn" @click=${() => this.#close()}>Close</button>
                 </div>
               </div>`
             : this.mutation
@@ -1020,9 +1027,13 @@ ${JSON.stringify(this.#inspectAttributes(this.inspected.entity, this.inspected.r
                         >${this.error}</p>`
                       : nothing}
                     <div class="dialog-actions">
-                      <button type="button" @click=${() => this.#close()}>Cancel</button>
                       <button
-                        class=${this.mutation.remove ? "danger" : "primary"}
+                        class="btn"
+                        type="button"
+                        @click=${() => this.#close()}
+                      >Cancel</button>
+                      <button
+                        class="btn ${this.mutation.remove ? "danger" : "primary"}"
                         ?disabled=${this.saving || (!this.mutation.remove
                           && (!this.formRecords || !this.#formEditable))}
                       >

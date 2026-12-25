@@ -24,6 +24,7 @@ export function dialogActions(
   return html`<div class="dialog-actions">
       <button
         type="button"
+        class="btn"
         ?autofocus=${destructive}
         ?disabled=${view.busy}
         @click=${() => view.dismiss()}
@@ -31,7 +32,7 @@ export function dialogActions(
         Cancel
       </button>
       <button
-        class=${destructive ? "danger" : "primary"}
+        class="btn ${destructive ? "danger" : "primary"}"
         ?disabled=${disabled || view.busy || !view.ready}
       >
         ${label}

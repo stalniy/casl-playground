@@ -24,14 +24,14 @@ CREATE TABLE notes (code TEXT PRIMARY KEY, body TEXT NOT NULL);`;
     });
     try {
       const model = await findEntitySchema(db);
-      expect(model.entities.find(entity => entity.table === "assignments")).toMatchObject({
+      expect(model.getEntityTypes().find(entity => entity.table === "assignments")).toMatchObject({
         key: ["teamCode", "userId"],
         foreignKeys: expect.arrayContaining([
           expect.objectContaining({ columns: ["userId"], target: "users" }),
           expect.objectContaining({ columns: ["teamCode"], target: "teams" }),
         ]),
       });
-      const notes = model.entities.find(entity => entity.table === "notes")!;
+      const notes = model.getEntityTypes().find(entity => entity.table === "notes")!;
       expect(recordKey(notes, { code: "n", body: "Hello" })).toEqual({ code: "n" });
     }
     finally {
@@ -58,7 +58,7 @@ CREATE TABLE notes (code TEXT PRIMARY KEY, body TEXT NOT NULL);`;
       teams: [{ code: "a", name: "A" }],
       assignments: [{ teamCode: "a", userId: "alice" }],
     });
-    expect(model.entities.some(entity => entity.table === "assignments")).toBe(true);
+    expect(model.getEntityTypes().some(entity => entity.table === "assignments")).toBe(true);
   }, 30000);
 
   describe("related title", () => {
@@ -89,7 +89,8 @@ CREATE TABLE notes (code TEXT PRIMARY KEY, body TEXT NOT NULL);`;
       );
       const trial = await createPostgresDb(postgresDefaultSql, seeds);
       try {
-        expect((await findEntitySchema(trial)).entities.length).toBe(model.entities.length);
+        expect((await findEntitySchema(trial)).getEntityTypes().length)
+          .toBe(model.getEntityTypes().length);
       }
       finally {
         await trial.close();

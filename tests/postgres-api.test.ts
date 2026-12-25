@@ -208,10 +208,13 @@ describe("PostgreSQL API", () => {
       const filtered = await request("?filters.key=atlas,beacon,orbit-launch,missing");
       expect(filtered.status, await filtered.clone().text()).toBe(200);
       expect(await filtered.json()).toEqual([
-        expect.objectContaining({ id: "atlas", $permissions: { update: true, delete: false } }),
+        expect.objectContaining({ id: "atlas", $permissions: expect.objectContaining({ update: expect.objectContaining({ allowed: true }), delete: false }) }),
         expect.objectContaining({
           id: "beacon",
-          $permissions: { update: scenario === "abac", delete: false },
+          $permissions: expect.objectContaining({
+            update: expect.objectContaining({ allowed: scenario === "abac" }),
+            delete: false,
+          }),
         }),
       ]);
       const unmatched = await request("?filters.key=missing");
@@ -244,4 +247,61 @@ describe("PostgreSQL API", () => {
     expect(updateTrace.sql.some(statement => statement.sql.startsWith("WITH \"__proposed\" AS"))).toBe(true);
     expect(await updated.json()).toMatchObject({ id: "atlas", name: "Allowed" });
   }, 30000);
+
+  it("returns SQL-computed field grants from list and get", async () => {
+    const api = createApi("/api", new PostgresSessions());
+    const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
+    const request = (path: string, method = "GET", data?: unknown) => api.fetch(
+      new Request(`http://localhost/api${path}`, {
+        method,
+        headers: {
+          "x-playground-session": "field-permissions",
+          "x-playground-scenario": "rebac",
+          "x-playground-identity": "alice",
+          "content-type": "application/json",
+        },
+        ...(data === undefined ? {} : { body: JSON.stringify(data) }),
+      }),
+      { trace },
+    );
+    const policy = await request("/ability", "PUT", { source: `
+      import { AbilityBuilder, createMongoAbility } from "@casl/ability";
+      export function rulesFor(user) {
+        const { can, cannot, build } = new AbilityBuilder(createMongoAbility);
+        can("read", "Project", ["id", "name"]);
+        can("read", "Project", "members.*", { memberships: { $elemMatch: { userId: user.id } } });
+        cannot("read", "Project", ["members.tenantId", "members.projectId", "members.userId"]);
+        cannot("read", "Project", "name", { status: "planning" });
+        can("update", "Project", "name", { status: "active", tenantId: user.tenantId });
+        return build();
+      }
+    ` });
+    expect(policy.status, await policy.clone().text()).toBe(200);
+    const list = await request("/entities/Project?filters.key=atlas,studio,beacon");
+    expect(list.status, await list.clone().text()).toBe(200);
+    const rows = await list.json();
+    expect(rows).toEqual([
+      expect.objectContaining({ id: "atlas", $permissions: {
+        read: { allowed: true, defaultFieldAllowed: false, fields: { "id": true, "name": true, "members.tenantId": false, "members.projectId": false, "members.userId": false, "members.role": true } },
+        update: { allowed: true, defaultFieldAllowed: false, fields: { name: true } },
+        delete: false,
+      } }),
+      expect.objectContaining({ id: "beacon", $permissions: {
+        read: { allowed: true, defaultFieldAllowed: false, fields: { "id": true, "name": true, "members.tenantId": false, "members.projectId": false, "members.userId": false, "members.role": false } },
+        update: { allowed: true, defaultFieldAllowed: false, fields: { name: true } },
+        delete: false,
+      } }),
+      expect.objectContaining({ id: "studio", name: "Design System", $permissions: {
+        read: { allowed: true, defaultFieldAllowed: false, fields: { "id": true, "name": false, "members.tenantId": false, "members.projectId": false, "members.userId": false, "members.role": true } },
+        update: { allowed: false, defaultFieldAllowed: false, fields: { name: false } },
+        delete: false,
+      } }),
+    ]);
+    const get = await request(`/entities/Project/${encodeURIComponent(JSON.stringify({ id: "atlas" }))}`);
+    expect(get.status, await get.clone().text()).toBe(200);
+    expect(await get.json()).toEqual(rows[0]);
+    const selects = trace.sql.filter(statement => statement.sql.includes("AS \"$permissions\""));
+    expect(selects).toHaveLength(2);
+    expect(selects.every(statement => statement.sql.includes("jsonb_build_object") && statement.sql.includes("EXISTS"))).toBe(true);
+  });
 });

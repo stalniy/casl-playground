@@ -361,12 +361,12 @@ export class RequestInspectorElement extends LitElement {
           <h2 id="inspector-heading"><span aria-hidden="true">≋</span> Request inspector</h2>
           <div class="group">
             ${docsLink("advanced/debugging-testing/#debugging", "Debug authorization")}
-            <button @click=${() => {
+            <button class="btn" @click=${() => {
               this.clear();
               this.#notify("inspector-interaction", { interaction: "clear" });
             }} ?disabled=${!this.#traces.length}>Clear</button>
             <button
-              class="primary"
+              class="btn primary"
               aria-haspopup="dialog"
               ?disabled=${!this.ready}
               @click=${() => this.#openComposer({ kind: "composer" })}

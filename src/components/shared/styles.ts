@@ -27,16 +27,18 @@ export const sharedStyles = css`
   }
   button, select, input, textarea, .header-link {
     background: var(--surface);
-    border: 1px solid var(--border);
     border-radius: 6px;
     padding: .38rem .63rem;
     font-size: .875rem;
   }
+  button, select {
+    cursor: pointer
+  }
   button {
     border: none;
   }
-  button, select {
-    cursor: pointer
+  .btn, select, input, textarea, .header-link {
+    border: 1px solid var(--border);
   }
   .header-link {
     color: inherit;

@@ -12,10 +12,10 @@ export function tools(
     <footer class="tools">
       <small>Browser-local simulation · PGlite · IndexedDB</small>
       <div class="group">
-        <button aria-haspopup="dialog" ?disabled=${!ready} @click=${reset}>
+        <button class="btn" aria-haspopup="dialog" ?disabled=${!ready} @click=${reset}>
           Reset session
         </button>
-        <button ?disabled=${!ready} @click=${download}>Download SQL</button>
+        <button class="btn" ?disabled=${!ready} @click=${download}>Download SQL</button>
       </div>
     </footer>
   `;

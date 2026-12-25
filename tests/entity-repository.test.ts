@@ -119,14 +119,21 @@ describe("Entity repository", () => {
   it("finds records with optional filters and selects permission flags with the correct parameters", async () => {
     await using fixture = await setup();
     const { entity, repository } = fixture;
-    const permissions = { update: tenantIs("a"), delete: tenantIs("b") };
+    const read = () => ({ sql: "true", params: [] });
+    const update = tenantIs("a");
+    const remove = tenantIs("b");
+    const permissions = {
+      read: { allowed: read, defaultFieldAllowed: read, fieldGroups: [] },
+      update: { allowed: update, defaultFieldAllowed: () => ({ sql: "false", params: [] }), fieldGroups: [{ fields: ["title"], predicate: update }] },
+      delete: { allowed: remove },
+    };
 
     expect(await repository.find(entity, { id: "one" })).toMatchObject({ id: "one" });
     expect(await repository.find(entity, { id: "one" }, tenantIs("b"))).toBeUndefined();
     expect(await repository.find(entity, { id: "one" }, tenantIs("a"), permissions))
-      .toMatchObject({ id: "one", $permissions: { update: true, delete: false } });
+      .toMatchObject({ id: "one", $permissions: { read: { allowed: true, defaultFieldAllowed: true, fields: {} }, update: { allowed: true, defaultFieldAllowed: false, fields: { title: true } }, delete: false } });
     expect(await repository.list(entity, tenantIs("b"), permissions))
-      .toEqual([expect.objectContaining({ id: "two", $permissions: { update: false, delete: true } })]);
+      .toEqual([expect.objectContaining({ id: "two", $permissions: { read: { allowed: true, defaultFieldAllowed: true, fields: {} }, update: { allowed: false, defaultFieldAllowed: false, fields: { title: false } }, delete: true } })]);
   });
 
   it("binds composite references and prohibits changing any embedded foreign key", async () => {
@@ -154,6 +161,14 @@ describe("Entity repository", () => {
       const repository = entityRepository(createDbAdapter(db, trace), schema);
       const parent = schema.getEntityTypeOrThrow("parents");
       const child = schema.getEntityTypeOrThrow("children");
+      const childData = { id: "created", tenant: "a", parent_code: "new", owner_id: "one", title: "Changed" };
+      expect(schema.getUpdateSchema(child, false).parse(childData)).toEqual({
+        tenant: "a",
+        parent_code: "new",
+        owner_id: "one",
+        title: "Changed",
+      });
+      expect(schema.getUpdateSchema(child, true).parse(childData)).toEqual({ title: "Changed" });
       const foreignKey = parent.embeddings![0].foreignKeys[0];
       const key = { tenant: "a", code: "new" };
       const saved = await repository.createAggregateRoot(parent, {

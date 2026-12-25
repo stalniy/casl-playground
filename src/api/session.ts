@@ -51,6 +51,7 @@ async function requestServices(
       ability,
       auth,
     ),
+    auth,
   };
 }
 

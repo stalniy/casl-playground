@@ -68,10 +68,14 @@ export class SchemaSeeds extends LitElement {
             .theme=${view.theme}
             @schema-input=${(event: CustomEvent<string>) => view.updateSql(event.detail)}
           ></casl-schema-editor>
-          <div class="schema-heading"><label class="schema-label">Seed collections · JSON</label><button
+          <div class="schema-heading">
+            <label class="schema-label">Seed collections · JSON</label>
+            <button
+              class="btn"
               ?disabled=${view.busy}
               @click=${view.generate}
-            >Generate sample seeds</button></div>
+            >Generate sample seeds</button>
+          </div>
           <casl-schema-editor
             language="json"
             .value=${view.seeds}
@@ -82,7 +86,7 @@ export class SchemaSeeds extends LitElement {
           ${view.status ? html`<p role="status">${view.status}</p>` : nothing}
           <div class="schema-actions">
             <button
-              class="primary"
+              class="btn primary"
               ?disabled=${view.busy}
               @click=${view.apply}
             >Apply schema and seeds</button>

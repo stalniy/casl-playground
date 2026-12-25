@@ -77,8 +77,8 @@ placeholder='{"accept":"application/json"}'
       </div>
       ${replay ? html`<small>Uses the captured scenario (${replay.scenario}).</small>` : nothing}
       <div class="dialog-actions">
-        <button type="button" @click=${view.cancel}>Cancel</button>
-        <button class="primary" ?disabled=${!view.ready || !users}>Send request</button>
+        <button class="btn" type="button" @click=${view.cancel}>Cancel</button>
+        <button class="btn primary" ?disabled=${!view.ready || !users}>Send request</button>
       </div>
     </form>`;
 }
