@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Api } from "../context";
 import type { UseSession } from "../session";
 import { body, validate } from "../validation";
-import type { EmbeddedRecordDraft, EntityType, RecordDraft, Row } from "../../app/domain";
+import type { EmbeddedEntitySaveInstruction, EntityType, SaveEntityInstruction, Row } from "../../app/domain";
 import type { EntitySchema } from "../domain/entity-schema";
 import type { RowWithPermissions } from "../repositories/entity-repository";
 import { recordKey } from "../../utils";
@@ -16,11 +16,11 @@ const draftFields = {
     operations: z.array(embeddedRecordDraft),
   }))).optional(),
 };
-const recordDraft: z.ZodType<RecordDraft> = z.discriminatedUnion("action", [
+const recordDraft: z.ZodType<SaveEntityInstruction> = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("create"), ...draftFields }),
   z.strictObject({ action: z.literal("update"), key: rowSchema, ...draftFields }),
 ]);
-const embeddedRecordDraft: z.ZodType<EmbeddedRecordDraft> = z.union([
+const embeddedRecordDraft: z.ZodType<EmbeddedEntitySaveInstruction> = z.union([
   recordDraft,
   z.strictObject({ action: z.literal("delete"), key: rowSchema }),
 ]);

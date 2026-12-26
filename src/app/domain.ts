@@ -74,19 +74,19 @@ export interface EntitySchema {
 export type Value = string | number | boolean | null | Value[] | { [key: string]: Value };
 export type Row = Record<string, Value>;
 
-interface RecordDraftFields {
+interface BaseSaveEntityInstruction {
   data?: Row;
-  children?: { field: string; foreignKey: number; operations: EmbeddedRecordDraft[] }[];
+  children?: { field: string; foreignKey: number; operations: EmbeddedEntitySaveInstruction[] }[];
 }
 
-export interface CreateRecordDraft extends RecordDraftFields {
+export interface CreateEntityInstruction extends BaseSaveEntityInstruction {
   action: "create";
 }
 
-export interface UpdateRecordDraft extends RecordDraftFields {
+export interface UpdateEntityInstruction extends BaseSaveEntityInstruction {
   action: "update";
   key: Row;
 }
 
-export type RecordDraft = CreateRecordDraft | UpdateRecordDraft;
-export type EmbeddedRecordDraft = RecordDraft | { action: "delete"; key: Row };
+export type SaveEntityInstruction = CreateEntityInstruction | UpdateEntityInstruction;
+export type EmbeddedEntitySaveInstruction = SaveEntityInstruction | { action: "delete"; key: Row };

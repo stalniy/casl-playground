@@ -1,4 +1,4 @@
-import type { RecordDraft, EmbeddedRecordDraft, EntityType, Identity, Row } from "../../app/domain";
+import type { SaveEntityInstruction, EmbeddedEntitySaveInstruction, EntityType, Identity, Row } from "../../app/domain";
 import type { DbAdapter } from "../db/createDbAdapter";
 import { quote } from "../db/postgres-schema";
 import {
@@ -159,7 +159,7 @@ export function entityRepository(db: DbAdapter, entitySchema: EntitySchema, user
 
     async createAggregateRoot(
       entityType: EntityType,
-      draft: RecordDraft,
+      draft: SaveEntityInstruction,
       where?: RecordPredicate,
     ): Promise<Row> {
       return db.transaction(async (dbInTx) => {
@@ -189,7 +189,7 @@ export function entityRepository(db: DbAdapter, entitySchema: EntitySchema, user
 
     async updateAggregateRoot(
       entityType: EntityType,
-      draft: RecordDraft,
+      draft: SaveEntityInstruction,
       where?: RecordPredicate,
     ): Promise<Row> {
       return db.transaction(async (dbInTx) => {
@@ -311,7 +311,7 @@ WHERE ${key.sql} AND (${before.sql}) AND (${after.sql})`,
 function resolveEmbeddedOperations(
   entitySchema: EntitySchema,
   entityType: EntityType,
-  draft: RecordDraft,
+  draft: SaveEntityInstruction,
 ) {
   if (!draft.children) return [];
 
@@ -333,7 +333,7 @@ function resolveEmbeddedOperations(
 function validateDraft(
   entitySchema: EntitySchema,
   entityType: EntityType,
-  draft: EmbeddedRecordDraft,
+  draft: EmbeddedEntitySaveInstruction,
 ) {
   if (draft.action !== "create") keyWhere(entityType, draft.key);
   if (draft.action === "delete") return;
@@ -356,7 +356,7 @@ async function saveChildren(
   entitySchema: EntitySchema,
   entityType: EntityType,
   parent: Row,
-  draft: RecordDraft,
+  draft: SaveEntityInstruction,
   user?: Identity,
 ) {
   const children = resolveEmbeddedOperations(entitySchema, entityType, draft);
