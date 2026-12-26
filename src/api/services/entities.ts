@@ -23,8 +23,7 @@ export function entitiesService(
     return auth.check(ability, action, entity.name, row);
   }
 
-  function permissions(entity: EntityType) {
-    const paths = entitySchema.getFieldPaths(entity);
+  function permissions(entity: EntityType, paths = entitySchema.getFieldPaths(entity)) {
     const forAction = (action: Action) => {
       const predicate = auth.accessibleBy(ability, action);
       const allowed = predicate.ofType(entity.name);
@@ -145,15 +144,49 @@ export function entitiesService(
               draft,
               auth.accessibleBy(ability, "create").ofType(entityType.name),
             );
-          case "update":
+          case "update": {
             if (!check("update", entityType)) {
               throw new HTTPException(403, { message: "Update denied." });
+            }
+            const where = auth.accessibleBy(ability, "update").ofType(entityType.name);
+            const target = ruleTarget(auth.scenario, "update", entityType.name);
+            if (auth.scenario !== "claims" && (draft.data || draft.children)
+              && ability.possibleRulesFor(target.action, target.type).some(rule => rule.fields)) {
+              draft = structuredClone(draft);
+              const fields: { data: Row; field: string; path: string }[] = [];
+              function collectFields(record: RecordDraft, prefix = "") {
+                const data = record.data;
+                if (data) {
+                  for (const field of Object.keys(data)) fields.push({ data, field, path: `${prefix}${field}` });
+                }
+                for (const child of record.children ?? []) {
+                  for (const operation of child.operations) {
+                    if (operation.action !== "delete") collectFields(operation, `${prefix}${child.field}.`);
+                  }
+                }
+              }
+              collectFields(draft);
+              const current = await entityRepository.find(
+                entityType,
+                draft.key,
+                where,
+                permissions(entityType, [...new Set(fields.map(({ path }) => path))]),
+              );
+              const update = current?.$permissions?.update;
+              if (!update?.allowed) throw new AggregateRootUnavailableError(entityType);
+              for (const { data, field, path } of fields) {
+                const allowed = Object.hasOwn(update.fields, path)
+                  ? update.fields[path]
+                  : update.defaultFieldAllowed;
+                if (!allowed) delete data[field];
+              }
             }
             return await entityRepository.updateAggregateRoot(
               entityType,
               draft,
-              auth.accessibleBy(ability, "update").ofType(entityType.name),
+              where,
             );
+          }
           default:
             throw new Error("Unexpected save action.");
         }

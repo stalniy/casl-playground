@@ -183,6 +183,118 @@ describe("Entity authorization", () => {
     expect(trace.authorization.some(item => item.stage === "object")).toBe(false);
   });
 
+  it("updates only explicitly granted fields using current record permissions", async () => {
+    await using fixture = await setup(({ can }) => {
+      can("update", "Document", ["title", "payload"], {
+        grants: { $elemMatch: { grant_tags: { $elemMatch: { tag: "edit" } } } },
+      });
+    });
+    const { db, service } = fixture;
+    const data = { title: "Changed", payload: { changed: true }, tenant: "b", state: "published" };
+    await expect(service.save("Document", { action: "update", key: { id: "blocked" }, data }))
+      .rejects.toMatchObject({ status: 403 });
+    expect(await service.save("Document", { action: "update", key: { id: "allowed" }, data }))
+      .toMatchObject({ title: "Changed", payload: { changed: true }, tenant: "a", state: "draft" });
+    expect((await db.query("SELECT title, payload, tenant, state FROM documents WHERE id = 'allowed'")).rows)
+      .toEqual([{ title: "Changed", payload: { changed: true }, tenant: "a", state: "draft" }]);
+  });
+
+  it("updates all mutable fields when the update rule has no field restriction", async () => {
+    await using fixture = await setup(({ can }) => can("update", "Document"));
+    const { db, service } = fixture;
+    const data = { title: "Changed", payload: { changed: true }, tenant: "b", state: "published" };
+    expect(await service.save("Document", { action: "update", key: { id: "allowed" }, data }))
+      .toMatchObject(data);
+    expect((await db.query("SELECT title, payload, tenant, state FROM documents WHERE id = 'allowed'")).rows)
+      .toEqual([data]);
+  });
+
+  it("ignores explicitly forbidden fields and accepts updates containing only forbidden fields", async () => {
+    await using fixture = await setup(({ can, cannot }) => {
+      can("update", "Document");
+      cannot("update", "Document", ["tenant", "state"]);
+    });
+    const { db, service } = fixture;
+    expect(await service.save("Document", {
+      action: "update",
+      key: { id: "allowed" },
+      data: { title: "Changed", tenant: "b", state: "invalid" },
+    })).toMatchObject({ title: "Changed", tenant: "a", state: "draft" });
+    expect(await service.save("Document", {
+      action: "update",
+      key: { id: "allowed" },
+      data: { tenant: "b", state: "published" },
+    })).toMatchObject({ title: "Changed", tenant: "a", state: "draft" });
+    expect((await db.query("SELECT title, tenant, state FROM documents WHERE id = 'allowed'")).rows)
+      .toEqual([{ title: "Changed", tenant: "a", state: "draft" }]);
+  });
+
+  it("evaluates conditional field denials before applying the payload", async () => {
+    await using fixture = await setup(({ can, cannot }) => {
+      can("update", "Document");
+      cannot("update", "Document", "title", { state: "draft" });
+    });
+    const { db, service } = fixture;
+    const data = { title: "Changed", state: "published" };
+    expect(await service.save("Document", { action: "update", key: { id: "allowed" }, data }))
+      .toMatchObject({ title: "Allowed", state: "published" });
+    expect(await service.save("Document", { action: "update", key: { id: "allowed" }, data }))
+      .toMatchObject(data);
+    expect((await db.query("SELECT title, state FROM documents WHERE id = 'allowed'")).rows)
+      .toEqual([data]);
+  });
+
+  it.each(["allowlist", "denylist", "unrestricted"])("applies %s root field rules to embedded drafts", async (mode) => {
+    await using fixture = await setup(({ can, cannot }) => {
+      if (mode === "allowlist") can("update", "Document", ["notes.id", "notes.title", "notes.tags.label"]);
+      else can("update", "Document");
+      if (mode === "denylist") cannot("update", "Document", ["notes.private", "notes.tags.private"]);
+      cannot("manage", "Note");
+      cannot("manage", "NoteTag");
+    }, "rebac", `
+      CREATE TABLE notes (
+        id text PRIMARY KEY, document_id text REFERENCES documents(id) ON DELETE CASCADE,
+        title text, private text DEFAULT 'default'
+      );
+      CREATE TABLE note_tags (
+        id text PRIMARY KEY, note_id text REFERENCES notes(id) ON DELETE CASCADE,
+        label text, private text DEFAULT 'default'
+      );
+      COMMENT ON TABLE documents IS '@embed(notes as notes)';
+      COMMENT ON TABLE notes IS '@embed(note_tags as tags)';
+      INSERT INTO notes VALUES ('existing', 'allowed', 'Old', 'original'), ('removed', 'allowed', 'Old', 'original');
+      INSERT INTO note_tags VALUES ('tag', 'existing', 'Old', 'original');
+    `);
+    const { db, model, service } = fixture;
+    const noteKey = model.getEntityTypeOrThrow("Document").embeddings![0].foreignKeys[0];
+    const tagKey = model.getEntityTypeOrThrow("Note").embeddings![0].foreignKeys[0];
+    await service.save("Document", {
+      action: "update",
+      key: { id: "allowed" },
+      children: [{ field: "notes", foreignKey: noteKey, operations: [
+        {
+          action: "update",
+          key: { id: "existing" },
+          data: { title: "Changed", private: "changed" },
+          children: [{ field: "tags", foreignKey: tagKey, operations: [{
+            action: "update",
+            key: { id: "tag" },
+            data: { label: "Changed", private: "changed" },
+          }] }],
+        },
+        { action: "create", data: { id: "created", title: "New", private: "changed" } },
+        { action: "delete", key: { id: "removed" } },
+      ] }],
+    });
+    const unrestricted = mode === "unrestricted";
+    expect((await db.query("SELECT id, title, private FROM notes ORDER BY id")).rows).toEqual([
+      { id: "created", title: "New", private: unrestricted ? "changed" : "default" },
+      { id: "existing", title: "Changed", private: unrestricted ? "changed" : "original" },
+    ]);
+    expect((await db.query("SELECT label, private FROM note_tags WHERE id = 'tag'")).rows)
+      .toEqual([{ label: "Changed", private: unrestricted ? "changed" : "original" }]);
+  });
+
   it("projects scalar permissions with independent parameters and boolean results", async () => {
     await using fixture = await setup(({ can }) => {
       can("read", "Document", { tenant: "a" });
