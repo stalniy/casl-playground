@@ -5,11 +5,67 @@ import { readResponse } from "../src/app/client";
 import { createApi } from "../src/api/createApi";
 import { registerEntities } from "../src/api/routes/entities";
 import type { Environment } from "../src/api/context";
+import { EntitySchema } from "../src/api/domain/entity-schema";
 import { PostgresSessions } from "../src/api/db/postgres-sessions";
 import { postgresDefaultSql, readonlyDefaultSql } from "../src/api/db/postgres-schema";
 import type { ExecutionTrace } from "../src/api/trace";
 
 describe("PostgreSQL API", () => {
+  it("filters single embedded records and preserves readable null embeddings", async () => {
+    const column = (name: string) => ({
+      name,
+      type: "text",
+      notNull: false,
+      primaryKey: 0,
+      defaultValue: null,
+      enumValues: null,
+    });
+    const entitySchema = new EntitySchema([
+      {
+        name: "Project",
+        table: "projects",
+        key: ["id"],
+        columns: [column("id")],
+        foreignKeys: [],
+        embeddings: [{ field: "owner", entityTypeName: "User", table: "users", foreignKeys: [1] }],
+      },
+      {
+        name: "User",
+        table: "users",
+        key: ["id"],
+        columns: [column("id"), column("name")],
+        foreignKeys: [{ id: 1, columns: ["id"], target: "projects", targetColumns: ["id"], unique: true }],
+      },
+    ]);
+    const permissions = (ownerReadable: boolean) => ({
+      read: {
+        allowed: true,
+        defaultFieldAllowed: false,
+        fields: { "id": true, "owner.name": ownerReadable },
+      },
+      update: { allowed: false, defaultFieldAllowed: false, fields: {} },
+      delete: false,
+    });
+    const owner = { id: "alice", name: "Alice" };
+    const rows = [
+      { id: "a", owner, $permissions: permissions(true) },
+      { id: "b", owner: null, $permissions: permissions(true) },
+      { id: "c", owner, $permissions: permissions(false) },
+    ];
+    const api = new Hono<Environment>();
+    registerEntities(api, async (_, work) => work({
+      entitySchema,
+      entities: { list: async () => rows },
+    } as unknown as Parameters<typeof work>[0]));
+    const response = await api.request("/entities/Project");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual([
+      { id: "a", owner: { name: "Alice" }, $permissions: permissions(true) },
+      { id: "b", owner: null, $permissions: permissions(true) },
+      { id: "c", $permissions: permissions(false) },
+    ]);
+  });
+
   it("validates action-specific keys for root and embedded save operations", async () => {
     const api = new Hono<Environment>();
     const useAuthorized = vi.fn(async (): Promise<never> => {
@@ -240,16 +296,24 @@ describe("PostgreSQL API", () => {
       { trace: updateTrace },
     );
     expect(updated.status, await updated.clone().text()).toBe(200);
-    expect(updateTrace.authorization[0]).toMatchObject({ stage: "type", allowed: true });
-    expect(updateTrace.authorization.slice(1).every(check => check.stage === "sql-filter")).toBe(true);
-    expect(updateTrace.authorization.map(check => check.action))
+    expect(updateTrace.authorization.filter(check => check.stage === "type")).toEqual([
+      expect.objectContaining({ action: "read", allowed: true }),
+      expect.objectContaining({ action: "update", allowed: true }),
+      expect.objectContaining({ action: "read", allowed: true }),
+    ]);
+    const updateChecks = updateTrace.authorization.slice(
+      updateTrace.authorization.findIndex(check => check.stage === "type" && check.action === "update"),
+    );
+    expect(updateChecks.slice(1, 5).every(check => check.stage === "sql-filter")).toBe(true);
+    expect(updateChecks.slice(0, 5).map(check => check.action))
       .toEqual(["update", "update", "update", "update", "update"]);
     expect(updateTrace.sql.some(statement => statement.sql.startsWith("WITH \"__proposed\" AS"))).toBe(true);
     expect(await updated.json()).toMatchObject({ id: "atlas", name: "Allowed" });
   }, 30000);
 
-  it("returns SQL-computed field grants from list and get", async () => {
-    const api = createApi("/api", new PostgresSessions());
+  it("returns only readable fields and SQL-computed grants from list, get and save", async () => {
+    const sessions = new PostgresSessions();
+    const api = createApi("/api", sessions);
     const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
     const request = (path: string, method = "GET", data?: unknown) => api.fetch(
       new Request(`http://localhost/api${path}`, {
@@ -272,6 +336,8 @@ describe("PostgreSQL API", () => {
         can("read", "Project", "members.*", { memberships: { $elemMatch: { userId: user.id } } });
         cannot("read", "Project", ["members.tenantId", "members.projectId", "members.userId"]);
         cannot("read", "Project", "name", { status: "planning" });
+        cannot("read", "Project", { name: "Hidden" });
+        can("create", "Project");
         can("update", "Project", "name", { status: "active", tenantId: user.tenantId });
         return build();
       }
@@ -291,17 +357,70 @@ describe("PostgreSQL API", () => {
         update: { allowed: true, defaultFieldAllowed: false, fields: { name: true } },
         delete: false,
       } }),
-      expect.objectContaining({ id: "studio", name: "Design System", $permissions: {
+      expect.objectContaining({ id: "studio", $permissions: {
         read: { allowed: true, defaultFieldAllowed: false, fields: { "id": true, "name": false, "members.tenantId": false, "members.projectId": false, "members.userId": false, "members.role": true } },
         update: { allowed: false, defaultFieldAllowed: false, fields: { name: false } },
         delete: false,
       } }),
     ]);
+    for (const row of rows) {
+      expect(row).not.toHaveProperty("tenantId");
+      expect(row).not.toHaveProperty("workspaceId");
+      expect(row).not.toHaveProperty("status");
+    }
+    expect(rows[0].name).toBe("Atlas API");
+    expect(rows[0].members).toEqual([{ role: "projectAdmin" }]);
+    expect(rows[1]).not.toHaveProperty("members");
+    expect(rows[2]).not.toHaveProperty("name");
     const get = await request(`/entities/Project/${encodeURIComponent(JSON.stringify({ id: "atlas" }))}`);
     expect(get.status, await get.clone().text()).toBe(200);
     expect(await get.json()).toEqual(rows[0]);
     const selects = trace.sql.filter(statement => statement.sql.includes("AS \"$permissions\""));
     expect(selects).toHaveLength(2);
     expect(selects.every(statement => statement.sql.includes("jsonb_build_object") && statement.sql.includes("EXISTS"))).toBe(true);
+
+    const created = await request("/entities/Project", "PUT", {
+      action: "create",
+      data: { id: "created", name: "New", workspaceId: "platform", status: "active" },
+    });
+    expect(created.status, await created.clone().text()).toBe(200);
+    const createdRecord = await created.json();
+    expect(createdRecord).toEqual({
+      id: "created",
+      name: "New",
+      $permissions: rows[1].$permissions,
+    });
+    const updated = await request("/entities/Project", "PUT", {
+      action: "update",
+      key: { id: "atlas" },
+      data: { name: "Changed" },
+    });
+    expect(updated.status, await updated.clone().text()).toBe(200);
+    expect(await updated.json()).toEqual({ ...rows[0], name: "Changed" });
+
+    const hiddenCreate = await request("/entities/Project", "PUT", {
+      action: "create",
+      data: { id: "hidden", name: "Hidden", workspaceId: "platform", status: "active" },
+    });
+    expect(hiddenCreate.status, await hiddenCreate.clone().text()).toBe(403);
+    const hiddenUpdate = await request("/entities/Project", "PUT", {
+      action: "update",
+      key: { id: "atlas" },
+      data: { name: "Hidden" },
+    });
+    expect(hiddenUpdate.status, await hiddenUpdate.clone().text()).toBe(403);
+    await sessions.use("field-permissions", async (db) => {
+      await db.query("UPDATE projects SET name = 'Hidden' WHERE id = 'beacon'");
+    });
+    const unreadableUpdate = await request("/entities/Project", "PUT", {
+      action: "update",
+      key: { id: "beacon" },
+      data: { name: "Visible" },
+    });
+    expect(unreadableUpdate.status, await unreadableUpdate.clone().text()).toBe(403);
+    await sessions.use("field-permissions", async (db) => {
+      const { rows } = await db.query("SELECT id, name FROM projects WHERE id IN ('atlas', 'beacon', 'hidden') ORDER BY id");
+      expect(rows).toEqual([{ id: "atlas", name: "Changed" }, { id: "beacon", name: "Hidden" }]);
+    });
   });
 });
