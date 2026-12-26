@@ -6,6 +6,7 @@ import { AggregateRootUnavailableError, type EntityRepository } from "../reposit
 import type { traceAuthorization } from "./authorization";
 
 import type { EntitySchema } from "../domain/entity-schema";
+import { collectDraftFields } from "./utils";
 
 export function entitiesService(
   entityRepository: EntityRepository,
@@ -23,38 +24,43 @@ export function entitiesService(
     return auth.check(ability, action, entity.name, row);
   }
 
-  function permissions(entity: EntityType, paths = entitySchema.getFieldPaths(entity)) {
-    const forAction = (action: Action) => {
-      const predicate = auth.accessibleBy(ability, action);
-      const allowed = predicate.ofType(entity.name);
-      const target = ruleTarget(auth.scenario, action, entity.name);
-      const fieldRules = auth.scenario === "claims"
-        ? []
-        : ability.possibleRulesFor(target.action, target.type).filter(rule => rule.fields);
-      const affectedPaths = paths.filter(field =>
-        fieldRules.some(rule => rule.matchesField(field)));
-      const groups = new Map<string, string[]>();
-      for (const field of affectedPaths) {
-        const key = ability.rulesFor(target.action, target.type, field)
-          .map(rule => rule.priority).join(",");
-        const group = groups.get(key);
-        if (group) group.push(field);
-        else groups.set(key, [field]);
-      }
-      return {
-        allowed,
-        defaultFieldAllowed: fieldRules.some(rule => !rule.inverted)
-          ? predicate.ofType(entity.name, { defaultFieldOnly: true })
-          : allowed,
-        fieldGroups: [...groups.values()].map(fields => ({
-          fields,
-          predicate: predicate.ofType(entity.name, { field: fields[0] }),
-        })),
-      };
-    };
+  function fieldPermissions(
+    action: Action,
+    entity: EntityType,
+    paths = entitySchema.getFieldPaths(entity),
+  ) {
+    const predicate = auth.accessibleBy(ability, action);
+    const allowed = predicate.ofType(entity.name);
+    const target = ruleTarget(auth.scenario, action, entity.name);
+    const fieldRules = auth.scenario === "claims"
+      ? []
+      : ability.possibleRulesFor(target.action, target.type).filter(rule => rule.fields);
+    const affectedPaths = paths.filter(field =>
+      fieldRules.some(rule => rule.matchesField(field)));
+    const groups = new Map<string, string[]>();
+    for (const field of affectedPaths) {
+      const key = ability.rulesFor(target.action, target.type, field)
+        .map(rule => rule.priority).join(",");
+      const group = groups.get(key);
+      if (group) group.push(field);
+      else groups.set(key, [field]);
+    }
     return {
-      read: forAction("read"),
-      update: forAction("update"),
+      allowed,
+      defaultFieldAllowed: fieldRules.some(rule => !rule.inverted)
+        ? predicate.ofType(entity.name, { defaultFieldOnly: true })
+        : allowed,
+      fieldGroups: [...groups.values()].map(fields => ({
+        fields,
+        predicate: predicate.ofType(entity.name, { field: fields[0] }),
+      })),
+    };
+  }
+
+  function permissions(entity: EntityType, paths = entitySchema.getFieldPaths(entity)) {
+    return {
+      read: fieldPermissions("read", entity, paths),
+      update: fieldPermissions("update", entity, paths),
       delete: { allowed: auth.accessibleBy(ability, "delete").ofType(entity.name) },
     };
   }
@@ -134,16 +140,33 @@ export function entitiesService(
 
       try {
         switch (saveInstruction.action) {
-          case "create":
+          case "create": {
             if (!check("create", entityType)) {
               throw new HTTPException(403, { message: "Create denied." });
             }
-
+            const target = ruleTarget(auth.scenario, "create", entityType.name);
+            const hasFieldRestrictions = auth.scenario !== "claims"
+              && ability.possibleRulesFor(target.action, target.type).some(rule => rule.fields);
+            const paths = [...new Set(collectDraftFields(saveInstruction).map(({ path }) => path))];
+            const createPermissions = hasFieldRestrictions
+              ? fieldPermissions("create", entityType, paths)
+              : undefined;
+            const where = createPermissions?.allowed
+              ?? auth.accessibleBy(ability, "create").ofType(entityType.name);
+            const groups = createPermissions?.fieldGroups ?? [];
+            const fieldPredicates = groups.map(group => group.predicate);
+            const scopedPaths = new Set(groups.flatMap(group => group.fields));
+            if (createPermissions && createPermissions.defaultFieldAllowed !== where
+              && paths.some(path => !scopedPaths.has(path))) {
+              fieldPredicates.push(createPermissions.defaultFieldAllowed);
+            }
             return await entityRepository.createAggregateRoot(
               entityType,
               saveInstruction,
-              auth.accessibleBy(ability, "create").ofType(entityType.name),
+              where,
+              fieldPredicates,
             );
+          }
           case "update": {
             if (!check("update", entityType)) {
               throw new HTTPException(403, { message: "Update denied." });
@@ -154,21 +177,8 @@ export function entitiesService(
               .some(rule => rule.fields);
             let updateInstruction = saveInstruction;
             if ((updateInstruction.data || updateInstruction.children) && hasFieldRestrictions) {
-              const fields: { fieldOwnerEntity: Row; field: string; path: string }[] = [];
-              function collectFields(record: SaveEntityInstruction, prefix = "") {
-                const data = record.data;
-                if (data) {
-                  for (const field of Object.keys(data)) fields.push({ fieldOwnerEntity: data, field, path: `${prefix}${field}` });
-                }
-                for (const child of record.children ?? []) {
-                  for (const operation of child.operations) {
-                    if (operation.action !== "delete") collectFields(operation, `${prefix}${child.field}.`);
-                  }
-                }
-              }
-
               updateInstruction = structuredClone(updateInstruction);
-              collectFields(updateInstruction);
+              const fields = collectDraftFields(updateInstruction);
               const allFieldPaths = [...new Set(fields.map(({ path }) => path))];
               const entity = await entityRepository.find(
                 entityType,
