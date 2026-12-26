@@ -20,7 +20,7 @@ export function rulesFor(user: User) {
 
   await actor.attemptsTo(
     playground.open(),
-    Ensure.that(playground.workerStatus(), isVisible()),
+    Ensure.eventually(playground.workerStatus(), isVisible()),
     Ensure.that(playground.records(), includes("Atlas API")),
     Ensure.that(playground.createAction("Project"), not(isEnabled())),
     editor.setSource(source, true),

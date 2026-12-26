@@ -73,13 +73,13 @@ export function registerEntities(app: Api, useAuthorized: UseSession) {
   });
 }
 
-function readableRecord(row: RowWithPermissions, entity: EntityType, schema: EntitySchema) {
+function readableRecord(row: RowWithPermissions, entityType: EntityType, schema: EntitySchema) {
   const permissions = row.$permissions;
   const read = permissions?.read;
   const canReadField = (field: string) => !!read?.allowed && (Object.hasOwn(read.fields, field)
     ? read.fields[field]
     : read.defaultFieldAllowed);
-  const paths = schema.getFieldPaths(entity).filter(canReadField);
+  const paths = schema.getFieldPaths(entityType).filter(canReadField);
 
   function project(record: Row, type: EntityType, prefix = ""): Row {
     const fields = schema.pickEntityFields(type, record)
@@ -100,7 +100,7 @@ function readableRecord(row: RowWithPermissions, entity: EntityType, schema: Ent
     return result;
   }
 
-  const entityResponse: RowWithPermissions = project(row, entity);
+  const entityResponse: RowWithPermissions = project(row, entityType);
   entityResponse.$permissions = permissions;
 
   return entityResponse;
