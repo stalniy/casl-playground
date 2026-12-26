@@ -540,7 +540,7 @@ export class DynamicApp extends LitElement {
     const canRead = (field: string) => this.#can("read", target, related, field);
     if (fk.targetColumns.some(field => !canRead(field))) return "Restricted record";
     const title = recordTitle(target, related, canRead);
-    if (target.key.some(field => !canRead(field))) return title;
+    if (target.key.some(field => related[field] == null || !canRead(field))) return title;
     return html`<a
         class="relation-link"
         href=${`#${target.table}/${routeKey(target, related)}`}
@@ -587,7 +587,7 @@ export class DynamicApp extends LitElement {
   get #formEditable() {
     const { entity, row } = this.#form!.root;
     return row
-      ? this.#can("update", entity, row) && entity.key.every(field => this.#can("read", entity, row, field))
+      ? this.#can("update", entity, row) && entity.key.every(field => row[field] != null && this.#can("read", entity, row, field))
       : this.#can("create", entity);
   }
 
@@ -735,8 +735,11 @@ export class DynamicApp extends LitElement {
     return node.sections.map((section, index) => {
       const childPath = `${path}${section.field}.`;
       const unreadableLink = !!root.row && (
-        section.fk.targetColumns.some(field => !this.#can("read", root.entity, root.row, `${path}${field}`))
-        || section.fk.columns.some(field => !this.#can("read", root.entity, root.row, `${childPath}${field}`))
+        section.fk.targetColumns.some(field => (node.row && !Object.hasOwn(node.row, field))
+          || !this.#can("read", root.entity, root.row, `${path}${field}`))
+        || section.fk.columns.some(field =>
+          section.nodes.some(child => child.row && !Object.hasOwn(child.row, field))
+          || !this.#can("read", root.entity, root.row, `${childPath}${field}`))
       );
       const sectionReadOnlyReason = readOnlyReason
         ?? (unreadableLink ? "Read-only: Relationship key is restricted." : undefined);
@@ -767,7 +770,7 @@ export class DynamicApp extends LitElement {
               <p class="embedded-empty">${members ? "No members yet." : "No records yet."}</p>`}
           ${repeat(section.nodes, child => child.id, (child) => {
             const unreadableKey = !!child.row && child.entity.key.some(field =>
-              !this.#can("read", root.entity, root.row, `${childPath}${field}`));
+              child.row![field] == null || !this.#can("read", root.entity, root.row, `${childPath}${field}`));
             const childReadOnlyReason = sectionReadOnlyReason
               ?? (unreadableKey ? "Read-only: Primary key is restricted." : undefined);
             return this.#embeddedRecord(child, childPath, childReadOnlyReason);
@@ -990,10 +993,10 @@ export class DynamicApp extends LitElement {
                           </tr>`)
                         : repeat(
                             rows,
-                            row => `${entity.table}/${routeKey(entity, row)}`,
+                            (row, index) => `${entity.table}/${entity.key.some(field => row[field] == null) ? `index/${index}` : routeKey(entity, row)}`,
                             (row) => {
                               const keyRestricted = entity.key.some(field =>
-                                !this.#can("read", entity, row, field));
+                                row[field] == null || !this.#can("read", entity, row, field));
                               return html`
                                 <tr>
                                   ${columns.map(

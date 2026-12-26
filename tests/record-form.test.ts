@@ -52,6 +52,18 @@ describe(RecordForm.name, () => {
     expect(section.nodes[1].id).not.toBe(section.nodes[0].id);
   });
 
+  it("retains embedded records when either side of a composite relationship key is omitted", () => {
+    const form = new RecordForm(entities, entities[0], {
+      tenant: "a",
+      members: [
+        { score: 1 },
+        { tenant: "a", team: "one", score: 2 },
+        { tenant: "b", team: "one", score: 3 },
+      ],
+    });
+    expect(form.root.sections[0].nodes.map(node => node.row?.score)).toEqual([1, 2]);
+  });
+
   it("preserves restricted references and sends only changed values beneath an unchanged parent", () => {
     const form = new RecordForm(entities, entities[0], row);
     const member = form.root.sections[0].nodes[0];

@@ -24,10 +24,13 @@ export function embeddedRows(row: Row | undefined, field: string): Row[] {
 }
 
 export function indexAggregateRecords(schema: EntitySchema, roots: Record<string, Row[]>) {
-  const records = new Map(schema.entities.map(entity => [entity.table, new Map<string, Row>()]));
+  const records = new Map(schema.entities.map(entity =>
+    [entity.table, new Map<string | number, Row>()]));
   function add(entity: EntityType, row: Row) {
     const rows = records.get(entity.table)!;
-    rows.set(JSON.stringify(recordKey(entity, row)), row);
+    rows.set(entity.key.some(field => row[field] == null)
+      ? rows.size
+      : JSON.stringify(recordKey(entity, row)), row);
     for (const embedding of entity.embeddings ?? []) {
       const child = schema.entities.find(type => type.table === embedding.table)!;
       for (const value of embeddedRows(row, embedding.field)) add(child, value);
@@ -72,9 +75,15 @@ export async function loadTabRecords(
     const related = await list(target, filters);
     const matched = related.filter(candidate => references.some(({ fk, row }) =>
       matchesReference(fk, row, target, candidate)));
-    const indexed = new Map(records[target.table].map(row =>
-      [JSON.stringify(recordKey(target, row)), row]));
-    for (const row of matched) indexed.set(JSON.stringify(recordKey(target, row)), row);
+    const indexed = new Map<string | number, Row>(records[target.table].map((row, index) => [
+      target.key.some(field => row[field] == null) ? index : JSON.stringify(recordKey(target, row)),
+      row,
+    ]));
+    for (const row of matched) {
+      indexed.set(target.key.some(field => row[field] == null)
+        ? indexed.size
+        : JSON.stringify(recordKey(target, row)), row);
+    }
     records[target.table] = [...indexed.values()];
   }));
   return records;
