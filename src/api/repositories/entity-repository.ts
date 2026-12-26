@@ -1,4 +1,4 @@
-import type { SaveEntityInstruction, EmbeddedEntitySaveInstruction, EntityType, Identity, Row } from "../../app/domain";
+import type { SaveEntityInstruction, EmbeddedEntitySaveInstruction, EntityType, Identity, Row, CreateEntityInstruction } from "../../app/domain";
 import type { DbAdapter } from "../db/createDbAdapter";
 import { quote } from "../db/postgres-schema";
 import {
@@ -12,18 +12,18 @@ export type RecordPredicate = (alias: string, offset: number) => {
   params: unknown[];
 };
 
-type FieldPermissionAction = "read" | "update";
-type PermissionPredicates = Record<FieldPermissionAction, {
+type FieldPermissionAction = "read" | "update" | "create";
+type PermissionPredicates = Partial<Record<FieldPermissionAction, {
   allowed: RecordPredicate;
   defaultFieldAllowed: RecordPredicate;
   fieldGroups: { fields: string[]; predicate: RecordPredicate }[];
-}> & { delete: { allowed: RecordPredicate } };
+}>> & { delete?: { allowed: RecordPredicate } };
 export type RowWithPermissions = Row & {
-  $permissions?: Record<FieldPermissionAction, {
+  $permissions?: Partial<Record<FieldPermissionAction, {
     allowed: boolean;
     defaultFieldAllowed: boolean;
     fields: Record<string, boolean>;
-  }> & { delete: boolean };
+  }>> & { delete?: boolean };
 };
 
 export class AggregateRootUnavailableError extends Error {
@@ -94,16 +94,20 @@ export function entityRepository(db: DbAdapter, entitySchema: EntitySchema, user
     async create(entityType: EntityType, data: Row, where?: RecordPredicate) {
       const fields = entitySchema.pickEntityFields(entityType, data);
 
-      if (!fields.length) {
-        throw new Error(`Cannot create entity of type "${entityType.name}" without actual record`);
-      }
-
       if (where) {
         const filter = where(entityType.table, 1);
+        const columns = entityType.columns.map(column => quote(column.name));
+        const proposed = entityType.columns.map((column) => {
+          const name = quote(column.name);
+          return fields.includes(column.name)
+            ? `"__supplied".${name}`
+            : `(${column.defaultValue ?? "NULL"})::${column.type} AS ${name}`;
+        });
         const { rows } = await db.query<Row>(
-          `INSERT INTO ${quote(entityType.table)} (${fields.map(quote).join(", ")}) `
-          + `SELECT ${fields.map(field => `${quote(entityType.table)}.${quote(field)}`).join(", ")} `
-          + `FROM jsonb_populate_record(NULL::${quote(entityType.table)}, $1::jsonb) AS ${quote(entityType.table)} `
+          `INSERT INTO ${quote(entityType.table)} (${columns.join(", ")}) `
+          + `SELECT ${columns.map(column => `${quote(entityType.table)}.${column}`).join(", ")} `
+          + `FROM (SELECT ${proposed.join(", ")} `
+          + `FROM jsonb_populate_record(NULL::${quote(entityType.table)}, $1::jsonb) AS "__supplied") AS ${quote(entityType.table)} `
           + `WHERE ${filter.sql} `
           + `RETURNING *`,
           [recordJson(entityType, data), ...filter.params],
@@ -159,27 +163,35 @@ export function entityRepository(db: DbAdapter, entitySchema: EntitySchema, user
 
     async createAggregateRoot(
       entityType: EntityType,
-      draft: SaveEntityInstruction,
+      createInstruction: CreateEntityInstruction,
       where?: RecordPredicate,
+      fieldPredicates: RecordPredicate[] = [],
     ): Promise<Row> {
       return db.transaction(async (dbInTx) => {
-        if (draft.action !== "create") throw new Error("Expected a create draft.");
-        validateDraft(entitySchema, entityType, draft);
+        validateSaveEntityInstruction(entitySchema, entityType, createInstruction);
         const records = entityRepository(dbInTx, entitySchema, user);
-        const supplied = entitySchema.withBoundValues(entityType, draft.data ?? {}, user);
-        const data = await records.defaults(entityType, supplied);
-        for (const column of entityType.columns) {
-          const value = data[column.name];
-          if (!(column.name in supplied) && /^jsonb?$/.test(column.type) && typeof value === "string")
-            data[column.name] = JSON.stringify(value);
-        }
-        const created = await records.create(entityType, data, where);
+        const supplied = entitySchema.withBoundValues(
+          entityType,
+          createInstruction.data ?? {},
+          user,
+        );
+        const predicates = where ? [where, ...fieldPredicates] : fieldPredicates;
+        const insertWhere: RecordPredicate | undefined = predicates.length
+          ? (alias, offset) => {
+              const params: unknown[] = [];
+              const conditions = predicates.map((predicate) => {
+                const condition = predicate(alias, offset + params.length);
+                params.push(...condition.params);
+                return `(${condition.sql})`;
+              });
+              return { sql: conditions.join(" AND "), params };
+            }
+          : undefined;
+        const created = await records.create(entityType, supplied, insertWhere);
         const root = created && await records.find(entityType, created, where);
-        if (!root) {
-          throw new AggregateRootUnavailableError(entityType);
-        }
+        if (!root) throw new AggregateRootUnavailableError(entityType);
         assertUnchangedBindings(entityType, supplied, root);
-        await saveChildren(records, entitySchema, entityType, root, draft, user);
+        await saveChildren(records, entitySchema, entityType, root, createInstruction, user);
         const saved = await records.find(entityType, root);
         if (!saved) throw new Error(`${entityType.name}: Record unavailable.`);
         assertUnchangedBindings(entityType, supplied, saved);
@@ -194,7 +206,7 @@ export function entityRepository(db: DbAdapter, entitySchema: EntitySchema, user
     ): Promise<Row> {
       return db.transaction(async (dbInTx) => {
         if (draft.action !== "update") throw new Error("Expected an update draft.");
-        validateDraft(entitySchema, entityType, draft);
+        validateSaveEntityInstruction(entitySchema, entityType, draft);
         const records = entityRepository(dbInTx, entitySchema, user);
         const current = await records.find(entityType, draft.key, where);
         if (!current) throw new AggregateRootUnavailableError(entityType);
@@ -330,7 +342,7 @@ function resolveEmbeddedOperations(
   });
 }
 
-function validateDraft(
+function validateSaveEntityInstruction(
   entitySchema: EntitySchema,
   entityType: EntityType,
   draft: EmbeddedEntitySaveInstruction,
@@ -346,7 +358,7 @@ function validateDraft(
       if (draft.action === "create" && operation.action !== "create") {
         throw new Error("New records can only contain new embedded records.");
       }
-      validateDraft(entitySchema, child, operation);
+      validateSaveEntityInstruction(entitySchema, child, operation);
     }
   }
 }

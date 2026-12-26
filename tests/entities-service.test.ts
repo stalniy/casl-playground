@@ -519,6 +519,206 @@ describe("Entity authorization", () => {
     }, data: { user_id: "alice" } })).toMatchObject({ document_id: "allowed", user_id: "alice" });
   });
 
+  it("sets fields explicitly permitted on create", async () => {
+    await using fixture = await setup(({ can }) => {
+      can("create", "Document", ["id", "title", "state"]);
+    });
+    const { db, service } = fixture;
+    const data = { id: "created", title: "Created", state: "published" };
+    expect(await service.save("Document", { action: "create", data })).toMatchObject(data);
+    expect((await db.query("SELECT id, title, state FROM documents WHERE id = 'created'")).rows)
+      .toEqual([data]);
+  });
+
+  it("rejects implicitly forbidden create fields and defaults omitted fields", async () => {
+    await using fixture = await setup(({ can }) => {
+      can("create", "Document", ["id", "title"]);
+    });
+    const { db, service, trace } = fixture;
+    for (const extra of [{ tenant: "b" }, { state: "draft" }] as Row[]) {
+      const data = { id: "created", title: "Created", ...extra };
+      await expect(service.save("Document", { action: "create", data }))
+        .rejects.toMatchObject({ status: 403, message: "Create denied." });
+    }
+    expect((await db.query("SELECT id FROM documents ORDER BY id")).rows)
+      .toEqual([{ id: "allowed" }, { id: "blocked" }]);
+    const expected = { id: "created", title: "Created", tenant: "a", state: "draft" };
+    expect(await service.save("Document", { action: "create", data: { id: "created", title: "Created" } }))
+      .toMatchObject(expected);
+    expect((await db.query("SELECT id, title, tenant, state FROM documents WHERE id = 'created'")).rows)
+      .toEqual([expected]);
+    expect(trace.sql.slice(0, 3).map(item => item.sql)).toEqual([
+      "BEGIN",
+      expect.stringMatching(/^INSERT INTO.*SELECT.*WHERE/s),
+      "ROLLBACK",
+    ]);
+  });
+
+  it("rejects explicitly forbidden create fields when their condition matches the proposed record", async () => {
+    await using fixture = await setup(({ can, cannot }) => {
+      can("create", "Document");
+      cannot("create", "Document", ["tenant", "state"], { title: "Created" });
+    });
+    const { db, service } = fixture;
+    for (const extra of [{ tenant: "b" }, { state: "published" }] as Row[]) {
+      await expect(service.save("Document", {
+        action: "create",
+        data: { id: "created", title: "Created", ...extra },
+      })).rejects.toMatchObject({ status: 403, message: "Create denied." });
+    }
+    expect((await db.query("SELECT id FROM documents ORDER BY id")).rows)
+      .toEqual([{ id: "allowed" }, { id: "blocked" }]);
+    const data = { id: "created", title: "Other", tenant: "b", state: "published" };
+    expect(await service.save("Document", { action: "create", data })).toMatchObject(data);
+    expect((await db.query("SELECT id, title, tenant, state FROM documents WHERE id = 'created'")).rows)
+      .toEqual([data]);
+  });
+
+  it("evaluates conditional field grants against omitted defaults", async () => {
+    await using fixture = await setup(({ can }) => {
+      can("create", "Document", ["state"]);
+      can("create", "Document", ["title"], { tenant: "a", state: "draft" });
+    });
+    const { service, db } = fixture;
+    await expect(service.save("Document", { action: "create", data: { title: "Denied", state: "published" } }))
+      .rejects.toMatchObject({ status: 403, message: "Create denied." });
+    expect((await db.query("SELECT id FROM documents ORDER BY id")).rows)
+      .toEqual([{ id: "allowed" }, { id: "blocked" }]);
+    expect(await service.save("Document", { action: "create", data: { title: "Granted" } }))
+      .toMatchObject({ title: "Granted", tenant: "a", state: "draft" });
+  });
+
+  it("evaluates create field conditions against existing database relationships", async () => {
+    await using fixture = await setup(({ can }) => {
+      can("create", "Document", ["id"]);
+      can("create", "Document", ["title"], { grants: { $elemMatch: { user_id: "alice" } } });
+    }, "rebac", `
+      ALTER TABLE document_grants DROP CONSTRAINT document_grants_document_id_fkey;
+      INSERT INTO document_grants VALUES ('new', 'alice');
+      ALTER TABLE document_grants ADD FOREIGN KEY (document_id) REFERENCES documents(id) NOT VALID;
+    `);
+    const { db, service } = fixture;
+    await expect(service.save("Document", { action: "create", data: { id: "missing", title: "Denied" } }))
+      .rejects.toMatchObject({ status: 403, message: "Create denied." });
+    expect((await db.query("SELECT id FROM documents ORDER BY id")).rows)
+      .toEqual([{ id: "allowed" }, { id: "blocked" }]);
+    expect(await service.save("Document", { action: "create", data: { id: "new", title: "Granted" } }))
+      .toMatchObject({ id: "new", title: "Granted" });
+  });
+
+  it("evaluates a volatile default once and preserves its value in the inserted record", async () => {
+    await using fixture = await setup(({ can }) => {
+      can("create", "Document", ["title"], { revision: 1 });
+    }, "rebac", `
+      CREATE SEQUENCE revision_seq;
+      ALTER TABLE documents ADD COLUMN revision integer DEFAULT nextval('revision_seq');
+      ALTER SEQUENCE revision_seq RESTART WITH 1;
+    `);
+    const { db, service } = fixture;
+    expect(await service.save("Document", { action: "create", data: { title: "Granted" } }))
+      .toMatchObject({ title: "Granted", revision: 1 });
+    expect((await db.query("SELECT last_value::int FROM revision_seq")).rows).toEqual([{ last_value: 1 }]);
+  });
+
+  it("rejects creation when every field is forbidden and rolls back the insert", async () => {
+    await using fixture = await setup(({ can, cannot }) => {
+      can("create", "Document");
+      cannot("create", "Document", ["id", "tenant", "title", "state", "payload"]);
+    });
+    const { db, service } = fixture;
+    await expect(service.save("Document", {
+      action: "create",
+      data: { id: "created", title: "Created" },
+    })).rejects.toMatchObject({ status: 403, message: "Create denied." });
+    expect((await db.query("SELECT id FROM documents ORDER BY id")).rows)
+      .toEqual([{ id: "allowed" }, { id: "blocked" }]);
+  });
+
+  it("allows an empty payload and rejects a payload containing only forbidden fields", async () => {
+    await using fixture = await setup(({ can }) => can("create", "Document", ["title"]));
+    const { db, service } = fixture;
+    await expect(service.save("Document", { action: "create", data: { tenant: "b" } }))
+      .rejects.toMatchObject({ status: 403, message: "Create denied." });
+    expect((await db.query("SELECT id FROM documents ORDER BY id")).rows)
+      .toEqual([{ id: "allowed" }, { id: "blocked" }]);
+    expect(await service.save("Document", { action: "create", data: {} }))
+      .toMatchObject({ id: expect.any(String), title: "Untitled", tenant: "a", state: "draft" });
+  });
+
+  it("rejects a forbidden key before it can violate a unique constraint", async () => {
+    await using fixture = await setup(({ can }) => can("create", "Document", ["title"]));
+    const { db, service } = fixture;
+    await expect(service.save("Document", { action: "create", data: { id: "allowed", title: "Created" } }))
+      .rejects.toMatchObject({ status: 403, message: "Create denied." });
+    expect((await db.query("SELECT id, title FROM documents ORDER BY id")).rows)
+      .toEqual([{ id: "allowed", title: "Allowed" }, { id: "blocked", title: "Blocked" }]);
+  });
+
+  it("checks create fields against the proposed record before triggers run", async () => {
+    await using fixture = await setup(({ can, cannot }) => {
+      can("create", "Document");
+      cannot("create", "Document", "tenant", { state: "published" });
+    }, "rebac", `
+      CREATE TABLE audit_log (id serial PRIMARY KEY, tenant text);
+      CREATE FUNCTION publish_document() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        INSERT INTO audit_log (tenant) VALUES (NEW.tenant);
+        NEW.state := 'published';
+        RETURN NEW;
+      END $$;
+      CREATE TRIGGER publish_document BEFORE INSERT ON documents
+        FOR EACH ROW EXECUTE FUNCTION publish_document();
+    `);
+    const { db, service } = fixture;
+    const data = { id: "created", title: "Created", tenant: "b" };
+    expect(await service.save("Document", { action: "create", data }))
+      .toMatchObject({ ...data, state: "published" });
+    expect((await db.query("SELECT tenant FROM audit_log")).rows).toEqual([{ tenant: "b" }]);
+    expect((await db.query("SELECT tenant, state FROM documents WHERE id = 'created'")).rows)
+      .toEqual([{ tenant: "b", state: "published" }]);
+  });
+
+  it("rejects forbidden embedded create fields using root-relative permissions", async () => {
+    await using fixture = await setup(({ can, cannot }) => {
+      can("create", "Document", ["notes.id", "notes.title", "notes.private"]);
+      cannot("create", "Document", "notes.private", { state: "draft" });
+    }, "rebac", `
+      CREATE TABLE notes (
+        id text PRIMARY KEY, document_id text REFERENCES documents(id),
+        title text, private text DEFAULT 'default'
+      );
+      COMMENT ON TABLE documents IS '@embed(notes as notes)';
+    `);
+    const { db, model, service } = fixture;
+    const foreignKey = model.getEntityTypeOrThrow("Document").embeddings![0].foreignKeys[0];
+    for (const [data, note] of [
+      [{ title: "Forbidden root title" }, { id: "note", title: "Allowed" }],
+      [{}, { id: "note", title: "Allowed", private: "Forbidden" }],
+    ] as [Row, Row][]) {
+      await expect(service.save("Document", {
+        action: "create",
+        data,
+        children: [{ field: "notes", foreignKey, operations: [
+          { action: "create", data: { id: "first", title: "Allowed" } },
+          { action: "create", data: note },
+        ] }],
+      })).rejects.toMatchObject({ status: 403, message: "Create denied." });
+      expect((await db.query("SELECT id FROM documents ORDER BY id")).rows)
+        .toEqual([{ id: "allowed" }, { id: "blocked" }]);
+      expect((await db.query("SELECT * FROM notes")).rows).toEqual([]);
+    }
+    const created = await service.save("Document", {
+      action: "create",
+      children: [{ field: "notes", foreignKey, operations: [{
+        action: "create",
+        data: { id: "note", title: "Allowed" },
+      }] }],
+    });
+    expect(created).toMatchObject({ title: "Untitled", notes: [{ id: "note", title: "Allowed", private: "default" }] });
+    expect((await db.query("SELECT document_id, title, private FROM notes WHERE id = 'note'")).rows)
+      .toEqual([{ document_id: created.id, title: "Allowed", private: "default" }]);
+  });
+
   it("checks inserted defaults and trigger results, rolling back denied inserts", async () => {
     await using fixture = await setup(({ can }) => {
       can("create", "Document", { tenant: "a", state: "draft" });
