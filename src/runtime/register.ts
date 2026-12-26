@@ -25,6 +25,7 @@ function waitForController(
   container: ServiceWorkerContainer,
   expected?: string,
   previous?: ServiceWorker | null,
+  registration?: ServiceWorkerRegistration,
 ) {
   return new Promise<void>((resolve, reject) => {
     const active = () =>
@@ -48,7 +49,9 @@ function waitForController(
       () =>
         finish(
           new Error(
-            "Waiting for Service Worker control timed out. Check its scope and reload the page.",
+            registration?.waiting && registration.active
+              ? "A Service Worker update is waiting to activate. Save your changes in other playground tabs, close them, and retry. If the update is still waiting, close this tab and reopen the playground."
+              : "Waiting for Service Worker control timed out. Check its scope and reload the page.",
           ),
         ),
       8000,
@@ -120,11 +123,12 @@ export async function connectRuntime(config: RuntimeConfig) {
     container,
     workerUrl.href,
     worker && worker !== previousController ? previousController : undefined,
+    registration,
   );
   const previous = container.controller;
   if (await probe(apiBase, config.session)) return;
   await registration.update();
-  await waitForController(container, workerUrl.href, previous);
+  await waitForController(container, workerUrl.href, previous, registration);
   if (!(await probe(apiBase, config.session)))
     throw new Error("The active playground worker is from an incompatible build.");
 }
