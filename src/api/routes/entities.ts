@@ -2,7 +2,10 @@ import { z } from "zod";
 import type { Api } from "../context";
 import type { UseSession } from "../session";
 import { body, validate } from "../validation";
-import type { EmbeddedRecordDraft, RecordDraft, Row } from "../../app/domain";
+import type { EmbeddedRecordDraft, EntityType, RecordDraft, Row } from "../../app/domain";
+import type { EntitySchema } from "../domain/entity-schema";
+import type { RowWithPermissions } from "../repositories/entity-repository";
+import { recordKey } from "../../utils";
 
 const rowSchema = z.record(z.string(), z.json());
 const draftFields = {
@@ -34,19 +37,32 @@ const keySchema = z.string().transform((raw) => {
 export function registerEntities(app: Api, useAuthorized: UseSession) {
   app.put("/entities/:entity", async (c) => {
     const draft = await body(c, recordDraft);
-    return c.json(await useAuthorized(c, async ({ entities }) => {
-      return await entities.save(c.req.param("entity"), draft);
+    return c.json(await useAuthorized(c, async ({ entities, entitySchema }) => {
+      const name = c.req.param("entity");
+      if (draft.action === "update") await entities.get(name, draft.key);
+      const saved = await entities.save(name, draft);
+      const entity = entitySchema.getEntityTypeOrThrow(name);
+      const row = await entities.get(name, recordKey(entity, saved) as Row);
+      return readableRecord(row, entity, entitySchema);
     }));
   });
   app.get("/entities/:entity", async (c) => {
     const filters = Object.fromEntries(Object.entries(c.req.queries())
       .filter(([name]) => name.startsWith("filters."))
       .map(([name, values]) => [name.slice("filters.".length), values.flatMap(value => value.split(","))]));
-    return c.json(await useAuthorized(c, ({ entities }) =>
-      entities.list(c.req.param("entity"), filters)));
+    return c.json(await useAuthorized(c, async ({ entities, entitySchema }) => {
+      const name = c.req.param("entity");
+      const rows = await entities.list(name, filters);
+      const entity = entitySchema.getEntityTypeOrThrow(name);
+      return rows.map(row => readableRecord(row, entity, entitySchema));
+    }));
   });
   app.get("/entities/:entity/:key", async c =>
-    c.json(await useAuthorized(c, ({ entities }) => entities.get(c.req.param("entity"), validate(keySchema, c.req.param("key"))))));
+    c.json(await useAuthorized(c, async ({ entities, entitySchema }) => {
+      const name = c.req.param("entity");
+      const row = await entities.get(name, validate(keySchema, c.req.param("key")));
+      return readableRecord(row, entitySchema.getEntityTypeOrThrow(name), entitySchema);
+    })));
   app.delete("/entities/:entity/:key", async (c) => {
     await useAuthorized(c, ({ entities }) => entities.delete(
       c.req.param("entity"),
@@ -55,4 +71,37 @@ export function registerEntities(app: Api, useAuthorized: UseSession) {
     ));
     return c.body(null, 204);
   });
+}
+
+function readableRecord(row: RowWithPermissions, entity: EntityType, schema: EntitySchema) {
+  const permissions = row.$permissions;
+  const read = permissions?.read;
+  const canReadField = (field: string) => !!read?.allowed && (Object.hasOwn(read.fields, field)
+    ? read.fields[field]
+    : read.defaultFieldAllowed);
+  const paths = schema.getFieldPaths(entity).filter(canReadField);
+
+  function project(record: Row, type: EntityType, prefix = ""): Row {
+    const fields = schema.pickEntityFields(type, record)
+      .filter(field => canReadField(`${prefix}${field}`))
+      .map(field => [field, record[field]]);
+    const result: Row = Object.fromEntries(fields);
+    if (!type.embeddings) return result;
+
+    for (const embedding of type.embeddings) {
+      const nestedPrefix = `${prefix}${embedding.field}.`;
+      const value = record[embedding.field];
+      if (typeof value !== "object" || !paths.some(path => path.startsWith(nestedPrefix))) continue;
+      const childType = schema.getEntityTypeOrThrow(embedding.entityTypeName);
+      result[embedding.field] = Array.isArray(value)
+        ? (value as Row[]).map(child => project(child, childType, nestedPrefix))
+        : value && project(value, childType, nestedPrefix);
+    }
+    return result;
+  }
+
+  const entityResponse: RowWithPermissions = project(row, entity);
+  entityResponse.$permissions = permissions;
+
+  return entityResponse;
 }
