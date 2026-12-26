@@ -163,16 +163,24 @@ describe(DynamicApp.name, () => {
     using fixture = setup();
     const app = fixture.screen.container.querySelector<DynamicApp>("casl-dynamic-app")!;
     const view = app.view!;
-    const project = view.records.projects[0];
-    app.view = { ...view, records: { projects: [{ ...project, $permissions: {
+    const $permissions = {
       read: { allowed: true, defaultFieldAllowed: true, fields: { id: false } },
       update: { allowed: true, defaultFieldAllowed: true, fields: {} },
       delete: true,
-    } }] } };
+    };
+    const records = indexAggregateRecords(view, { projects: [
+      { name: "Atlas", $permissions },
+      { name: "Beacon", $permissions },
+    ] });
+    app.view = { ...view, records };
     await app.updateComplete;
-    await expect.element(fixture.screen.getByRole("button", { name: "Edit Project" })).toBeDisabled();
-    await expect.element(fixture.screen.getByRole("button", { name: "Delete Project" })).toBeDisabled();
-    await expect.element(fixture.screen.getByRole("button", { name: "Inspect Project" })).toBeEnabled();
+    expect(records.projects).toHaveLength(2);
+    for (const name of ["Atlas", "Beacon"]) {
+      const row = fixture.screen.getByRole("row", { name: new RegExp(name) });
+      await expect.element(row.getByRole("button", { name: "Edit Project" })).toBeDisabled();
+      await expect.element(row.getByRole("button", { name: "Delete Project" })).toBeDisabled();
+      await expect.element(row.getByRole("button", { name: "Inspect Project" })).toBeEnabled();
+    }
   });
 
   it("uses create field permissions for a new record", async () => {
@@ -194,7 +202,11 @@ describe(DynamicApp.name, () => {
     const app = fixture.screen.container.querySelector<DynamicApp>("casl-dynamic-app")!;
     const view = app.view!;
     const project = view.records.projects[0];
-    app.view = { ...view, records: { ...view.records, projects: [{ ...project, $permissions: {
+    app.view = { ...view, records: { ...view.records, projects: [{ ...project, members: [{
+      userId: "alice",
+      tenantId: "tenant-1",
+      audit: null,
+    }], $permissions: {
       read: { allowed: true, defaultFieldAllowed: true, fields: { "members.projectId": false } },
       update: { allowed: true, defaultFieldAllowed: true, fields: {} },
       delete: true,
@@ -208,6 +220,14 @@ describe(DynamicApp.name, () => {
     const userId = member.getByRole("textbox", { name: "userId" });
     await expect.element(userId).toBeDisabled();
     await expect.element(userId).toHaveAttribute("title", "Read-only: Relationship key is restricted.");
+    await dialog.getByRole("textbox", { name: "name" }).fill("Changed");
+    await dialog.getByRole("button", { name: "Save" }).click();
+    expect(JSON.parse(fixture.request.mock.calls[0][0].body!)).toEqual({
+      action: "update",
+      key: { id: "atlas" },
+      data: { name: "Changed" },
+      children: [],
+    });
   });
 
   it("uses column filters for composite references and matches complete keys", async () => {

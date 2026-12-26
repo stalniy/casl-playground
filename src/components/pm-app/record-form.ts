@@ -1,6 +1,6 @@
 import type { Column, EmbeddedEntitySaveInstruction, EntityType, ForeignKey, SaveEntityInstruction, Row, Value } from "../../app/domain";
 import { recordKey } from "../../utils";
-import { embeddedRows, managedFields, matchesReference } from "./references";
+import { embeddedRows, managedFields } from "./references";
 
 export type FormNode = {
   id: number;
@@ -60,7 +60,13 @@ export class RecordForm {
       for (const fk of child.foreignKeys.filter(item => embedding.foreignKeys.includes(item.id))) {
         const records = row
           ? embeddedRows(row, embedding.field).filter(candidate =>
-              matchesReference(fk, candidate, entity, row))
+              fk.columns.every((column, i) => {
+                const childValue = candidate[column];
+                const parentValue = row[fk.targetColumns[i] || entity.key[i]];
+                return childValue !== null && parentValue !== null
+                  && (childValue === undefined || parentValue === undefined
+                    || childValue === parentValue);
+              }))
           : [];
         node.sections.push({
           field: embedding.field,
