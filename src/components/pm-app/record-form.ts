@@ -1,4 +1,4 @@
-import type { Column, EmbeddedRecordDraft, EntityType, ForeignKey, RecordDraft, Row, Value } from "../../app/domain";
+import type { Column, EmbeddedEntitySaveInstruction, EntityType, ForeignKey, SaveEntityInstruction, Row, Value } from "../../app/domain";
 import { recordKey } from "../../utils";
 import { embeddedRows, managedFields, matchesReference } from "./references";
 
@@ -73,7 +73,7 @@ export class RecordForm {
     return node;
   }
 
-  #serialize(node: FormNode, data: FormData): RecordDraft {
+  #serialize(node: FormNode, data: FormData): SaveEntityInstruction {
     const { entity, row } = node;
     const values: Row = {};
     const managed = managedFields(entity, node.bound);
@@ -120,7 +120,7 @@ export class RecordForm {
         field: section.field,
         foreignKey: section.fk.id,
         operations: section.nodes.filter(child => !child.removed || child.row)
-          .map((child): EmbeddedRecordDraft => child.removed
+          .map((child): EmbeddedEntitySaveInstruction => child.removed
             ? { action: "delete", key: recordKey(child.entity, child.row!) as Row }
             : this.#serialize(child, data))
           .filter(op => op.action !== "update" || op.data || op.children?.some(section => section.operations.length)),

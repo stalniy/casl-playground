@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Api } from "../context";
 import type { UseSession } from "../session";
 import { body, validate } from "../validation";
-import type { EmbeddedRecordDraft, EntityType, RecordDraft, Row } from "../../app/domain";
+import type { EmbeddedEntitySaveInstruction, EntityType, SaveEntityInstruction, Row } from "../../app/domain";
 import type { EntitySchema } from "../domain/entity-schema";
 import type { RowWithPermissions } from "../repositories/entity-repository";
 import { recordKey } from "../../utils";
@@ -16,11 +16,11 @@ const draftFields = {
     operations: z.array(embeddedRecordDraft),
   }))).optional(),
 };
-const recordDraft: z.ZodType<RecordDraft> = z.discriminatedUnion("action", [
+const recordDraft: z.ZodType<SaveEntityInstruction> = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("create"), ...draftFields }),
   z.strictObject({ action: z.literal("update"), key: rowSchema, ...draftFields }),
 ]);
-const embeddedRecordDraft: z.ZodType<EmbeddedRecordDraft> = z.union([
+const embeddedRecordDraft: z.ZodType<EmbeddedEntitySaveInstruction> = z.union([
   recordDraft,
   z.strictObject({ action: z.literal("delete"), key: rowSchema }),
 ]);
@@ -73,13 +73,13 @@ export function registerEntities(app: Api, useAuthorized: UseSession) {
   });
 }
 
-function readableRecord(row: RowWithPermissions, entity: EntityType, schema: EntitySchema) {
+function readableRecord(row: RowWithPermissions, entityType: EntityType, schema: EntitySchema) {
   const permissions = row.$permissions;
   const read = permissions?.read;
   const canReadField = (field: string) => !!read?.allowed && (Object.hasOwn(read.fields, field)
     ? read.fields[field]
     : read.defaultFieldAllowed);
-  const paths = schema.getFieldPaths(entity).filter(canReadField);
+  const paths = schema.getFieldPaths(entityType).filter(canReadField);
 
   function project(record: Row, type: EntityType, prefix = ""): Row {
     const fields = schema.pickEntityFields(type, record)
@@ -100,7 +100,7 @@ function readableRecord(row: RowWithPermissions, entity: EntityType, schema: Ent
     return result;
   }
 
-  const entityResponse: RowWithPermissions = project(row, entity);
+  const entityResponse: RowWithPermissions = project(row, entityType);
   entityResponse.$permissions = permissions;
 
   return entityResponse;

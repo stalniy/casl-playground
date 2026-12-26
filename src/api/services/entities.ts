@@ -1,6 +1,6 @@
 import type { AnyAbility } from "@casl/ability";
 import { HTTPException } from "hono/http-exception";
-import type { Action, EntityType, RecordDraft, Row } from "../../app/domain";
+import type { Action, EntityType, SaveEntityInstruction, Row } from "../../app/domain";
 import { ruleTarget } from "../../auth/enforcement";
 import { AggregateRootUnavailableError, type EntityRepository } from "../repositories/entity-repository";
 import type { traceAuthorization } from "./authorization";
@@ -23,8 +23,7 @@ export function entitiesService(
     return auth.check(ability, action, entity.name, row);
   }
 
-  function permissions(entity: EntityType) {
-    const paths = entitySchema.getFieldPaths(entity);
+  function permissions(entity: EntityType, paths = entitySchema.getFieldPaths(entity)) {
     const forAction = (action: Action) => {
       const predicate = auth.accessibleBy(ability, action);
       const allowed = predicate.ofType(entity.name);
@@ -130,11 +129,11 @@ export function entitiesService(
       }
     },
 
-    async save(name: string, draft: RecordDraft) {
+    async save(name: string, saveInstruction: SaveEntityInstruction) {
       const entityType = aggregateRoot(name);
 
       try {
-        switch (draft.action) {
+        switch (saveInstruction.action) {
           case "create":
             if (!check("create", entityType)) {
               throw new HTTPException(403, { message: "Create denied." });
@@ -142,18 +141,57 @@ export function entitiesService(
 
             return await entityRepository.createAggregateRoot(
               entityType,
-              draft,
+              saveInstruction,
               auth.accessibleBy(ability, "create").ofType(entityType.name),
             );
-          case "update":
+          case "update": {
             if (!check("update", entityType)) {
               throw new HTTPException(403, { message: "Update denied." });
             }
+            const where = auth.accessibleBy(ability, "update").ofType(entityType.name);
+            const target = ruleTarget(auth.scenario, "update", entityType.name);
+            const hasFieldRestrictions = ability.possibleRulesFor(target.action, target.type)
+              .some(rule => rule.fields);
+            let updateInstruction = saveInstruction;
+            if ((updateInstruction.data || updateInstruction.children) && hasFieldRestrictions) {
+              const fields: { fieldOwnerEntity: Row; field: string; path: string }[] = [];
+              function collectFields(record: SaveEntityInstruction, prefix = "") {
+                const data = record.data;
+                if (data) {
+                  for (const field of Object.keys(data)) fields.push({ fieldOwnerEntity: data, field, path: `${prefix}${field}` });
+                }
+                for (const child of record.children ?? []) {
+                  for (const operation of child.operations) {
+                    if (operation.action !== "delete") collectFields(operation, `${prefix}${child.field}.`);
+                  }
+                }
+              }
+
+              updateInstruction = structuredClone(updateInstruction);
+              collectFields(updateInstruction);
+              const allFieldPaths = [...new Set(fields.map(({ path }) => path))];
+              const entity = await entityRepository.find(
+                entityType,
+                updateInstruction.key,
+                where,
+                permissions(entityType, allFieldPaths),
+              );
+              const update = entity?.$permissions?.update;
+              if (!update?.allowed) throw new AggregateRootUnavailableError(entityType);
+
+              for (const { fieldOwnerEntity, field, path } of fields) {
+                const allowed = Object.hasOwn(update.fields, path)
+                  ? update.fields[path]
+                  : update.defaultFieldAllowed;
+                if (!allowed) delete fieldOwnerEntity[field];
+              }
+            }
             return await entityRepository.updateAggregateRoot(
               entityType,
-              draft,
-              auth.accessibleBy(ability, "update").ofType(entityType.name),
+              updateInstruction,
+              where,
             );
+          }
           default:
             throw new Error("Unexpected save action.");
         }
@@ -161,7 +199,7 @@ export function entitiesService(
       catch (error) {
         if (error instanceof AggregateRootUnavailableError) {
           throw new HTTPException(403, {
-            message: draft.action === "create" ? "Create denied." : "Update denied.",
+            message: saveInstruction.action === "create" ? "Create denied." : "Update denied.",
           });
         }
         if (error instanceof HTTPException) throw error;

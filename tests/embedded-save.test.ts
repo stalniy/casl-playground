@@ -7,7 +7,7 @@ import { createDbAdapter } from "../src/api/db/createDbAdapter";
 import { entityRepository } from "../src/api/repositories/entity-repository";
 import { entitiesService } from "../src/api/services/entities";
 import { traceAuthorization } from "../src/api/services/authorization";
-import type { CreateRecordDraft, EmbeddedRecordDraft, RecordDraft } from "../src/app/domain";
+import type { CreateEntityInstruction, EmbeddedEntitySaveInstruction, SaveEntityInstruction } from "../src/app/domain";
 import type { ExecutionTrace } from "../src/api/trace";
 
 describe("Embedded save", () => {
@@ -32,7 +32,7 @@ describe("Embedded save", () => {
         );
         return { service, trace };
       }
-      function section(parent: string, operations: EmbeddedRecordDraft[]) {
+      function section(parent: string, operations: EmbeddedEntitySaveInstruction[]) {
         const entity = model.getEntityTypes().find(item => item.table === parent)!;
         const embedding = entity.embeddings![0];
         return { field: embedding.field, foreignKey: embedding.foreignKeys[0], operations };
@@ -49,7 +49,7 @@ describe("Embedded save", () => {
       throw error;
     }
   }
-  function project(name: string): CreateRecordDraft {
+  function project(name: string): CreateEntityInstruction {
     return { action: "create", data: { name, tenantId: "tenant-1", workspaceId: "platform", status: "active" } };
   }
 
@@ -183,7 +183,7 @@ describe("Embedded save", () => {
   it("validates embedded fields before executing any parent or child writes", async () => {
     await using fixture = await setup();
     const { service, trace } = fixture.context(({ can }) => can("manage", "Project"));
-    for (const data of [{ role: "invalid" }, { role: 123 }, { unknown: "value" }] as RecordDraft["data"][]) {
+    for (const data of [{ role: "invalid" }, { role: 123 }, { unknown: "value" }] as SaveEntityInstruction["data"][]) {
       await expect(service.save("Project", {
         action: "update",
         key: { id: "atlas" },
@@ -246,7 +246,7 @@ describe("Embedded save", () => {
       { action: "update", key: { projectId: "atlas", userId: "alice" }, data: { userId: "bob" } },
       { action: "delete", key: { projectId: "beacon", userId: "alice" } },
       { action: "delete", key: { projectId: "missing", userId: "alice" } },
-    ] as EmbeddedRecordDraft[]) {
+    ] as EmbeddedEntitySaveInstruction[]) {
       await expect(service.save("Project", {
         action: "update",
         key: { id: "atlas" },
@@ -338,7 +338,7 @@ describe("Embedded save", () => {
     for (const operation of [
       { action: "create", data: { tenantId: "tenant-1", userId: "eli" } },
       { action: "delete", key: { projectId: "beacon", userId: "maya" } },
-    ] as EmbeddedRecordDraft[]) {
+    ] as EmbeddedEntitySaveInstruction[]) {
       await expect(denied.service.save("Project", {
         action: "update",
         key: { id: "beacon" },
@@ -412,12 +412,12 @@ describe("Embedded save", () => {
         } },
       ]);
       const eliService = entitiesService(records, dataModel, eliAbility, auth);
-      const membership = (op: EmbeddedRecordDraft) => ({
+      const membership = (op: EmbeddedEntitySaveInstruction) => ({
         field: "members",
         foreignKey: project.embeddings![0].foreignKeys[0],
         operations: [op],
       });
-      const projectSection = (op: EmbeddedRecordDraft) => ({
+      const projectSection = (op: EmbeddedEntitySaveInstruction) => ({
         field: "projects",
         foreignKey: workspace.embeddings!.find(item => item.field === "projects")!.foreignKeys[0],
         operations: [{ action: "update" as const, key: { id: "atlas" }, children: [membership(op)] }],
