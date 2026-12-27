@@ -21,6 +21,23 @@ const worker = import.meta.env.DEV
 element.setAttribute("worker-url", worker);
 element.setAttribute("worker-scope", base.pathname);
 element.setAttribute("api-base", `${base.pathname}api/casl-playground`);
+const sessionKey = `casl-playground-session:${base.pathname}`;
+try {
+  const session = localStorage.getItem(sessionKey);
+  if (session) element.setAttribute("session", session);
+}
+catch (error) {
+  console.warn("Could not read the active playground session", error);
+}
+element.addEventListener("casl-session-change", (event) => {
+  const { session } = (event as CustomEvent<{ session: string }>).detail;
+  try {
+    localStorage.setItem(sessionKey, session);
+  }
+  catch (error) {
+    console.warn("Could not remember the active playground session", error);
+  }
+});
 const locationScenario = () =>
   findScenario(new URL(location.href).searchParams.get("scenario") ?? "")?.id ?? "abac";
 element.setAttribute("scenario", locationScenario());

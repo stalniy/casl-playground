@@ -1,8 +1,9 @@
 import type { PGlite, Transaction } from "@electric-sql/pglite";
 import type { Identity, ScenarioId } from "../../../app/domain";
-import { createPostgresDb, initializePostgresDb, quote } from "./postgres-schema";
+import { createPostgresDb, initializePostgresDb } from "./postgres-schema";
 import { findEntitySchema } from "../repositories/entity-schema-repository";
 import { failure } from "../../domain/result";
+import { DATABASE_INPUT_ERRORS, invalidDatabaseInput } from "./input-error";
 
 export async function validateModel(db: PGlite | Transaction) {
   const model = await findEntitySchema(db);
@@ -30,31 +31,30 @@ export async function validateDraft(sql: string, seeds: Record<string, Record<st
   }
 }
 
-export async function replaceModel(
-  tx: Transaction,
+export async function initializeModel(
+  db: PGlite,
   sql: string,
   seeds: Record<string, Record<string, unknown>[]>,
-  preservePolicies: boolean,
+  policies: { scenario_id: ScenarioId; source: string }[],
 ) {
-  const policies = preservePolicies
-    ? (await tx.query<{ scenario_id: ScenarioId; source: string }>(
-        "SELECT scenario_id, source FROM playground_policy",
-      )).rows
-    : [];
-  const schemas = await tx.query<{ nspname: string }>(`
-    SELECT nspname FROM pg_namespace
-    WHERE nspname NOT LIKE 'pg\\_%' ESCAPE '\\' AND nspname <> 'information_schema'
-  `);
-  for (const { nspname } of schemas.rows) {
-    await tx.exec(`DROP SCHEMA ${quote(nspname)} CASCADE`);
-  }
-  await tx.exec("CREATE SCHEMA public AUTHORIZATION pg_database_owner; GRANT USAGE ON SCHEMA public TO PUBLIC; SET LOCAL search_path TO public;");
-  const initialized = await initializePostgresDb(tx, sql, seeds);
-  if (!initialized.ok) return initialized;
-  const model = await validateModel(tx);
-  if (!model.ok) return model;
-  for (const { scenario_id, source } of policies) {
-    await tx.query("INSERT INTO playground_policy (scenario_id, source) VALUES ($1, $2)", [scenario_id, source]);
-  }
+  let readyToCommit = false;
+  const model = await db.transaction(async (tx) => {
+    const initialized = await initializePostgresDb(tx, sql, seeds);
+    const result = initialized.ok ? await validateModel(tx) : initialized;
+    if (result.ok) {
+      for (const { scenario_id, source } of policies) {
+        await tx.query("INSERT INTO playground_policy (scenario_id, source) VALUES ($1, $2)", [scenario_id, source]);
+      }
+    }
+    if (!result.ok) await tx.rollback();
+    readyToCommit = result.ok;
+    return result;
+  }).catch((error) => {
+    if (readyToCommit) {
+      return invalidDatabaseInput(error, DATABASE_INPUT_ERRORS.constraintViolation);
+    }
+    throw error;
+  });
+  if (model.ok) await db.syncToFs();
   return model;
 }

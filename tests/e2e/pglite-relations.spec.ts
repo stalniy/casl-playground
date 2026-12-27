@@ -26,9 +26,13 @@ test("preserves committed records when the service worker restarts", async ({ ac
   seeds.workspaces.push({ id: "persistence-test", name: "Persisted", tenantId: "tenant-1" });
   const response = await actor.answer(apiRequest("/model", "PUT", { sql, seeds }));
   expect(response.status, response.text).toBe(200);
+  const { sessionId } = JSON.parse(response.text);
+  await actor.attemptsTo(playground.changeSession(sessionId));
+  await actor.attemptsTo(Ensure.eventually(playground.sessionName(), equals(sessionId)));
   await actor.attemptsTo(stopServiceWorker());
   await actor.attemptsTo(playground.open());
   const recovered = await actor.answer(apiRequest("/database"));
+  expect(await actor.answer(playground.sessionName())).toBe(sessionId);
   expect(recovered.status).toBe(200);
   expect(recovered.text).toContain("Persisted");
 });

@@ -1,4 +1,4 @@
-import type { PGlite, Transaction } from "@electric-sql/pglite";
+import type { PGlite } from "@electric-sql/pglite";
 import type { Identity } from "../../app/domain";
 import { failure, success, type DomainError, type Result } from "../domain/result";
 import type { ApiContext } from "./context";
@@ -18,8 +18,8 @@ export function bindSession(sessions: PostgresSessions) {
     c: ApiContext,
     work: (services: RequestServices) => Result<T, DomainError> | Promise<Result<T, DomainError>>,
   ) {
-    return sessions.useResult(c.get("session"), async (db, cache, database) =>
-      work(await requestServices(c, db, database, cache)));
+    return sessions.run(c.get("session"), async (db, cache) =>
+      work(await requestServices(c, db, cache)));
   }
 
   function useAuthorized<T>(
@@ -27,8 +27,8 @@ export function bindSession(sessions: PostgresSessions) {
     work: (services: AuthorizedRequestServices) =>
       Result<T, DomainError> | Promise<Result<T, DomainError>>,
   ) {
-    return sessions.useResult(c.get("session"), async (db, cache, database) => {
-      const services = await requestServices(c, db, database, cache);
+    return sessions.run(c.get("session"), async (db, cache) => {
+      const services = await requestServices(c, db, cache);
       const user = await loadActingUser(c, services.users);
       if (!user.ok) return user;
       const userDependentServices = await authorizedRequestServices(c, services, cache, user.value);
@@ -44,12 +44,11 @@ export type UseAuthorizedSession = ReturnType<typeof bindSession>["useAuthorized
 
 async function requestServices(
   c: ApiContext,
-  db: Transaction,
-  database: PGlite,
+  db: PGlite,
   cache: SessionCache,
 ) {
   const trace = c.env.trace;
-  const dbAdapter = createDbAdapter(db, trace, database);
+  const dbAdapter = createDbAdapter(db, trace);
   if (!cache.entitySchema) {
     const schema = await findEntitySchema(db);
     if (!schema.ok) throw new Error(schema.error.message);
@@ -85,8 +84,6 @@ async function authorizedRequestServices(
   const auth = traceAuthorization(scenario.id, c.env.trace, entitySchema);
 
   let ability: AnyAbility | undefined;
-  let entitiesService: ReturnType<typeof createEntitiesService> | undefined;
-
   const di = {
     ...services,
     auth,
@@ -94,14 +91,13 @@ async function authorizedRequestServices(
       ability ??= cache.abilityFor(scenario)(user);
       return ability;
     },
-    get entities() {
-      entitiesService ??= createEntitiesService(
-        entityRepository(dbAdapter, entitySchema, user),
+    entities(adapter = dbAdapter) {
+      return createEntitiesService(
+        entityRepository(adapter, entitySchema, user),
         entitySchema,
         di.ability,
         auth,
       );
-      return entitiesService;
     },
   };
 

@@ -11,11 +11,12 @@ import type { EntitySchema } from "../src/app/domain";
 describe("Embedding model API", () => {
   it("validates declarations without replacing data and preserves comments through reload, export, and reset", async () => {
     await using storage = persistentSessions();
+    let session = "embeddings";
     let api = createApi("/api", storage.sessions);
     const request = (path: string, method = "GET", data?: unknown) => api.fetch(new Request(`http://localhost/api${path}`, {
       method,
       headers: {
-        "x-playground-session": "embeddings",
+        "x-playground-session": session,
         "x-playground-scenario": "abac",
         "x-playground-identity": "eli",
         "content-type": "application/json",
@@ -42,7 +43,9 @@ describe("Embedding model API", () => {
     const sql = `${postgresDefaultSql}
     CREATE TABLE notes (code text primary key, project text references projects(id));
     COMMENT ON TABLE projects IS 'Description @embed(project_memberships as members, notes as notes)';`;
-    expect((await request("/model", "PUT", { sql, seeds: defaultSeeds })).status).toBe(200);
+    const applied = await request("/model", "PUT", { sql, seeds: defaultSeeds });
+    expect(applied.status).toBe(200);
+    session = (await applied.json()).sessionId;
     api = createApi("/api", await storage.reload());
     expect((await model()).entities.find(entity => entity.table === "projects")?.embeddings?.map(item => item.field))
       .toEqual(["members", "notes"]);
@@ -52,12 +55,16 @@ describe("Embedding model API", () => {
     expect((resultValue(await findEntitySchema(restored))).getEntityTypes().find(entity => entity.table === "projects")?.comment)
       .toBe("Description @embed(project_memberships as members, notes as notes)");
     const unannotated = postgresDefaultSql.replace(/^COMMENT ON TABLE .*;$/gm, "");
-    expect((await request("/model", "PUT", { sql: unannotated, seeds: defaultSeeds })).status).toBe(200);
+    const reapplied = await request("/model", "PUT", { sql: unannotated, seeds: defaultSeeds });
+    expect(reapplied.status).toBe(200);
+    session = (await reapplied.json()).sessionId;
     api = createApi("/api", await storage.reload());
     const unannotatedModel = await model();
     expect(unannotatedModel.entities.flatMap(entity => entity.embeddings ?? [])).toEqual([]);
     expect(unannotatedModel.rootEntityTypes).toEqual(unannotatedModel.entities);
-    expect((await request("/reset-all", "POST")).status).toBe(204);
+    const reset = await request("/reset-all", "POST");
+    expect(reset.status).toBe(200);
+    session = (await reset.json()).sessionId;
     const resetModel = await model();
     expect(resetModel.entities.flatMap(entity => entity.embeddings ?? [])).toHaveLength(1);
     expect(resetModel.entities.find(entity => entity.table === "users")?.embeddings).toEqual([]);

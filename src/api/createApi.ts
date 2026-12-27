@@ -41,7 +41,7 @@ export function createApi(basePath: string, sessions: PostgresSessions) {
     if (!identity.ok) return errorResponse(c, identity.error);
     c.set("identity", identity.value);
     await next();
-    c.header(persistenceHeader, sessions.persistenceFailed(session.value) ? "failed" : "ok");
+    c.header(persistenceHeader, sessions.persistenceFailed(c.get("responseSession") ?? session.value) ? "failed" : "ok");
   });
 
   const { use, useAuthorized } = bindSession(sessions);

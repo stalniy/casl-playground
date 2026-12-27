@@ -43,8 +43,8 @@ CREATE TABLE notes (code TEXT PRIMARY KEY, body TEXT NOT NULL);`;
   it("keeps the active database when schema or seeds fail to apply", async () => {
     await using fixture = setup(new PostgresSessions());
     const { sessions } = fixture;
-    await sessions.use("dynamic", async () => undefined);
-    const before = resultValue(await sessions.use("dynamic", tx => findEntitySchema(tx)));
+    await sessions.run("dynamic", async () => undefined);
+    const before = resultValue(await sessions.run("dynamic", tx => findEntitySchema(tx)));
     await expect(
       sessions.apply("dynamic", "CREATE TABLE bad (", { users: defaultSeeds.users }),
     ).resolves.toMatchObject({ ok: false });
@@ -64,13 +64,27 @@ CREATE TABLE notes (code TEXT PRIMARY KEY, body TEXT NOT NULL);`;
       ok: false,
       error: { kind: "invalid", message: expect.stringContaining("foreign key constraint") },
     });
-    expect(resultValue(await sessions.use("dynamic", tx => findEntitySchema(tx))).toJSON()).toEqual(before.toJSON());
+    await expect(sessions.apply("dynamic", custom.replace(
+      "REFERENCES teams(code)",
+      "REFERENCES teams(code) DEFERRABLE INITIALLY DEFERRED",
+    ), {
+      users: defaultSeeds.users,
+      assignments: [{ teamCode: "missing", userId: "alice" }],
+    })).resolves.toMatchObject({
+      ok: false,
+      error: { kind: "invalid", message: expect.stringContaining("foreign key constraint") },
+    });
+    expect(resultValue(await sessions.run("dynamic", tx => findEntitySchema(tx))).toJSON()).toEqual(before.toJSON());
     const model = resultValue(await sessions.apply("dynamic", custom, {
       users: defaultSeeds.users,
       teams: [{ code: "a", name: "A" }],
       assignments: [{ teamCode: "a", userId: "alice" }],
     }));
-    expect(model.getEntityTypes().some(entity => entity.table === "assignments")).toBe(true);
+    expect(model.sessionId).not.toBe("dynamic");
+    expect(model.entities.some(entity => entity.table === "assignments")).toBe(true);
+    expect((await sessions.run(model.sessionId, db => db.query("SELECT * FROM teams"))).rows)
+      .toEqual([{ code: "a", name: "A" }]);
+    expect(resultValue(await sessions.run("dynamic", tx => findEntitySchema(tx))).toJSON()).toEqual(before.toJSON());
   }, 30000);
 
   describe("when choosing a related title", () => {

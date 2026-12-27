@@ -1,5 +1,5 @@
 import { Ensure, equals, includes, not } from "@serenity-js/assertions";
-import { Click, isEnabled } from "@serenity-js/web";
+import { Click, Navigate, isEnabled } from "@serenity-js/web";
 import { test } from "./screenplay/test";
 import {
   attemptToDeleteUser,
@@ -75,8 +75,9 @@ test("generated entities, identity protection, and schema activation", async ({ 
 });
 
 test("applies custom SQL and seeds while keeping the saved ability", async ({ actor }) => {
+  await actor.attemptsTo(playground.open());
+  const initialSession = await actor.answer(playground.sessionName());
   await actor.attemptsTo(
-    playground.open(),
     Ensure.that(
       sessionHeaders().as(headers => Boolean(headers["x-playground-session"])),
       equals(true),
@@ -96,10 +97,27 @@ test("applies custom SQL and seeds while keeping the saved ability", async ({ ac
     ),
     answerNextConfirmation(true),
     editor.apply("Team"),
+    Ensure.that(playground.sessionName(), not(equals(initialSession))),
     Ensure.that(playground.entities(), includes("Team")),
     playground.chooseEntity("Team"),
     Ensure.eventually(playground.records(), includes("Core")),
     attemptToDeleteUser("alice"),
     Ensure.that(deletionStatus(), equals(400)),
+  );
+  const appliedSession = await actor.answer(playground.sessionName());
+  await actor.attemptsTo(
+    Navigate.reloadPage(),
+    Ensure.eventually(playground.sessionName(), equals(appliedSession)),
+    playground.chooseEntity("Team"),
+    Ensure.eventually(playground.records(), includes("Core")),
+    playground.resetSession(),
+    Ensure.eventually(playground.sessionName(), not(equals(appliedSession))),
+    Ensure.eventually(playground.records(), includes("Atlas API")),
+  );
+  const resetSession = await actor.answer(playground.sessionName());
+  await actor.attemptsTo(
+    Navigate.reloadPage(),
+    Ensure.eventually(playground.sessionName(), equals(resetSession)),
+    Ensure.eventually(playground.records(), includes("Atlas API")),
   );
 });

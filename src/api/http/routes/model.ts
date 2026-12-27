@@ -17,11 +17,13 @@ export function registerApplyModel(app: Api, sessions: PostgresSessions) {
     ["/model/validate", "post", false],
     ["/model", "put", true],
   ] as const) {
-    app[method](path, respondWithResult(async (c) => {
+    app[method](path, respondWithResult<string, object>(async (c) => {
       const draft = await body(c, input);
       if (!draft.ok) return draft;
       const { sql, seeds } = draft.value;
-      return sessions.apply(c.get("session"), sql, seeds, save);
+      const result = await sessions.apply(c.get("session"), sql, seeds, save);
+      if (result.ok && "sessionId" in result.value) c.set("responseSession", result.value.sessionId);
+      return result;
     }));
   }
 }

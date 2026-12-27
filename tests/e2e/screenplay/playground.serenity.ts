@@ -95,6 +95,12 @@ export class Playground {
     }).withArguments(this.root(), session),
   );
 
+  resetSession = () => Task.where(
+    "#actor resets the session",
+    Click.on(this.button("Reset session")),
+    Click.on(this.button("Confirm reset")),
+  );
+
   showSchema = () => Task.where(
     "#actor opens Schema & Seeds",
     Click.on(this.button("Schema & Seeds")),

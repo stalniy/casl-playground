@@ -15,7 +15,7 @@ type Draft = {
 interface Host {
   scope: () => string;
   request: (draft: RequestDraft, operation: string) => Promise<Response>;
-  applied: (response: Response) => Promise<void>;
+  applied: (response: Response, sessionId: string) => Promise<void>;
   update: () => void;
   observe?: (outcome: "success" | "error") => void;
 }
@@ -96,18 +96,27 @@ export class SchemaDrafts {
         "validate-model",
       ));
       if (!current() || !window.confirm(
-        "Replace the shared schema and records for all scenarios in this session with the current SQL and seeds?",
+        "Create a new session with the current SQL and seeds, keeping saved policies?",
       )) return;
       const response = await this.host.request(
         { method: "PUT", path: "/model", body },
         "apply-model",
       );
-      await readResponse(response);
+      const { sessionId } = await readResponse<{ sessionId: string }>(response);
       saved = true;
       this.host.observe?.("success");
       if (!current()) return;
-      await this.host.applied(response);
-      draft.status = "Schema and seeds applied.";
+      await this.host.applied(response, sessionId);
+      const appliedScope = this.host.scope();
+      if (appliedScope !== scope && !this.#drafts.has(appliedScope)) {
+        this.load(appliedScope, {
+          sql,
+          readonlySql: draft.readonlySql,
+          seeds: JSON.stringify(seeds),
+        });
+      }
+      const appliedDraft = this.#drafts.get(appliedScope);
+      if (appliedDraft) appliedDraft.status = "Schema and seeds applied.";
     }
     catch (error) {
       if (apply && !saved) this.host.observe?.("error");

@@ -1,7 +1,7 @@
 import { ContextProvider } from "@lit/context";
 import { LitElement, html, nothing, type PropertyValues } from "lit";
 import { Ability, createMongoAbility, type AnyAbility } from "@casl/ability";
-import { Client, readResponse, type RequestDraft, type Selection } from "../services/client";
+import { Client, endpoint, readResponse, type RequestDraft, type Selection } from "../services/client";
 import type {
   AbilityDefinition,
   EntitySchema,
@@ -104,9 +104,8 @@ export class CaslPlayground extends LitElement {
     scope: () => this.#databaseScopeKey,
     observe: outcome => this.#observe({ event: "schema-seeds-changed", outcome }),
     request: (draft, operation) => this.#request(draft, operation),
-    applied: async (response) => {
-      this.#inspector?.select(response.headers.get("x-request-id") ?? undefined);
-      await this.#refresh("context");
+    applied: async (response, sessionId) => {
+      this.#switchSession(sessionId, response);
     },
     update: () => this.requestUpdate(),
   });
@@ -119,6 +118,7 @@ export class CaslPlayground extends LitElement {
 
   #observedScenario?: ScenarioId;
   #approvedContextChange = false;
+  #rotatedSession?: { id: string; persistenceFailed: boolean };
   private _dialog?: Dialog;
   private _dialogBusy = false;
   private _dialogError = "";
@@ -261,8 +261,13 @@ export class CaslPlayground extends LitElement {
       this.#observedScenario = this.#scenario.id;
       this.#observe({ event: "scenario-used", scenario: this.#scenario.id });
     }
+    if (sessionChanged) this.#emit("session-change");
     const selectionChanged = scenarioChanged || sessionChanged || changed.has("identity");
-    if (runtimeChanged || sessionChanged) this._persistenceWarning = false;
+    if (runtimeChanged || sessionChanged) {
+      this._persistenceWarning = this.#rotatedSession?.id === this.session
+        && !!this.#rotatedSession?.persistenceFailed;
+      this.#rotatedSession = undefined;
+    }
     if (runtimeChanged || sessionChanged || scenarioChanged) {
       this.#authorization?.invalidate();
     }
@@ -554,6 +559,33 @@ export class CaslPlayground extends LitElement {
     );
   }
 
+  #switchSession(sessionId: string, response: Response) {
+    this.#approvedContextChange = true;
+    this.#rotatedSession = {
+      id: sessionId,
+      persistenceFailed: response.headers.get(persistenceHeader) === "failed",
+    };
+    this.session = sessionId;
+  }
+
+  async #inspectorRequest(draft: RequestDraft, operation: string, selection: Selection) {
+    const scope = this.#databaseScopeKey;
+    const path = endpoint(this.apiBase, draft.path).pathname.slice(this.apiBase.replace(/\/+$/, "").length);
+    const response = await this.#request(draft, operation, undefined, selection);
+    if (response.ok && ((draft.method === "PUT" && path === "/model")
+      || (draft.method === "POST" && path === "/reset-all"))) {
+      const { sessionId } = await readResponse<{ sessionId: string }>(response.clone());
+      if (
+        scope === this.#databaseScopeKey
+        && selection.session === this.#selection.session
+        && this.isConnected
+      ) {
+        this.#switchSession(sessionId, response);
+      }
+    }
+    return response;
+  }
+
   async #resetSession() {
     if (!this.#ready || this.#opToken || this.#authorization?.busy) return;
     const op = Symbol();
@@ -562,14 +594,10 @@ export class CaslPlayground extends LitElement {
     this._dialogError = "";
     try {
       const response = await this.#request({ method: "POST", path: "/reset-all" }, "reset-all");
-      if (this.#opToken === op) {
-        this.#inspector?.select(response.headers.get("x-request-id") ?? undefined);
-      }
-      await readResponse(response);
+      const { sessionId } = await readResponse<{ sessionId: string }>(response);
       if (this.#opToken !== op || !this.isConnected) return;
       this.#schema.reset();
-      await this.#refresh();
-      if (this.#opToken === op) this.#closeDialog();
+      this.#switchSession(sessionId, response);
     }
     catch (error) {
       if (this.#opToken === op)
@@ -603,7 +631,9 @@ export class CaslPlayground extends LitElement {
   async #entityRequest(draft: RequestDraft, operation: string) {
     const scope = this.#databaseScopeKey;
     const response = await this.#request(draft, operation);
-    this.#inspector?.select(response.headers.get("x-request-id") ?? undefined);
+    if (scope === this.#databaseScopeKey) {
+      this.#inspector?.select(response.headers.get("x-request-id") ?? undefined);
+    }
     await readResponse(response);
     if (scope === this.#databaseScopeKey && this.isConnected && this.#ready) {
       void this.#refresh("mutation");
@@ -618,7 +648,7 @@ export class CaslPlayground extends LitElement {
           confirm: true,
           body: confirmation(
             view,
-            "Restore the default schema, seed data, and policies for this session.",
+            "Start a new session with the default schema, seed data, and policies.",
             "Confirm reset",
             () => this.#resetSession(),
           ),
@@ -804,7 +834,7 @@ export class CaslPlayground extends LitElement {
               .users=${this.#users}
               @inspector-request=${(event: InspectorRequestEvent) => {
                 const { draft, operation, selection } = event.detail;
-                event.response = this.#request(draft, operation, undefined, selection);
+                event.response = this.#inspectorRequest(draft, operation, selection);
               }}
               @inspector-refresh=${(event: InspectorRefreshEvent) => {
                 event.completion = this.#refresh();

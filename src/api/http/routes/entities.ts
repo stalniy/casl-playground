@@ -42,19 +42,21 @@ export function registerEntities(app: Api, useAuthorized: UseAuthorizedSession) 
     const input = await body(c, recordDraft);
     if (!input.ok) return input;
     const draft = input.value;
-    return useAuthorized(c, async ({ entities, entitySchema }) => {
-      const name = c.req.param("entity");
-      if (draft.action === "update") {
-        const current = await entities.get(name, draft.key);
-        if (!current.ok) return current;
-      }
-      const saved = await entities.save(name, draft);
-      if (!saved.ok) return saved;
-      const entity = entitySchema.getEntityTypeOrThrow(name);
-      const row = await entities.get(name, recordKey(entity, saved.value) as Row);
-      if (!row.ok) return row;
-      return success(readableRecord(row.value, entity, entitySchema));
-    });
+    return useAuthorized(c, ({ entities, entitySchema, dbAdapter }) =>
+      dbAdapter.transaction(async (dbInTx) => {
+        const records = entities(dbInTx);
+        const name = c.req.param("entity");
+        if (draft.action === "update") {
+          const current = await records.get(name, draft.key);
+          if (!current.ok) return current;
+        }
+        const saved = await records.save(name, draft);
+        if (!saved.ok) return saved;
+        const entity = entitySchema.getEntityTypeOrThrow(name);
+        const row = await records.get(name, recordKey(entity, saved.value) as Row);
+        if (!row.ok) return row;
+        return success(readableRecord(row.value, entity, entitySchema));
+      }));
   }));
   app.get("/entities/:entity", respondWithResult((c: ApiContext<"/entities/:entity">) => {
     const filters = Object.fromEntries(Object.entries(c.req.queries())
@@ -62,7 +64,7 @@ export function registerEntities(app: Api, useAuthorized: UseAuthorizedSession) 
       .map(([name, values]) => [name.slice("filters.".length), values.flatMap(value => value.split(","))]));
     return useAuthorized(c, async ({ entities, entitySchema }) => {
       const name = c.req.param("entity");
-      const rows = await entities.list(name, filters);
+      const rows = await entities().list(name, filters);
       if (!rows.ok) return rows;
       const entity = entitySchema.getEntityTypeOrThrow(name);
       return success(rows.value.map(row => readableRecord(row, entity, entitySchema)));
@@ -73,7 +75,7 @@ export function registerEntities(app: Api, useAuthorized: UseAuthorizedSession) 
       const name = c.req.param("entity");
       const key = validate(keySchema, c.req.param("key"));
       if (!key.ok) return key;
-      const row = await entities.get(name, key.value);
+      const row = await entities().get(name, key.value);
       if (!row.ok) return row;
       return success(readableRecord(
         row.value,
@@ -82,10 +84,11 @@ export function registerEntities(app: Api, useAuthorized: UseAuthorizedSession) 
       ));
     })));
   app.delete("/entities/:entity/:key", async (c) => {
-    const result = await useAuthorized(c, ({ entities }) => {
+    const result = await useAuthorized(c, ({ entities, dbAdapter }) => {
       const key = validate(keySchema, c.req.param("key"));
       if (!key.ok) return key;
-      return entities.delete(c.req.param("entity"), key.value, c.get("identity"));
+      return dbAdapter.transaction(dbInTx => entities(dbInTx)
+        .delete(c.req.param("entity"), key.value, c.get("identity")));
     });
     return result.ok ? c.body(null, 204) : errorResponse(c, result.error);
   });

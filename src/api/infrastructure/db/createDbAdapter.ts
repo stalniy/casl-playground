@@ -2,12 +2,12 @@ import { PGlite, type Results, type Transaction } from "@electric-sql/pglite";
 import { pgDump } from "@electric-sql/pglite-tools/pg_dump";
 import type { ExecutionTrace, SqlTrace } from "../../application/trace";
 import { Value } from "../../../app/domain";
-import type { Result } from "../../domain/result";
+import type { DomainError, Result } from "../../domain/result";
+import { DATABASE_INPUT_ERRORS, invalidDatabaseInput } from "./input-error";
 
 export function createDbAdapter(
   db: PGlite | Transaction,
   trace: ExecutionTrace,
-  database?: PGlite,
 ): DbAdapter {
   function traceQuery(sql: string, params: unknown[] = []) {
     const entry: SqlTrace = { sql, params: params as Value[] };
@@ -32,47 +32,46 @@ export function createDbAdapter(
 
   const adapter: DbAdapter = {
     query,
-    async transaction<T, E>(work: (adapter: DbAdapter) => Promise<Result<T, E>>) {
+    async transaction<T>(work: (adapter: DbAdapter) => Promise<Result<T, DomainError>>) {
       if ("rollback" in db) return work(adapter);
+      let result: Result<T, DomainError>;
+      let readyToCommit = false;
       try {
-        const result = await db.transaction(async (tx) => {
+        result = await db.transaction(async (tx) => {
           traceQuery("BEGIN");
-          const result = await work(createDbAdapter(tx, trace, db));
+          const result = await work(createDbAdapter(tx, trace));
           if (!result.ok) await tx.rollback();
+          readyToCommit = result.ok;
           return result;
         });
-        traceQuery(result.ok ? "COMMIT" : "ROLLBACK");
-        return result;
       }
       catch (error) {
         traceQuery("ROLLBACK");
+        if (readyToCommit) {
+          return invalidDatabaseInput(error, DATABASE_INPUT_ERRORS.constraintViolation);
+        }
         throw error;
       }
+      traceQuery(result.ok ? "COMMIT" : "ROLLBACK");
+      if (result.ok) await db.syncToFs();
+      return result;
     },
     async dump() {
+      if ("rollback" in db) throw new Error("Cannot dump a database inside a transaction.");
       const path = (await query<{ search_path: string }>("SHOW search_path")).rows[0].search_path;
-      const settings = database
-        ? []
-        : (await query<{ name: string; setting: string }>(
-            "SELECT name, setting FROM pg_settings WHERE source = 'session'",
-          )).rows;
-      const copy = database && await PGlite.create({
-        loadDataDir: await database.dumpDataDir("none", false),
-      });
-      const target = copy ?? db as PGlite;
+      const settings = (await query<{ name: string; setting: string }>(
+        "SELECT name, setting FROM pg_settings WHERE source = 'session'",
+      )).rows;
       try {
-        const dumpFile = await pgDump({ pg: target });
+        const dumpFile = await pgDump({ pg: db });
         const sql = await dumpFile.text();
         return `${sql}\nSELECT pg_catalog.set_config('search_path', '${path.replaceAll("'", "''")}', false);\n`;
       }
       finally {
-        if (copy) await copy.close();
-        else {
-          if (target.isInTransaction()) await target.exec("ROLLBACK");
-          await target.exec("RESET ALL");
-          for (const { name, setting } of settings)
-            await target.query("SELECT pg_catalog.set_config($1, $2, false)", [name, setting]);
-        }
+        if (db.isInTransaction()) await db.exec("ROLLBACK");
+        await db.exec("RESET ALL");
+        for (const { name, setting } of settings)
+          await db.query("SELECT pg_catalog.set_config($1, $2, false)", [name, setting]);
       }
     },
   };
@@ -84,7 +83,9 @@ export interface DbAdapter {
     sql: string,
     params?: unknown[],
   ): Promise<Results<T>>;
-  transaction<T, E>(work: (adapter: DbAdapter) => Promise<Result<T, E>>): Promise<Result<T, E>>;
+  transaction<T>(
+    work: (adapter: DbAdapter) => Promise<Result<T, DomainError>>,
+  ): Promise<Result<T, DomainError>>;
   dump(): Promise<string>;
 }
 

@@ -92,12 +92,18 @@ describe("Shared scenario database", () => {
       edited: false,
     });
     expect((await app.request("/reset", "abac", "POST")).status).toBe(404);
-    expect((await app.request("/reset-all", "abac", "POST")).status).toBe(204);
-    expect(await (await app.request("/ability", "rbac")).json()).toMatchObject({
+    const reset = await app.request("/reset-all", "abac", "POST");
+    expect(reset.status).toBe(200);
+    const { sessionId } = await reset.json();
+    expect(sessionId).not.toBe("shared");
+    expect(await (await app.request("/ability", "rbac", "GET", undefined, sessionId)).json()).toMatchObject({
       source: defaultAbilitySource("rbac"),
       edited: false,
     });
-    expect((await projects("abac")).find(row => row.id === "atlas")?.name).toBe("Atlas API");
+    const resetProjects = await (await app.request("/entities/Project", "abac", "GET", undefined, sessionId)).json();
+    expect(resetProjects).toContainEqual(expect.objectContaining({ id: "atlas", name: "Atlas API" }));
+    expect((await projects("abac")).find(row => row.id === "atlas")?.name).toBe("Shared edit");
+    expect(await (await app.request("/ability", "rbac")).json()).toMatchObject({ source: restricted, edited: true });
   }, 30000);
 
   it("preserves every policy when replacing the shared schema, including policies needing edits", async () => {
@@ -107,11 +113,19 @@ describe("Shared scenario database", () => {
     for (const [scenario, source] of [["abac", abac], ["rbac", rbac]] as const)
       expect((await app.request("/ability", scenario, "PUT", { source })).status).toBe(200);
     const sql = `${postgresDefaultSql}\nCREATE TABLE notes (code TEXT PRIMARY KEY, body TEXT);`;
-    expect((await app.request("/model", "abac", "PUT", { sql, seeds: defaultSeeds })).status).toBe(200);
+    const applied = await app.request("/model", "abac", "PUT", { sql, seeds: defaultSeeds });
+    expect(applied.status).toBe(200);
+    const { sessionId, entities } = await applied.json();
+    expect(sessionId).not.toBe("shared");
+    expect(entities).toContainEqual(expect.objectContaining({ table: "notes" }));
     for (const [scenario, source] of [["abac", abac], ["rbac", rbac]] as const) {
-      expect((await (await app.request("/model", scenario)).json()).entities.some((entity: { table: string }) => entity.table === "notes")).toBe(true);
+      expect((await (await app.request("/model", scenario, "GET", undefined, sessionId)).json()).entities)
+        .toContainEqual(expect.objectContaining({ table: "notes" }));
+      expect(await (await app.request("/ability", scenario, "GET", undefined, sessionId)).json()).toMatchObject({ source, edited: true });
       expect(await (await app.request("/ability", scenario)).json()).toMatchObject({ source, edited: true });
     }
+    expect((await (await app.request("/model")).json()).entities)
+      .not.toContainEqual(expect.objectContaining({ table: "notes" }));
     const incompatible = {
       sql: sql.replace("status project_status NOT NULL", "state project_status NOT NULL"),
       seeds: {
@@ -119,13 +133,16 @@ describe("Shared scenario database", () => {
         projects: defaultSeeds.projects.map(({ status, ...row }) => ({ ...row, state: status })),
       },
     };
-    for (const [path, method] of [["/model/validate", "POST"], ["/model", "PUT"]]) {
-      const response = await app.request(path, "abac", method, incompatible);
-      expect(response.status).toBe(200);
-    }
+    const validation = await app.request("/model/validate", "abac", "POST", incompatible, sessionId);
+    expect(validation.status).toBe(200);
+    expect(await validation.json()).not.toHaveProperty("sessionId");
+    const reapplied = await app.request("/model", "abac", "PUT", incompatible, sessionId);
+    expect(reapplied.status).toBe(200);
+    const nextSession = (await reapplied.json()).sessionId;
+    expect(nextSession).not.toBe(sessionId);
     await app.reload();
-    expect(await (await app.request("/ability", "rbac")).json()).toMatchObject({ source: rbac, edited: true });
-    const model = await (await app.request("/model", "rbac")).json();
+    expect(await (await app.request("/ability", "rbac", "GET", undefined, nextSession)).json()).toMatchObject({ source: rbac, edited: true });
+    const model = await (await app.request("/model", "rbac", "GET", undefined, nextSession)).json();
     expect(model.entities.find((entity: { name: string }) => entity.name === "Project").columns)
       .toEqual(expect.arrayContaining([expect.objectContaining({ name: "state" })]));
   }, 30000);

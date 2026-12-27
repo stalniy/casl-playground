@@ -195,8 +195,8 @@ describe("PostgreSQL schema", () => {
     const { PostgresSessions } = await import("../src/api/infrastructure/db/postgres-sessions");
     await using fixture = setup(new PostgresSessions());
     const { sessions } = fixture;
-    await sessions.use("enum-test", async () => undefined);
-    const before = resultValue(await sessions.use("enum-test", tx => findEntitySchema(tx)));
+    await sessions.run("enum-test", async () => undefined);
+    const before = resultValue(await sessions.run("enum-test", tx => findEntitySchema(tx)));
     await expect(
       sessions.apply(
         "enum-test",
@@ -204,14 +204,14 @@ describe("PostgreSQL schema", () => {
         { users: defaultSeeds.users },
       ),
     ).resolves.toMatchObject({ ok: false });
-    expect((resultValue(await sessions.use("enum-test", tx => findEntitySchema(tx)))).toJSON()).toEqual(before.toJSON());
+    expect((resultValue(await sessions.run("enum-test", tx => findEntitySchema(tx)))).toJSON()).toEqual(before.toJSON());
   }, 30000);
 
   it("rejects invalid ID defaults without replacing data", async () => {
     const { PostgresSessions } = await import("../src/api/infrastructure/db/postgres-sessions");
     await using fixture = setup(new PostgresSessions());
     const { sessions } = fixture;
-    const initial = await sessions.use(
+    const initial = await sessions.run(
       "test",
       async db =>
         (
@@ -221,7 +221,7 @@ describe("PostgreSQL schema", () => {
         ).rows[0].name,
     );
     expect(initial).toBe("Alice Morgan");
-    const snapshot = resultValue(await sessions.use("test", tx => findEntitySchema(tx)));
+    const snapshot = resultValue(await sessions.run("test", tx => findEntitySchema(tx)));
     await expect(
       sessions.apply(
         "test",
@@ -236,7 +236,7 @@ describe("PostgreSQL schema", () => {
         users: defaultSeeds.users,
       }),
     ).resolves.toMatchObject({ ok: false });
-    expect((resultValue(await sessions.use("test", tx => findEntitySchema(tx)))).toJSON()).toEqual(snapshot.toJSON());
+    expect((resultValue(await sessions.run("test", tx => findEntitySchema(tx)))).toJSON()).toEqual(snapshot.toJSON());
   }, 30000);
 
   it("introspects composite foreign key mappings", async () => {

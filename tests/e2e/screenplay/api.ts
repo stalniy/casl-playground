@@ -119,6 +119,14 @@ export const writeApi = (path: string, data: Answerable<unknown>) =>
       await actor.answer(data),
     );
     if (response.status !== 200) throw new Error(`${path}: ${response.status} ${response.text}`);
+    if (path === "/model") {
+      const { sessionId } = JSON.parse(response.text);
+      InspectPlaygroundRequests.as(actor).headers["x-playground-session"] = sessionId;
+      const page = await BrowseTheWeb.as(actor).currentPage();
+      await page.executeScript((id: string) => {
+        document.querySelector("casl-playground")!.session = id;
+      }, sessionId);
+    }
   });
 
 export const saveAbility = (source: string) =>

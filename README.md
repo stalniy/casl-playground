@@ -23,7 +23,7 @@ Create the Pages project with `main` as its production branch. In the GitHub `cl
 
 - **Application** shows the top-level entities derived from the active PostgreSQL schema. Choose an acting User, inspect records with the eye button, and create, edit, or delete records where the ability permits it. Embedded membership tables are managed in their enclosing record forms.
 - **Settings → Authorization** edits the CASL policy for the selected scenario. Saving validates the policy against current users and tables. The policy controls the UI, API, and SQL list filters.
-- **Settings → Schema / Seeds** shows the read-only built-in `users` statement, editable SQL for other tables, and editable JSON seed collections. Generate sample seeds from draft SQL, or provide your own. Apply validates both drafts, asks for confirmation, then replaces the shared schema and records for all scenarios in the session. It preserves and validates every saved policy. Restore default in the ability editor resets only the selected scenario’s policy; Reset session restores the default schema, seeds, and all policies.
+- **Settings → Schema / Seeds** shows the read-only built-in `users` statement, editable SQL for other tables, and editable JSON seed collections. Generate sample seeds from draft SQL, or provide your own. Apply validates both drafts, asks for confirmation, then creates a new session with the supplied schema and records and copies every saved policy. Restore default in the ability editor resets only the selected scenario’s policy. Reset session creates a new session with the default schema, seeds, and policies. Previous sessions remain accessible by their original IDs. The standalone playground remembers the active session across reloads. Embedded playgrounds expose the active ID through the `session` property and emit `casl-session-change` when it changes.
 - **Request inspector** shows the actual API request, authorization decisions, and SQL statements. Compose and replay requests to compare acting identities and policies.
 
 The default model includes Project, Workspace, User, and WorkspaceMembership as top-level entities, with ProjectMembership embedded in Project. The built-in User table has `id`, `name`, `role`, and `tenantId`. The built-in table starts with text columns for `role` and `tenantId`. The default editable SQL defines `role` and `tenant` enums and uses `ALTER TABLE users` to restrict these columns to their labels. You can change or remove these statements to choose your own constraints. Each table needs a primary key. A table with a single `id` primary key must declare a text UUID-generating default, for example `id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text`. Composite primary keys are supplied by the author. Seeds may use explicit IDs.
@@ -54,7 +54,7 @@ The default API base is `/api/casl-playground`. Requests carry `x-playground-ses
 | --- | --- | --- |
 | GET | `/model` | Active entity metadata, SQL, and seeds |
 | POST | `/model/validate` | Validate a draft without replacing data |
-| PUT | `/model` | Apply SQL and seeds |
+| PUT | `/model` | Create a session with the supplied SQL and seeds and copied policies |
 | POST | `/model/generate-seeds` | Generate deterministic draft seeds |
 | GET | `/entities/:entity` | Authorized list with a SQL ability predicate |
 | GET, DELETE | `/entities/:entity/:key` | Read or delete one record |
@@ -62,8 +62,10 @@ The default API base is `/api/casl-playground`. Requests carry `x-playground-ses
 | PATCH | `/entities/:entity/:key/relations/:child/:fk` | Atomically assign inverse children |
 | GET | `/users` | Acting identity directory |
 | GET, PUT, DELETE | `/ability` | Read, save, or restore a policy |
-| POST | `/reset-all` | Reset the session’s shared database and all policies |
+| POST | `/reset-all` | Create a session with default schema, seeds, and policies |
 | GET | `/database` | Download a PostgreSQL SQL dump |
+
+Both `PUT /model` and `POST /reset-all` return a JSON response with the new `sessionId`. Apply also returns entity metadata. Use the returned ID in `x-playground-session` for subsequent requests.
 
 A record key is a URL-encoded JSON object, such as `%7B%22id%22%3A%22atlas%22%7D`. Composite keys include every primary-key field.
 
@@ -78,4 +80,4 @@ The atomic save body uses `action` (`create` or `update`), an existing record `k
 - `src/api/services/` owns authorization, policy validation, and generic entity operations.
 - `src/runtime/` registers and runs the Service Worker.
 
-Each session database has one active Service Worker owner. Use distinct session IDs for separate Service Worker registrations on the same origin. PGlite serializes request transactions and persists its filesystem directly to IndexedDB. Model replacement and session reset run in transactions, and draft validation uses a temporary in-memory database. If IndexedDB fails, the playground continues in memory and displays a persistence warning.
+Each session database has one active Service Worker owner. Use distinct session IDs for separate Service Worker registrations on the same origin. Concurrent requests share the same database instance for each session. Aggregate mutations and new session initialization run in explicit transactions, and committed changes are synchronized to IndexedDB. Requests continue using the session ID they started with. Draft validation uses a temporary in-memory database. If IndexedDB fails, the playground continues in memory and displays a persistence warning.

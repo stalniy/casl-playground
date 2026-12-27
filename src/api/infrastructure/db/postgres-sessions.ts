@@ -1,15 +1,20 @@
-import { PGlite, type Transaction } from "@electric-sql/pglite";
+import type { PGlite } from "@electric-sql/pglite";
 import { defaultSeeds } from "../seeds/default-data";
 import { initializePostgresDb, postgresDefaultSql } from "./postgres-schema";
-import { replaceModel, validateDraft } from "./postgres-model";
+import { initializeModel, validateDraft } from "./postgres-model";
+import type { EntitySchema as EntitySchemaData, ScenarioId } from "../../../app/domain";
+import type { EntitySchema } from "../../domain/EntitySchema";
+import { success, type DomainError, type Result } from "../../domain/result";
 import { SessionCache } from "../session-cache";
 import { openDatabase } from "./createDbAdapter";
-import type { DomainError, Result } from "../../domain/result";
-import { DATABASE_INPUT_ERRORS, invalidDatabaseInput } from "./input-error";
+
+type Seeds = Record<string, Record<string, unknown>[]>;
+type AppliedModel = EntitySchemaData & { sessionId: string };
 
 interface Session {
   db: PGlite;
   cache: SessionCache;
+  active: Set<Promise<unknown>>;
 }
 
 export class PostgresSessions {
@@ -23,23 +28,27 @@ export class PostgresSessions {
     this.#openDb = openDb;
   }
 
-  async #open(session: string): Promise<Session> {
-    const db = await this.#openDb(session, (persisted) => {
+  #database(session: string) {
+    return this.#openDb(session, (persisted) => {
       if (persisted) this.#failedPersistence.delete(session);
       else this.#failedPersistence.add(session);
     });
+  }
+
+  async #open(session: string): Promise<Session> {
+    const db = await this.#database(session);
     try {
-      await db.transaction(async (tx) => {
-        const { rows } = await tx.query<{ initialized: boolean }>(
-          "SELECT to_regclass('public.playground_model') IS NOT NULL AS initialized",
-        );
-        if (!rows[0].initialized) {
+      const { rows } = await db.query<{ initialized: boolean }>(
+        "SELECT to_regclass('public.playground_model') IS NOT NULL AS initialized",
+      );
+      if (!rows[0].initialized) {
+        await db.transaction(async (tx) => {
           const initialized = await initializePostgresDb(tx, postgresDefaultSql, defaultSeeds);
           if (!initialized.ok) throw new Error(initialized.error.message);
-        }
-      });
-      await db.syncToFs();
-      return { db, cache: new SessionCache() };
+        });
+        await db.syncToFs();
+      }
+      return { db, cache: new SessionCache(), active: new Set() };
     }
     catch (error) {
       await db.close();
@@ -63,54 +72,22 @@ export class PostgresSessions {
     await this.#get(session);
   }
 
-  async use<T>(
+  async run<T>(
     session: string,
-    work: (tx: Transaction, cache: SessionCache, db: PGlite) => Promise<T>,
+    work: (db: PGlite, cache: SessionCache) => Promise<T>,
   ) {
     const current = await this.#get(session);
+    const result = Promise.resolve().then(() => work(current.db, current.cache));
+    current.active.add(result);
     try {
-      let rolledBack = false;
-      const result = await current.db.transaction(async (tx) => {
-        try {
-          const result = await work(tx, current.cache, current.db);
-          rolledBack = tx.closed;
-          return result;
-        }
-        catch (error) {
-          current.cache.clear();
-          throw error;
-        }
-      });
-      if (!rolledBack) await current.db.syncToFs();
-      return result;
+      return await result;
     }
     catch (error) {
       current.cache.clear();
       throw error;
     }
-  }
-
-  async useResult<T>(
-    session: string,
-    work: (tx: Transaction, cache: SessionCache, db: PGlite) => Promise<Result<T, DomainError>>,
-  ): Promise<Result<T, DomainError>> {
-    let readyToCommit = false;
-    try {
-      return await this.use(session, async (tx, cache, database) => {
-        const result = await work(tx, cache, database);
-        if (!result.ok) {
-          cache.clear();
-          await tx.rollback();
-        }
-        readyToCommit = result.ok;
-        return result;
-      });
-    }
-    catch (error) {
-      if (readyToCommit) {
-        return invalidDatabaseInput(error, DATABASE_INPUT_ERRORS.constraintViolation);
-      }
-      throw error;
+    finally {
+      current.active.delete(result);
     }
   }
 
@@ -118,31 +95,71 @@ export class PostgresSessions {
     return this.#failedPersistence.has(session);
   }
 
+  apply(
+    session: string,
+    sql: string,
+    seeds: Seeds,
+    save: false,
+  ): Promise<Result<EntitySchema, DomainError>>;
+  apply(
+    session: string,
+    sql: string,
+    seeds: Seeds,
+    save?: true,
+  ): Promise<Result<AppliedModel, DomainError>>;
+  apply(
+    session: string,
+    sql: string,
+    seeds: Seeds,
+    save: boolean,
+  ): Promise<Result<EntitySchema | AppliedModel, DomainError>>;
   async apply(
     session: string,
     sql: string,
-    seeds: Record<string, Record<string, unknown>[]>,
+    seeds: Seeds,
     save = true,
-  ) {
+  ): Promise<Result<EntitySchema | AppliedModel, DomainError>> {
     if (!save) return validateDraft(sql, seeds);
-    return this.useResult(session, async (tx, cache) => {
-      const model = await replaceModel(tx, sql, seeds, true);
-      cache.clear();
-      return model;
-    });
+    const policies = await this.run(session, async db => (await db.query<{
+      scenario_id: ScenarioId;
+      source: string;
+    }>("SELECT scenario_id, source FROM playground_policy")).rows);
+    const sessionId = crypto.randomUUID();
+    const db = await this.#database(sessionId);
+    let created = false;
+    try {
+      const model = await initializeModel(db, sql, seeds, policies);
+      if (!model.ok) return model;
+      const cache = new SessionCache();
+      cache.entitySchema = model.value;
+      this.#openDatabases.set(sessionId, Promise.resolve({
+        db,
+        cache,
+        active: new Set(),
+      }));
+      created = true;
+      return success({ ...model.value.toJSON(), sessionId });
+    }
+    finally {
+      if (!created) {
+        await db.close();
+        this.#failedPersistence.delete(sessionId);
+      }
+    }
   }
 
-  async resetAll(session: string) {
-    await this.use(session, async (tx, cache) => {
-      const model = await replaceModel(tx, postgresDefaultSql, defaultSeeds, false);
-      if (!model.ok) throw new Error(model.error.message);
-      cache.clear();
-    });
+  async resetAll() {
+    const sessionId = crypto.randomUUID();
+    await this.#get(sessionId);
+    return { sessionId };
   }
 
   async close() {
     const sessions = await Promise.all(this.#openDatabases.values());
-    await Promise.all(sessions.map(({ db }) => db.close()));
+    await Promise.all(sessions.map(async (session) => {
+      await Promise.allSettled(session.active);
+      await session.db.close();
+    }));
     this.#openDatabases.clear();
     this.#failedPersistence.clear();
   }

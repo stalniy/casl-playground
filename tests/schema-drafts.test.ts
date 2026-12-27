@@ -49,7 +49,7 @@ describe(SchemaDrafts.name, () => {
       { method: "POST", path: "/model/validate", body: "{\n  \"sql\": \"CREATE TABLE notes (id TEXT)\",\n  \"seeds\": {}\n}" },
       { method: "PUT", path: "/model", body: "{\n  \"sql\": \"CREATE TABLE notes (id TEXT)\",\n  \"seeds\": {}\n}" },
     ]);
-    expect(state.applied).toHaveBeenCalledOnce();
+    expect(state.applied).toHaveBeenCalledExactlyOnceWith(expect.any(Response), "next");
     expect(state.view().status).toBe("Schema and seeds applied.");
   });
 
@@ -131,7 +131,7 @@ describe(SchemaDrafts.name, () => {
   function setup() {
     let scope = "first";
     const request = vi.fn<(draft: RequestDraft, operation: string) => Promise<Response>>(
-      async () => Response.json({}),
+      async () => Response.json({ sessionId: "next" }),
     );
     const applied = vi.fn(async () => {});
     const observe = vi.fn();

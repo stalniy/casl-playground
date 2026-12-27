@@ -10,7 +10,7 @@ import { defaultAbilitySource } from "../src/api/application/defaultAbilitySourc
 import type { ExecutionTrace } from "../src/api/application/trace";
 
 describe("Session cache", () => {
-  it("caches schema and compiled policy factories through commits and invalidates replacements", async () => {
+  it("caches schema and compiled policy factories within each session", async () => {
     const sessions = new PostgresSessions();
     const api = createApi("/api", sessions);
     const evaluate = vi.spyOn(compiler, "compileAbilitySource");
@@ -21,12 +21,13 @@ describe("Session cache", () => {
       can('manage', 'all');
       return build();
     }`;
+    let session = "cache";
     async function request(path: string, method = "GET", data?: unknown, identity = "alice") {
       const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
       const response = await api.fetch(new Request(`http://localhost/api${path}`, {
         method,
         headers: {
-          "x-playground-session": "cache",
+          "x-playground-session": session,
           "x-playground-scenario": "abac",
           "x-playground-identity": identity,
           "content-type": "application/json",
@@ -70,17 +71,22 @@ describe("Session cache", () => {
       evaluate.mockClear();
       await request("/entities/Project");
       expect(evaluate).not.toHaveBeenCalled();
-      resultValue(await sessions.apply("cache", postgresDefaultSql, defaultSeeds));
+      const applied = resultValue(await sessions.apply(session, postgresDefaultSql, defaultSeeds));
       introspect.mockClear();
+      await request("/model");
+      expect(introspect).not.toHaveBeenCalled();
+      session = applied.sessionId;
+      await request("/model");
+      await request("/model");
+      expect(introspect).not.toHaveBeenCalled();
+      const reset = await sessions.resetAll();
+      session = reset.sessionId;
       await request("/model");
       await request("/model");
       expect(introspect).toHaveBeenCalledTimes(1);
-      await sessions.resetAll("cache");
+      session = applied.sessionId;
       await request("/model");
-      expect(introspect).toHaveBeenCalledTimes(3);
-      await sessions.resetAll("cache");
-      await request("/model");
-      expect(introspect).toHaveBeenCalledTimes(5);
+      expect(introspect).toHaveBeenCalledTimes(1);
     }
     finally {
       evaluate.mockRestore();

@@ -6,6 +6,7 @@ export type Environment = {
   Bindings: { trace: ExecutionTrace };
   Variables: {
     session: string;
+    responseSession?: string;
     scenario: Scenario;
     identity: string;
   };
