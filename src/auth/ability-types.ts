@@ -6,8 +6,13 @@ export function abilityTypes(
 ): string {
   const definitions = entities.map((entity) => {
     const fields = new Map(entity.columns.map(column => [column.name, columnType(column)]));
+    for (const embedding of entity.embeddings ?? []) {
+      fields.set(embedding.field, `RecordTypes[${JSON.stringify(embedding.entityTypeName)}][]`);
+    }
     for (const child of entities) {
       if (!child.foreignKeys.some(fk => fk.target === entity.table))
+        continue;
+      if (entity.embeddings?.some(embedding => embedding.table === child.table))
         continue;
       const related = `RecordTypes[${JSON.stringify(child.name)}][]`;
       if (!fields.has(child.table)) fields.set(child.table, related);

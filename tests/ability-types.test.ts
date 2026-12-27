@@ -59,6 +59,30 @@ describe(abilityTypes, () => {
     expect(check(source.replace("$elemMatch: { userId:", "$elemMatch: { typo:"), abilityTypes(schema, "rebac"))).not.toEqual([]);
   });
 
+  it("uses the declared embedded field name for nested record types", () => {
+    const source = `import type { Project, ProjectMembership, Workspace } from './schema';
+const members: Project['members'] = [] as ProjectMembership[];
+const projects: Workspace['projects'] = [] as Project[];
+// @ts-expect-error
+type TableName = Project['project_memberships'];
+// @ts-expect-error
+type ShortName = Project['memberships'];`;
+    expect(check(source, abilityTypes(schema, "rebac"))).toEqual([]);
+  });
+
+  it("updates nested condition types when an embedded field is renamed", () => {
+    const project = schema.entities.find(entity => entity.name === "Project")!;
+    const renamed = {
+      ...project,
+      embeddings: [{ ...project.embeddings![0], field: "team-members" }],
+    };
+    const entities = schema.entities.map(entity => entity === project ? renamed : entity);
+    const declarations = abilityTypes({ ...schema, entities }, "rebac");
+    const source = abilitySource("rebac").replace("members:", "\"team-members\":");
+    expect(check(source, declarations)).toEqual([]);
+    expect(check(abilitySource("rebac"), declarations)).not.toEqual([]);
+  });
+
   it("represents nullable fields, enums, numbers, booleans and quoted field names", () => {
     const project = schema.entities.find(entity => entity.name === "Project")!;
     const extra = (name: string, type: string, notNull: boolean) => ({
