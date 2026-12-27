@@ -67,7 +67,7 @@ test("completion hints escape panel overflow", async ({ actor }) => {
 });
 
 test("draft survives identity changes and needs confirmation before a scenario change", async ({ actor }) => {
-  const draft = "export function rulesFor(user) { /* unsaved */ }";
+  const draft = "export function defineAbility(user) { /* unsaved */ }";
   await actor.attemptsTo(
     playground.open(),
     editor.setSource(draft, true),
@@ -88,7 +88,7 @@ test("draft survives identity changes and needs confirmation before a scenario c
     answerNextConfirmation(true),
     playground.chooseScenario("rbac"),
     Ensure.eventually(playground.scenario(), equals("rbac")),
-    Ensure.eventually(editor.source(), includes("export function rulesFor(user: User)")),
+    Ensure.eventually(editor.source(), includes("export function defineAbility(user: User)")),
     Ensure.that(editor.source(), not(equals(draft))),
   );
 });
@@ -100,7 +100,7 @@ test("editor load failure leaves the applied source readable and can recover", a
     playground.open(),
     editor.reviewLoadFailure(),
     Ensure.that(editor.retryAction(), isVisible()),
-    Ensure.that(editor.fallbackSource(), includes("export function rulesFor(user: User)")),
+    Ensure.that(editor.fallbackSource(), includes("export function defineAbility(user: User)")),
     restoreAsset(editorAsset),
     editor.retry(),
   );

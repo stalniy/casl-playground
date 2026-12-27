@@ -9,7 +9,7 @@ import { compileAbilitySource } from "../src/api/application/compileAbilitySourc
 import { defaultAbilitySource } from "../src/api/application/defaultAbilitySource";
 
 const policy = (rules: string) => `import { AbilityBuilder, createMongoAbility } from '@casl/ability';
-export function rulesFor(user) {
+export function defineAbility(user) {
   const { can, build } = new AbilityBuilder(createMongoAbility);
   ${rules}
   return build();

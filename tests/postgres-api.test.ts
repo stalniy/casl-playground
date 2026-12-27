@@ -32,7 +32,7 @@ describe("PostgreSQL API", () => {
     try {
       const policy = await request("/ability", "PUT", { source: `
         import { AbilityBuilder, createMongoAbility } from "@casl/ability";
-        export function rulesFor() {
+        export function defineAbility() {
           const { can, cannot, build } = new AbilityBuilder(createMongoAbility);
           can("read", "Project");
           can("update", "Project", "name");
@@ -530,7 +530,7 @@ describe("PostgreSQL API", () => {
     );
     const policy = await request("/ability", "PUT", { source: `
       import { AbilityBuilder, createMongoAbility } from "@casl/ability";
-      export function rulesFor(user) {
+      export function defineAbility(user) {
         const { can, cannot, build } = new AbilityBuilder(createMongoAbility);
         can("read", "Project", ["id", "name"]);
         can("read", "Project", "members.*", { memberships: { $elemMatch: { userId: user.id } } });

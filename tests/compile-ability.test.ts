@@ -81,7 +81,7 @@ describe(compileAbilitySource.name, () => {
   });
 
   it("requires explicit imports for CASL exports", () => {
-    const source = `export function rulesFor() {
+    const source = `export function defineAbility() {
       return createMongoAbility([]);
     }`;
     const user = defaultSeeds.users[0];
@@ -92,7 +92,7 @@ describe(compileAbilitySource.name, () => {
   });
 
   it("rejects plain objects that imitate a CASL ability", () => {
-    const source = `export function rulesFor() {
+    const source = `export function defineAbility() {
       return { can: () => true, rules: [] };
     }`;
     const user = defaultSeeds.users[0];
@@ -105,9 +105,9 @@ describe(compileAbilitySource.name, () => {
     const draft = source
       .replace("createMongoAbility }", "createMongoAbility, type MongoAbility }")
       .replace("import type { AppAbility, User }", "import type { User }")
-      .replace("export function rulesFor", "interface ProjectScope { tenantId: string }\n"
+      .replace("export function defineAbility", "interface ProjectScope { tenantId: string }\n"
       + "type AppAbility = MongoAbility<['read' | 'update' | 'manage', 'Project' | 'Workspace']>;\n"
-      + "export function rulesFor")
+      + "export function defineAbility")
       .replace("{ tenantId: user.tenantId }", "{ tenantId: user.tenantId } as const");
 
     const edited = compileAbilitySource(draft);

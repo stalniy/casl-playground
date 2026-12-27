@@ -129,7 +129,7 @@ export const saveAbility = (source: string) =>
 
 export const allowMembershipManagement = () => saveAbility(`
 import { AbilityBuilder, createMongoAbility } from '@casl/ability';
-export function rulesFor(user) {
+export function defineAbility(user) {
   const { can, build } = new AbilityBuilder(createMongoAbility);
   can('read', 'all');
   can('update', ['Project', 'User']);
@@ -138,7 +138,7 @@ export function rulesFor(user) {
 
 export const restrictMembershipManagement = () => saveAbility(`
 import { AbilityBuilder, createMongoAbility } from '@casl/ability';
-export function rulesFor(user) {
+export function defineAbility(user) {
   const { can, build } = new AbilityBuilder(createMongoAbility);
   can('read', 'Project');
   can('update', 'Project', { id: 'atlas' });
@@ -149,7 +149,7 @@ export function rulesFor(user) {
 export const useCustomEnums = () => Task.where(
   "#actor configures role and tenant labels",
   saveAbility(`import { AbilityBuilder, createMongoAbility } from '@casl/ability';
-  export function rulesFor(user) {
+  export function defineAbility(user) {
     const { can, build } = new AbilityBuilder(createMongoAbility);
     can('manage', 'User'); return build();
   }`),

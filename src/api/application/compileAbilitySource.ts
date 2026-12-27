@@ -50,11 +50,11 @@ export function compileAbilitySource(source: string): CreateAppAbility {
   const define = isolatedJSEnv.evaluate(`
     const exports = Object.create(null);
     ${transpiled.code}
-    exports.rulesFor;
+    exports.defineAbility;
   `);
 
   if (typeof define !== "function") {
-    throw new Error("Keep the exported function named rulesFor.");
+    throw new Error("Keep the exported function named defineAbility.");
   }
 
   return (identity) => {

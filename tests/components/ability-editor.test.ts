@@ -182,7 +182,7 @@ can('read', 'Project', { title: 'Hello' });`;
   });
 
   it("shows the User parameter type on hover and hides it when the pointer leaves", async () => {
-    using setup = await setupAbilityEditor("import type { User } from './schema';\nexport function rulesFor(user: User) { return user.id; }", entities);
+    using setup = await setupAbilityEditor("import type { User } from './schema';\nexport function defineAbility(user: User) { return user.id; }", entities);
     const line = setup.element.shadowRoot!.querySelectorAll(".view-line")[1];
     await page.elementLocator(line).getByText("user", { exact: true }).hover();
     await expect.poll(() => Array.from(document.querySelectorAll(
