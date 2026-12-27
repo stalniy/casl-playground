@@ -1,12 +1,12 @@
 import { resultValue } from "./result-value";
 import { describe, expect, it, vi } from "vitest";
 import { createApi } from "../src/api/createApi";
-import { PostgresSessions } from "../src/api/db/postgres-sessions";
-import * as schema from "../src/api/repositories/entity-schema-repository";
-import { postgresDefaultSql } from "../src/api/db/postgres-schema";
-import { defaultSeeds } from "../src/api/services/seeds/default-data";
+import { PostgresSessions } from "../src/api/infrastructure/db/postgres-sessions";
+import * as schema from "../src/api/infrastructure/repositories/entity-schema-repository";
+import { postgresDefaultSql } from "../src/api/infrastructure/db/postgres-schema";
+import { defaultSeeds } from "../src/api/infrastructure/seeds/default-data";
 import * as compiler from "../src/auth/compile-ability-source";
-import type { ExecutionTrace } from "../src/api/trace";
+import type { ExecutionTrace } from "../src/api/application/trace";
 
 describe("Session cache", () => {
   it("caches schema and compiled policy factories through commits and invalidates replacements", async () => {

@@ -1,20 +1,20 @@
 import { Hono } from "hono";
-import { errorResponse, unexpectedErrorResponse } from "./error-response";
-import type { PostgresSessions } from "./db/postgres-sessions";
+import { errorResponse, unexpectedErrorResponse } from "./http/error-response";
+import type { PostgresSessions } from "./infrastructure/db/postgres-sessions";
 import { findScenario } from "../scenarios";
 import { persistenceHeader } from "../runtime/protocol";
-import { bindSession } from "./session";
-import type { Environment } from "./context";
-import { identifier, validate } from "./validation";
-import { registerGetHealth } from "./routes/get-health";
-import { registerGetAbility } from "./routes/get-ability";
-import { registerPutAbility } from "./routes/put-ability";
-import { registerDeleteAbility } from "./routes/delete-ability";
-import { registerListUsers } from "./routes/list-users";
-import { registerEntities } from "./routes/entities";
-import { registerGetModel, registerApplyModel, registerGenerateSeeds } from "./routes/model";
-import { registerPostResetAll } from "./routes/post-reset-all";
-import { registerGetDatabase } from "./routes/get-database";
+import { bindSession } from "./http/session";
+import type { Environment } from "./http/context";
+import { identifier, validate } from "./http/validation";
+import { registerGetHealth } from "./http/routes/get-health";
+import { registerGetAbility } from "./http/routes/get-ability";
+import { registerPutAbility } from "./http/routes/put-ability";
+import { registerDeleteAbility } from "./http/routes/delete-ability";
+import { registerListUsers } from "./http/routes/list-users";
+import { registerEntities } from "./http/routes/entities";
+import { registerGetModel, registerApplyModel, registerGenerateSeeds } from "./http/routes/model";
+import { registerPostResetAll } from "./http/routes/post-reset-all";
+import { registerGetDatabase } from "./http/routes/get-database";
 
 export function createApi(basePath: string, sessions: PostgresSessions) {
   const app = new Hono<Environment>().basePath(basePath);

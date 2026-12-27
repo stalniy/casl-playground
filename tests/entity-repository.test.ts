@@ -1,13 +1,13 @@
 import { resultValue } from "./result-value";
 import { describe, expect, it, vi } from "vitest";
-import { createDbAdapter } from "../src/api/db/createDbAdapter";
-import { createPostgresDb, quote } from "../src/api/db/postgres-schema";
+import { createDbAdapter } from "../src/api/infrastructure/db/createDbAdapter";
+import { createPostgresDb, quote } from "../src/api/infrastructure/db/postgres-schema";
 import {
   entityRepository,
   type RecordPredicate,
-} from "../src/api/repositories/entity-repository";
-import { findEntitySchema } from "../src/api/repositories/entity-schema-repository";
-import type { ExecutionTrace } from "../src/api/trace";
+} from "../src/api/infrastructure/repositories/entity-repository";
+import { findEntitySchema } from "../src/api/infrastructure/repositories/entity-schema-repository";
+import type { ExecutionTrace } from "../src/api/application/trace";
 
 describe("Entity repository", () => {
   const tenantIs = (tenant: string): RecordPredicate => (alias, offset) => ({

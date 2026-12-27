@@ -4,16 +4,16 @@ import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Action, Identity, ResourceType, Scenario, ScenarioId } from "../src/app/domain";
 import { inspectAbility } from "../src/auth/enforcement";
-import { accessibleBy } from "../src/api/db/accessibleBy";
-import { createPostgresDb, postgresDefaultSql } from "../src/api/db/postgres-schema";
-import { findEntitySchema } from "../src/api/repositories/entity-schema-repository";
-import { createDbAdapter } from "../src/api/db/createDbAdapter";
-import { entityRepository } from "../src/api/repositories/entity-repository";
-import { entitiesService } from "../src/api/services/entities";
-import { traceAuthorization } from "../src/api/services/authorization";
-import type { ExecutionTrace } from "../src/api/trace";
+import { accessibleBy } from "../src/api/infrastructure/db/accessibleBy";
+import { createPostgresDb, postgresDefaultSql } from "../src/api/infrastructure/db/postgres-schema";
+import { findEntitySchema } from "../src/api/infrastructure/repositories/entity-schema-repository";
+import { createDbAdapter } from "../src/api/infrastructure/db/createDbAdapter";
+import { entityRepository } from "../src/api/infrastructure/repositories/entity-repository";
+import { entitiesService } from "../src/api/application/entitiesService";
+import { traceAuthorization } from "../src/api/application/authorization";
+import type { ExecutionTrace } from "../src/api/application/trace";
 import type { EntitySchema } from "../src/api/domain/entity-schema";
-import { defaultSeeds } from "../src/api/services/seeds/default-data";
+import { defaultSeeds } from "../src/api/infrastructure/seeds/default-data";
 import { findScenario, scenarios } from "../src/scenarios";
 
 describe("Authorization", () => {

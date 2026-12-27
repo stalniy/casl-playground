@@ -1,4 +1,4 @@
-import { defaultSeeds } from "../../src/api/services/seeds/default-data";
+import { defaultSeeds } from "../../src/api/infrastructure/seeds/default-data";
 import { html } from "lit";
 import { describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-lit/pure";

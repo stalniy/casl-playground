@@ -1,6 +1,6 @@
 import { IdbFs } from "@electric-sql/pglite";
 import { describe, expect, it, vi } from "vitest";
-import { PostgresSessions } from "../../src/api/db/postgres-sessions";
+import { PostgresSessions } from "../../src/api/infrastructure/db/postgres-sessions";
 import { createApi } from "../../src/api/createApi";
 import { persistenceHeader } from "../../src/runtime/protocol";
 

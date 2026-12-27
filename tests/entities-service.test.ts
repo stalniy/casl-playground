@@ -3,13 +3,13 @@ import { AbilityBuilder, createMongoAbility } from "@casl/ability";
 import { PGlite } from "@electric-sql/pglite";
 import { describe, expect, it } from "vitest";
 import type { EmbeddedEntitySaveInstruction, Row, ScenarioId } from "../src/app/domain";
-import { createDbAdapter } from "../src/api/db/createDbAdapter";
-import { entityRepository } from "../src/api/repositories/entity-repository";
-import { findEntitySchema } from "../src/api/repositories/entity-schema-repository";
-import { readonlyDefaultSql } from "../src/api/db/postgres-schema";
-import { traceAuthorization } from "../src/api/services/authorization";
-import { entitiesService } from "../src/api/services/entities";
-import type { ExecutionTrace } from "../src/api/trace";
+import { createDbAdapter } from "../src/api/infrastructure/db/createDbAdapter";
+import { entityRepository } from "../src/api/infrastructure/repositories/entity-repository";
+import { findEntitySchema } from "../src/api/infrastructure/repositories/entity-schema-repository";
+import { readonlyDefaultSql } from "../src/api/infrastructure/db/postgres-schema";
+import { traceAuthorization } from "../src/api/application/authorization";
+import { entitiesService } from "../src/api/application/entitiesService";
+import type { ExecutionTrace } from "../src/api/application/trace";
 
 describe("Entity authorization", () => {
   const permissions = (update: boolean, remove: boolean) => ({

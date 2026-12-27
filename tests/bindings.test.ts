@@ -1,11 +1,11 @@
 import { resultValue } from "./result-value";
 import { describe, expect, it } from "vitest";
-import { parseTableMetadata } from "../src/api/db/parseTableMetadata";
-import { createDbAdapter } from "../src/api/db/createDbAdapter";
-import { createPostgresDb } from "../src/api/db/postgres-schema";
-import { entityRepository } from "../src/api/repositories/entity-repository";
-import { findEntitySchema } from "../src/api/repositories/entity-schema-repository";
-import { defaultSeeds } from "../src/api/services/seeds/default-data";
+import { parseTableMetadata } from "../src/api/infrastructure/db/parseTableMetadata";
+import { createDbAdapter } from "../src/api/infrastructure/db/createDbAdapter";
+import { createPostgresDb } from "../src/api/infrastructure/db/postgres-schema";
+import { entityRepository } from "../src/api/infrastructure/repositories/entity-repository";
+import { findEntitySchema } from "../src/api/infrastructure/repositories/entity-schema-repository";
+import { defaultSeeds } from "../src/api/infrastructure/seeds/default-data";
 import type { EntityType } from "../src/app/domain";
 
 describe("Field bindings", () => {

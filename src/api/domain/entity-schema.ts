@@ -1,4 +1,4 @@
-import { failure, success, type DomainError, type Result } from "../result";
+import { failure, success, type DomainError, type Result } from "./result";
 import { z } from "zod";
 import type { Column, EntityType, Identity, Row, Value } from "../../app/domain";
 

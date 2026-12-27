@@ -5,9 +5,9 @@ import { resolve } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
 import { abilityTypes } from "../src/auth/ability-types";
 import { abilitySource } from "../src/components/playground/source";
-import { createPostgresDb, postgresDefaultSql } from "../src/api/db/postgres-schema";
-import { defaultSeeds } from "../src/api/services/seeds/default-data";
-import { findEntitySchema } from "../src/api/repositories/entity-schema-repository";
+import { createPostgresDb, postgresDefaultSql } from "../src/api/infrastructure/db/postgres-schema";
+import { defaultSeeds } from "../src/api/infrastructure/seeds/default-data";
+import { findEntitySchema } from "../src/api/infrastructure/repositories/entity-schema-repository";
 import type { EntitySchema } from "../src/app/domain";
 import { scenarios } from "../src/scenarios";
 

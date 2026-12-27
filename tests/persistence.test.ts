@@ -1,9 +1,9 @@
 import { resultValue } from "./result-value";
 import { describe, expect, it, vi } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
-import { PostgresSessions } from "../src/api/db/postgres-sessions";
-import { defaultSeeds } from "../src/api/services/seeds/default-data";
-import { postgresDefaultSql } from "../src/api/db/postgres-schema";
+import { PostgresSessions } from "../src/api/infrastructure/db/postgres-sessions";
+import { defaultSeeds } from "../src/api/infrastructure/seeds/default-data";
+import { postgresDefaultSql } from "../src/api/infrastructure/db/postgres-schema";
 import { persistentSessions } from "./persistent-sessions";
 
 const name = (sessions: PostgresSessions, session = "test") => sessions.use(session, async tx =>

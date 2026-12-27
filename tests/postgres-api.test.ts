@@ -1,14 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
-import { failure, success } from "../src/api/result";
+import { failure, success } from "../src/api/domain/result";
 import { readResponse } from "../src/app/client";
 import { createApi } from "../src/api/createApi";
-import { registerEntities } from "../src/api/routes/entities";
-import type { Environment } from "../src/api/context";
+import { registerEntities } from "../src/api/http/routes/entities";
+import type { Environment } from "../src/api/http/context";
 import { EntitySchema } from "../src/api/domain/entity-schema";
-import { PostgresSessions } from "../src/api/db/postgres-sessions";
-import { postgresDefaultSql, readonlyDefaultSql } from "../src/api/db/postgres-schema";
-import type { ExecutionTrace } from "../src/api/trace";
+import { PostgresSessions } from "../src/api/infrastructure/db/postgres-sessions";
+import { postgresDefaultSql, readonlyDefaultSql } from "../src/api/infrastructure/db/postgres-schema";
+import type { ExecutionTrace } from "../src/api/application/trace";
 import type { EmbeddedEntitySaveInstruction, EntityType } from "../src/app/domain";
 
 describe("PostgreSQL API", () => {

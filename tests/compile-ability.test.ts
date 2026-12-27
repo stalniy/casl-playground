@@ -1,4 +1,4 @@
-import { defaultSeeds } from "../src/api/services/seeds/default-data";
+import { defaultSeeds } from "../src/api/infrastructure/seeds/default-data";
 import { describe, expect, it } from "vitest";
 import { abilitySource } from "../src/components/playground/source";
 import { compileAbilitySource } from "../src/auth/compile-ability-source";

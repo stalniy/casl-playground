@@ -1,6 +1,6 @@
 import { resultValue } from "./result-value";
 import { describe, expect, it } from "vitest";
-import { parseTableMetadata } from "../src/api/db/parseTableMetadata";
+import { parseTableMetadata } from "../src/api/infrastructure/db/parseTableMetadata";
 import type { EntityType } from "../src/app/domain";
 
 describe(parseTableMetadata, () => {

@@ -1,4 +1,4 @@
-import { defaultSeeds } from "../../src/api/services/seeds/default-data";
+import { defaultSeeds } from "../../src/api/infrastructure/seeds/default-data";
 import { ContextProvider } from "@lit/context";
 import { Client } from "../../src/app/client";
 import { clientContext } from "../../src/components/shared/client-context";

@@ -1,8 +1,8 @@
 import { resultValue } from "./result-value";
 import { describe, expect, it, vi } from "vitest";
-import { policyService } from "../src/api/services/policy";
-import { SessionCache } from "../src/api/services/session-cache";
-import type { DbAdapter } from "../src/api/db/createDbAdapter";
+import { policyService } from "../src/api/application/policy";
+import { SessionCache } from "../src/api/infrastructure/session-cache";
+import type { DbAdapter } from "../src/api/infrastructure/db/createDbAdapter";
 import { scenarios } from "../src/scenarios";
 
 type EmptyQuery = (...args: Parameters<DbAdapter["query"]>) => Promise<{

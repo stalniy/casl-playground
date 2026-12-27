@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
-import { PostgresSessions } from "../src/api/db/postgres-sessions";
+import { PostgresSessions } from "../src/api/infrastructure/db/postgres-sessions";
 
 export function persistentSessions() {
   const directory = mkdtempSync(join(tmpdir(), "casl-playground-"));

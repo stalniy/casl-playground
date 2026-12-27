@@ -1,11 +1,11 @@
 import { resultValue } from "./result-value";
 import { describe, expect, it } from "vitest";
-import { defaultSeeds } from "../src/api/services/seeds/default-data";
-import { generateSeeds } from "../src/api/services/seeds/generate-seeds";
+import { defaultSeeds } from "../src/api/infrastructure/seeds/default-data";
+import { generateSeeds } from "../src/api/infrastructure/seeds/generate-seeds";
 import { recordKey } from "../src/utils";
-import { PostgresSessions } from "../src/api/db/postgres-sessions";
-import { findEntitySchema } from "../src/api/repositories/entity-schema-repository";
-import { applySeeds, createPostgresDb, postgresDefaultSql } from "../src/api/db/postgres-schema";
+import { PostgresSessions } from "../src/api/infrastructure/db/postgres-sessions";
+import { findEntitySchema } from "../src/api/infrastructure/repositories/entity-schema-repository";
+import { applySeeds, createPostgresDb, postgresDefaultSql } from "../src/api/infrastructure/db/postgres-schema";
 import { recordTitle } from "../src/components/pm-app/record-title";
 
 describe("Dynamic model", () => {

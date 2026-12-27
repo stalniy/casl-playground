@@ -1,13 +1,13 @@
 import { resultValue } from "./result-value";
 import { faker } from "@faker-js/faker/locale/en";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { generateSeeds } from "../src/api/services/seeds/generate-seeds";
-import { findEntitySchema } from "../src/api/repositories/entity-schema-repository";
+import { generateSeeds } from "../src/api/infrastructure/seeds/generate-seeds";
+import { findEntitySchema } from "../src/api/infrastructure/repositories/entity-schema-repository";
 import {
   applySeeds,
   createPostgresDb,
   postgresDefaultSql,
-} from "../src/api/db/postgres-schema";
+} from "../src/api/infrastructure/db/postgres-schema";
 
 describe("Seed generation", () => {
   beforeEach(() => {
