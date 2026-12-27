@@ -5,8 +5,10 @@ export function collectDraftFieldPaths(draft: SaveEntityInstruction) {
   function collect(record: SaveEntityInstruction, prefix = "") {
     for (const field of Object.keys(record.data ?? {})) paths.add(`${prefix}${field}`);
     for (const child of record.children ?? []) {
+      const embeddedRecordPath = `${prefix}${child.field}`;
       for (const operation of child.operations) {
-        if (operation.action !== "delete") collect(operation, `${prefix}${child.field}.`);
+        if (operation.action !== "update") paths.add(embeddedRecordPath);
+        if (operation.action !== "delete") collect(operation, `${embeddedRecordPath}.`);
       }
     }
   }
