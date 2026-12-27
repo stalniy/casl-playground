@@ -63,7 +63,7 @@
   },
   "exports": {
     ".": {
-      "types": "./dist/types/components/casl-playground.d.ts",
+      "types": "./dist/types/ui/casl-playground.d.ts",
       "import": "./dist/casl-playground.js"
     },
     "./worker-integration": {

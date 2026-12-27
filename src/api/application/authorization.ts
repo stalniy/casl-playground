@@ -1,9 +1,9 @@
 import type { AnyAbility } from "@casl/ability";
 import type { Action, ResourceType, ScenarioId } from "../../app/domain";
-import { inspectAbility } from "../../auth/enforcement";
+import { inspectAbility } from "../../app/inspectAbility";
 import { AccessibleRecordsPredicate } from "../infrastructure/db/accessible-records-predicate";
 import type { AbilityCheck, ExecutionTrace } from "./trace";
-import { EntitySchema } from "../domain/entity-schema";
+import { EntitySchema } from "../domain/EntitySchema";
 
 export function traceAuthorization(
   scenario: ScenarioId,

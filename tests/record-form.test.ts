@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Column, EntityType } from "../src/app/domain";
-import { RecordForm, fieldName } from "../src/components/pm-app/record-form";
+import { RecordForm, fieldName } from "../src/ui/pm-app/record-form";
 
 describe(RecordForm.name, () => {
   const column = (name: string, type = "text"): Column => ({

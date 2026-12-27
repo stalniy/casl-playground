@@ -1,9 +1,9 @@
 import { html } from "lit";
 import { describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-lit/pure";
-import { CaslPlayground } from "../../src/components/playground/casl-playground";
-import { persistenceHeader } from "../../src/runtime/protocol";
-import { InspectorRequestEvent } from "../../src/components/request-inspector/request-inspector";
+import { CaslPlayground } from "../../src/ui/playground/casl-playground";
+import { persistenceHeader } from "../../src/app/protocol";
+import { InspectorRequestEvent } from "../../src/ui/request-inspector/request-inspector";
 
 vi.mock("../../src/runtime/register", () => ({
   connectRuntime: async () => { throw new Error("Runtime unavailable in this test"); },

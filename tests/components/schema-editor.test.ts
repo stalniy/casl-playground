@@ -1,7 +1,7 @@
 import { html } from "lit";
 import { describe, expect, it } from "vitest";
 import { Range } from "monaco-editor/editor/editor.api.js";
-import { SchemaEditor } from "../../src/components/playground/schema-editor";
+import { SchemaEditor } from "../../src/ui/playground/schema-editor";
 import { setupEditor } from "./setup-editor";
 
 const readonlySql = "CREATE TABLE users (\n  id TEXT PRIMARY KEY\n);";

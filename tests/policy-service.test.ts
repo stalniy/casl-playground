@@ -1,9 +1,9 @@
 import { resultValue } from "./result-value";
 import { describe, expect, it, vi } from "vitest";
-import { policyService } from "../src/api/application/policy";
+import { policyService } from "../src/api/application/policyService";
 import { SessionCache } from "../src/api/infrastructure/session-cache";
 import type { DbAdapter } from "../src/api/infrastructure/db/createDbAdapter";
-import { scenarios } from "../src/scenarios";
+import { scenarios } from "../src/app/scenarios";
 
 type EmptyQuery = (...args: Parameters<DbAdapter["query"]>) => Promise<{
   rows: never[];
@@ -11,13 +11,14 @@ type EmptyQuery = (...args: Parameters<DbAdapter["query"]>) => Promise<{
 }>;
 
 describe(policyService.name, () => {
-  it("loads missing policies once and uses the scenario factory", async () => {
+  it("loads missing policies once and caches the compiled default source", async () => {
     const query = vi.fn<EmptyQuery>(async () => ({ rows: [], fields: [] }));
     const cache = new SessionCache();
     const service = policyService(query, cache);
     const scenario = scenarios.find(scenario => scenario.id === "abac")!;
 
     await service.load(scenario.id);
+    const factory = cache.abilityFor(scenario);
     await service.load(scenario.id);
 
     expect(query).toHaveBeenCalledExactlyOnceWith(
@@ -25,7 +26,7 @@ describe(policyService.name, () => {
       [scenario.id],
     );
     expect(service.sourceFor(scenario.id)).toBeNull();
-    expect(cache.abilityFor(scenario)).toBe(scenario.ability);
+    expect(cache.abilityFor(scenario)).toBe(factory);
   });
 
   it("clears only the selected policy and keeps other factories cached", async () => {

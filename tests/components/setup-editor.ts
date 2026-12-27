@@ -3,15 +3,15 @@ import type { TemplateResult } from "lit";
 import { render } from "vitest-browser-lit/pure";
 import "monaco-editor/languages/features/typescript/tsMode.js";
 import { editor as monaco } from "monaco-editor/editor/editor.api.js";
-import { AbilityEditor } from "../../src/components/playground/ability-editor";
-import { SchemaEditor } from "../../src/components/playground/schema-editor";
+import { AbilityEditor } from "../../src/ui/playground/ability-editor";
+import { SchemaEditor } from "../../src/ui/playground/schema-editor";
 
 export async function setupEditor(
   template: TemplateResult,
   tag: "casl-ability-editor" | "casl-schema-editor",
   language: string,
 ) {
-  await import("../../src/components/playground/monaco-setup");
+  await import("../../src/ui/playground/monaco-setup");
   const screen = render(template);
   const element = screen.container.querySelector<AbilityEditor | SchemaEditor>(tag)!;
   try {

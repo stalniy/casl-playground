@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { RequestDraft } from "../src/app/client";
-import { SchemaDrafts } from "../src/components/playground/schema-drafts";
+import { SchemaDrafts } from "../src/ui/playground/schema-drafts";
 
 describe(SchemaDrafts.name, () => {
   it("retains edits across refresh and session changes, and clears all drafts on reset", () => {

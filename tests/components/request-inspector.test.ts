@@ -1,7 +1,7 @@
 import { defaultSeeds } from "../../src/api/infrastructure/seeds/default-data";
 import { ContextProvider } from "@lit/context";
-import { Client } from "../../src/app/client";
-import { clientContext } from "../../src/components/shared/client-context";
+import { Client } from "../../src/ui/services/client";
+import { clientContext } from "../../src/ui/shared/client-context";
 import { html } from "lit";
 import { describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-lit/pure";
@@ -9,9 +9,9 @@ import {
   RequestInspectorElement,
   type InspectorRequestEvent,
   type InspectorRefreshEvent,
-} from "../../src/components/request-inspector/request-inspector";
-import { scenarios } from "../../src/scenarios";
-import { defaultApiBase, traceMessage, type HttpTrace } from "../../src/runtime/protocol";
+} from "../../src/ui/request-inspector/request-inspector";
+import { scenarios } from "../../src/app/scenarios";
+import { defaultApiBase, traceMessage, type HttpTrace } from "../../src/app/protocol";
 
 function capture(element: RequestInspectorElement, id: string, session = "test") {
   const trace = {

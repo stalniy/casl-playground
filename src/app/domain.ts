@@ -8,8 +8,7 @@ export interface Scenario {
   id: ScenarioId;
   label: string;
   description: string;
-  ability: (user: Identity) => AnyAbility;
-  relationships?: true;
+  abilitySource: string;
 }
 
 export interface Identity {
@@ -25,7 +24,8 @@ export interface UserDirectory {
 }
 
 export interface AbilityDefinition {
-  source: string | null;
+  source: string;
+  edited: boolean;
   rules: RawRuleOf<AnyAbility>[];
 }
 

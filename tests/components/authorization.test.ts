@@ -1,4 +1,4 @@
-import { defaultSeeds } from "../../src/api/infrastructure/seeds/default-data";
+import { createMongoAbility } from "@casl/ability";
 import { html } from "lit";
 import { describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-lit/pure";
@@ -8,10 +8,11 @@ import {
   type AuthorizationView,
   type AuthorizationRequestEvent,
   type AuthorizationAppliedEvent,
-} from "../../src/components/playground/authorization";
-import { scenarios } from "../../src/scenarios";
+} from "../../src/ui/playground/authorization";
+import { scenarios } from "../../src/app/scenarios";
 
 const editedSource = "export const policy = 'edited';";
+const defaultSource = "export const policy = 'default from the API';";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -48,7 +49,7 @@ describe(Authorization.name, () => {
     await expect.poll(() => applied.mock.calls.length).toBe(1);
     expect(request).toHaveBeenCalledOnce();
     expect(state.element.busy).toBe(true);
-    state.element.load("first", editedSource);
+    state.element.load("first", { source: editedSource, edited: true });
     refresh.resolve();
     await expect.poll(() => state.element.busy).toBe(false);
     expect(state.element.dirty).toBe(false);
@@ -133,11 +134,20 @@ describe(Authorization.name, () => {
 
   it("requests the restore dialog through a DOM event", async () => {
     using state = await setup();
-    state.element.load("first", "saved policy");
+    const button = state.screen.getByRole("button", { name: "Restore default" });
+    const editor = state.element.shadowRoot!.querySelector("casl-ability-editor")!;
+    expect(editor.value).toBe(defaultSource);
+    expect(editor.applied).toBe(defaultSource);
+    await expect.element(button).not.toBeInTheDocument();
+    state.element.load("first", { source: "saved policy", edited: true });
     const restore = vi.fn();
     state.screen.container.addEventListener("authorization-restore", restore);
-    await state.screen.getByRole("button", { name: "Restore default" }).click();
+    await button.click();
     expect(restore).toHaveBeenCalledOnce();
+    expect(editor.value).toBe("saved policy");
+    state.element.load("first", { source: defaultSource, edited: false });
+    await expect.element(button).not.toBeInTheDocument();
+    expect(editor.value).toBe(defaultSource);
   });
 });
 
@@ -148,7 +158,7 @@ async function setup() {
     ready: true,
     blocked: false,
     scope: "first",
-    ability: scenario.ability(defaultSeeds.users[0]),
+    ability: createMongoAbility(),
     entities: [],
     rootEntityTypes: [],
     scenario,
@@ -156,7 +166,7 @@ async function setup() {
   } satisfies AuthorizationView}></casl-authorization>`);
   const element = screen.container.querySelector("casl-authorization")!;
   await element.updateComplete;
-  element.load("first", null);
+  element.load("first", { source: defaultSource, edited: false });
   await element.updateComplete;
   return {
     screen,

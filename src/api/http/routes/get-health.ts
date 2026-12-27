@@ -1,4 +1,4 @@
-import { protocolVersion } from "../../../runtime/protocol";
+import { protocolVersion } from "../../../app/protocol";
 import type { Api } from "../context";
 
 export function registerGetHealth(app: Api) {

@@ -71,9 +71,9 @@ The atomic save body uses `action` (`create` or `update`), an existing record `k
 
 ## Architecture
 
-- `src/components/pm-app/` renders generated entity navigation, tables, forms, and resource dialogs.
-- `src/components/playground/` owns scenario selection, Settings, Monaco editors, and browser state.
-- `src/components/request-inspector/` renders captured requests and trace details.
+- `src/ui/pm-app/` renders generated entity navigation, tables, forms, and resource dialogs.
+- `src/ui/playground/` owns scenario selection, Settings, Monaco editors, and browser state.
+- `src/ui/request-inspector/` renders captured requests and trace details.
 - `src/api/db/` owns PostgreSQL schema creation, introspection, seed generation, predicates, and session databases.
 - `src/api/services/` owns authorization, policy validation, and generic entity operations.
 - `src/runtime/` registers and runs the Service Worker.

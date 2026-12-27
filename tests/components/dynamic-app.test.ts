@@ -3,8 +3,8 @@ import { html } from "lit";
 import { describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-lit/pure";
 import type { EntityType, ForeignKey, Row } from "../../src/app/domain";
-import { DynamicApp, type DynamicView } from "../../src/components/pm-app/dynamic-app";
-import { indexAggregateRecords, loadTabRecords } from "../../src/components/pm-app/references";
+import { DynamicApp, type DynamicView } from "../../src/ui/pm-app/dynamic-app";
+import { indexAggregateRecords, loadTabRecords } from "../../src/ui/pm-app/references";
 
 function entity(name: string, table: string, fields: string[], key = ["id"]): EntityType {
   return {

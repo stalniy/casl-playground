@@ -4,8 +4,8 @@ import { buildAnd, buildOr, CompoundCondition, type Condition } from "@ucast/cor
 import type { RelationMetadata } from "@ucast/sql";
 import { allInterpreters, createSqlInterpreter, pg } from "@ucast/sql";
 import type { Action, EntityType, ResourceType, ScenarioId, Value } from "../../../app/domain";
-import { ruleTarget } from "../../../auth/enforcement";
-import { EntitySchema } from "../../domain/entity-schema";
+import { ruleTarget } from "../../../app/inspectAbility";
+import { EntitySchema } from "../../domain/EntitySchema";
 import { quote } from "./postgres-schema";
 
 const toSQLWhere = createSqlInterpreter({

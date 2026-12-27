@@ -1,8 +1,8 @@
 import { Hono } from "hono";
 import { errorResponse, unexpectedErrorResponse } from "./http/error-response";
 import type { PostgresSessions } from "./infrastructure/db/postgres-sessions";
-import { findScenario } from "../scenarios";
-import { persistenceHeader } from "../runtime/protocol";
+import { findScenario } from "../app/scenarios";
+import { persistenceHeader } from "../app/protocol";
 import { bindSession } from "./http/session";
 import type { Environment } from "./http/context";
 import { identifier, validate } from "./http/validation";

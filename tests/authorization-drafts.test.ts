@@ -1,26 +1,30 @@
-import { defaultSeeds } from "../src/api/infrastructure/seeds/default-data";
+import { createMongoAbility } from "@casl/ability";
 import { describe, expect, it, vi } from "vitest";
 import type { RequestDraft } from "../src/app/client";
-import { AuthorizationDrafts } from "../src/components/playground/authorization-drafts";
-import { scenarios } from "../src/scenarios";
-import { abilitySource } from "../src/components/playground/source";
+import { AuthorizationDrafts } from "../src/ui/playground/authorization-drafts";
+import { scenarios } from "../src/app/scenarios";
 
 describe(AuthorizationDrafts.name, () => {
   it("preserves unsaved edits on refresh and synchronizes clean drafts with the applied policy", () => {
     const state = setup();
     expect(state.drafts.dirty).toBe(false);
+    expect(state.view()).toMatchObject({
+      source: state.defaults,
+      draft: state.defaults,
+      edited: false,
+    });
     state.view().updateDraft("unsaved policy");
-    state.drafts.load("first", "external policy", state.defaults);
+    state.drafts.load("first", { source: "external policy", edited: true });
     expect(state.view()).toMatchObject({ draft: "unsaved policy", source: "external policy", edited: true });
     expect(state.drafts.dirty).toBe(true);
     state.view().discard();
     expect(state.drafts.dirty).toBe(false);
-    state.drafts.load("first", "new policy", state.defaults);
+    state.drafts.load("first", { source: "new policy", edited: true });
     expect(state.view().draft).toBe("new policy");
     state.select("second");
     expect(state.drafts.source).toBeNull();
-    expect(state.view().draft).toBe(state.defaults);
-    state.drafts.load("second", null, state.defaults);
+    expect(state.view()).toMatchObject({ source: "", draft: "", edited: false });
+    state.drafts.load("second", { source: state.defaults, edited: false });
     expect(state.drafts.dirty).toBe(false);
   });
 
@@ -59,7 +63,7 @@ describe(AuthorizationDrafts.name, () => {
       state.drafts.cancel();
       state.drafts.invalidate();
       state.select("second");
-      state.drafts.load("second", "second policy", state.defaults);
+      state.drafts.load("second", { source: "second policy", edited: true });
       return Response.json({});
     });
     await state.view().save();
@@ -84,25 +88,31 @@ describe(AuthorizationDrafts.name, () => {
 
   it("restores the default policy and discards unsaved edits", async () => {
     const state = setup();
+    state.drafts.load("first", { source: "saved policy", edited: true });
     state.view().updateDraft("unsaved policy");
     await state.drafts.restore();
     expect(state.request).toHaveBeenCalledExactlyOnceWith(
       { method: "DELETE", path: "/ability" },
       "restore-ability",
     );
-    expect(state.view()).toMatchObject({ draft: state.defaults, edited: false, status: "Default ability restored." });
+    expect(state.view()).toMatchObject({
+      draft: state.defaults,
+      source: state.defaults,
+      edited: false,
+      status: "Default ability restored.",
+    });
     expect(state.drafts.dirty).toBe(false);
   });
 
   function setup() {
     let scope = "first";
     const scenario = scenarios[3];
-    const defaults = abilitySource(scenario.id);
+    const defaults = "default policy from the API";
     const request = vi.fn<(draft: RequestDraft, operation: string) => Promise<Response>>(
       async () => Response.json({}),
     );
     const applied = vi.fn(async (_response: Response, restore: boolean) => {
-      drafts.load(scope, restore ? null : "saved policy", defaults);
+      drafts.load(scope, { source: restore ? defaults : "saved policy", edited: !restore });
     });
     const drafts = new AuthorizationDrafts({
       scope: () => scope,
@@ -115,7 +125,7 @@ describe(AuthorizationDrafts.name, () => {
     const view = () => drafts.view({
       active: true,
       ready: true,
-      ability: scenario.ability(defaultSeeds.users[0]),
+      ability: createMongoAbility(),
       entities: [],
       rootEntityTypes: [],
       scenario,
@@ -123,7 +133,7 @@ describe(AuthorizationDrafts.name, () => {
       restore: vi.fn(),
       inspect: vi.fn(),
     });
-    drafts.load(scope, null, defaults);
+    drafts.load(scope, { source: defaults, edited: false });
     return {
       drafts,
       request,

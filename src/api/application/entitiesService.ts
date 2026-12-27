@@ -1,11 +1,11 @@
 import type { AnyAbility } from "@casl/ability";
 import { failure, success } from "../domain/result";
 import type { Action, EntityType, SaveEntityInstruction, Row } from "../../app/domain";
-import { ruleTarget } from "../../auth/enforcement";
+import { ruleTarget } from "../../app/inspectAbility";
 import type { EntityRepository } from "../infrastructure/repositories/entity-repository";
 import type { traceAuthorization } from "./authorization";
 
-import { hasRecordKey, type EntitySchema } from "../domain/entity-schema";
+import { hasRecordKey, type EntitySchema } from "../domain/EntitySchema";
 import { DATABASE_INPUT_ERRORS, invalidDatabaseInput } from "../infrastructure/db/input-error";
 import { collectSaveEntityInstructionPaths } from "../domain/collectSaveEntityInstructionPaths";
 

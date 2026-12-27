@@ -97,9 +97,9 @@ export default defineConfig({
       input: {
         "index": resolve("index.html"),
         "embed": resolve("embed.html"),
-        "casl-playground": resolve("src/components/casl-playground.ts"),
-        "casl-worker": resolve("src/runtime/worker.ts"),
-        "worker-integration": resolve("src/runtime/worker-integration.ts"),
+        "casl-playground": resolve("src/ui/casl-playground.ts"),
+        "casl-worker": resolve("src/ui/serviceWorker/worker.ts"),
+        "worker-integration": resolve("src/ui/serviceWorker/worker-integration.ts"),
       },
       output: {
         entryFileNames: chunk => chunk.name === "ts.worker" ? "assets/ts.worker-[hash].js" : "[name].js",

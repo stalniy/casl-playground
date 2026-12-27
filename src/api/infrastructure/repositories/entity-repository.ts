@@ -6,7 +6,7 @@ import {
   validateUnchangedBindings,
   validateUnchangedKeys,
   type EntitySchema,
-} from "../../domain/entity-schema";
+} from "../../domain/EntitySchema";
 import { failure, success, type DomainError, type Result } from "../../domain/result";
 import { DATABASE_INPUT_ERRORS, invalidDatabaseInput } from "../db/input-error";
 

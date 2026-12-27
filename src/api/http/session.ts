@@ -9,7 +9,7 @@ import type { SessionCache } from "../infrastructure/session-cache";
 import type { PostgresSessions } from "../infrastructure/db/postgres-sessions";
 import { traceAuthorization } from "../application/authorization";
 import { entitiesService } from "../application/entitiesService";
-import { policyService } from "../application/policy";
+import { policyService } from "../application/policyService";
 import { usersService } from "../application/usersService";
 
 async function requestServices(

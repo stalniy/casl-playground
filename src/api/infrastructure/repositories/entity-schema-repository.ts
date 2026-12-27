@@ -2,7 +2,7 @@ import type { PGlite, Transaction } from "@electric-sql/pglite";
 import type { Column, EntityType, ForeignKey, Identity } from "../../../app/domain";
 
 import { parseTableMetadata } from "../db/parseTableMetadata";
-import { EntitySchema } from "../../domain/entity-schema";
+import { EntitySchema } from "../../domain/EntitySchema";
 import { failure, success, type Result, type DomainError } from "../../domain/result";
 
 export async function findEntitySchema(
