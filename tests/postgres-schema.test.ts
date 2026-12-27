@@ -3,9 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   createPostgresDb,
   postgresDefaultSql,
-} from "../src/api/db/postgres-schema";
-import { defaultSeeds } from "../src/api/services/seeds/default-data";
-import { findEntitySchema } from "../src/api/repositories/entity-schema-repository";
+} from "../src/api/infrastructure/db/postgres-schema";
+import { defaultSeeds } from "../src/api/infrastructure/seeds/default-data";
+import { findEntitySchema } from "../src/api/infrastructure/repositories/entity-schema-repository";
 
 describe("PostgreSQL schema", () => {
   it("supports explicit enum conversion after foreign keys and user inserts", async () => {
@@ -87,7 +87,7 @@ describe("PostgreSQL schema", () => {
   });
 
   it("applies and generates seeds with text user fields when enum conversion is omitted", async () => {
-    const { PostgresSessions } = await import("../src/api/db/postgres-sessions");
+    const { PostgresSessions } = await import("../src/api/infrastructure/db/postgres-sessions");
     const sessions = new PostgresSessions();
     const sql = "CREATE TABLE teams (code text primary key);";
     const model = resultValue(await sessions.apply("text-users", sql, {
@@ -97,7 +97,7 @@ describe("PostgreSQL schema", () => {
       expect(model.getEntityTypes().find(entity => entity.table === "users")?.columns
         .find(column => column.name === field)).toMatchObject({ type: "text" });
     }
-    const { generateModelSeeds } = await import("../src/api/services/model");
+    const { generateModelSeeds } = await import("../src/api/application/model");
     const seeds = resultValue(await generateModelSeeds(sql));
     expect(seeds.users).toEqual(defaultSeeds.users.map(({ id, role, tenantId }) => ({
       id,
@@ -108,13 +108,13 @@ describe("PostgreSQL schema", () => {
   }, 30000);
 
   it("returns generated seeds for editing and validates them when applied", async () => {
-    const { PostgresSessions } = await import("../src/api/db/postgres-sessions");
+    const { PostgresSessions } = await import("../src/api/infrastructure/db/postgres-sessions");
     const sessions = new PostgresSessions();
     const sql = `CREATE TABLE scores (
       id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
       score INTEGER NOT NULL CHECK (score < 0)
     );`;
-    const { generateModelSeeds } = await import("../src/api/services/model");
+    const { generateModelSeeds } = await import("../src/api/application/model");
     const seeds = resultValue(await generateModelSeeds(sql));
     expect(seeds.scores.length).toBeGreaterThan(0);
     await expect(sessions.apply("generated", sql, seeds, false))
@@ -189,7 +189,7 @@ describe("PostgreSQL schema", () => {
   });
 
   it("keeps the active schema when an enum definition is invalid", async () => {
-    const { PostgresSessions } = await import("../src/api/db/postgres-sessions");
+    const { PostgresSessions } = await import("../src/api/infrastructure/db/postgres-sessions");
     const sessions = new PostgresSessions();
     await sessions.use("enum-test", async () => undefined);
     const before = resultValue(await sessions.use("enum-test", tx => findEntitySchema(tx)));
@@ -204,7 +204,7 @@ describe("PostgreSQL schema", () => {
   }, 30000);
 
   it("rejects invalid ID defaults without replacing data", async () => {
-    const { PostgresSessions } = await import("../src/api/db/postgres-sessions");
+    const { PostgresSessions } = await import("../src/api/infrastructure/db/postgres-sessions");
     const sessions = new PostgresSessions();
     const initial = await sessions.use(
       "test",

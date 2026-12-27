@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { createApi } from "../src/api/createApi";
 import { persistentSessions } from "./persistent-sessions";
-import { postgresDefaultSql } from "../src/api/db/postgres-schema";
-import { defaultSeeds } from "../src/api/services/seeds/default-data";
+import { postgresDefaultSql } from "../src/api/infrastructure/db/postgres-schema";
+import { defaultSeeds } from "../src/api/infrastructure/seeds/default-data";
 import type { ScenarioId } from "../src/app/domain";
 import { scenarios } from "../src/scenarios";
 

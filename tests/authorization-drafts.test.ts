@@ -1,4 +1,4 @@
-import { defaultSeeds } from "../src/api/services/seeds/default-data";
+import { defaultSeeds } from "../src/api/infrastructure/seeds/default-data";
 import { describe, expect, it, vi } from "vitest";
 import type { RequestDraft } from "../src/app/client";
 import { AuthorizationDrafts } from "../src/components/playground/authorization-drafts";

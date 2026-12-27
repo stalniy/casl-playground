@@ -3,9 +3,9 @@ import { describe, expect, it } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 import { createApi } from "../src/api/createApi";
 import { persistentSessions } from "./persistent-sessions";
-import { postgresDefaultSql } from "../src/api/db/postgres-schema";
-import { defaultSeeds } from "../src/api/services/seeds/default-data";
-import { findEntitySchema } from "../src/api/repositories/entity-schema-repository";
+import { postgresDefaultSql } from "../src/api/infrastructure/db/postgres-schema";
+import { defaultSeeds } from "../src/api/infrastructure/seeds/default-data";
+import { findEntitySchema } from "../src/api/infrastructure/repositories/entity-schema-repository";
 import type { EntitySchema } from "../src/app/domain";
 
 describe("Embedding model API", () => {
