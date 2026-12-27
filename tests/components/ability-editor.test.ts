@@ -1,3 +1,4 @@
+import { html } from "lit";
 import { describe, expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { languages, Range, type editor } from "monaco-editor/editor/editor.api.js";
@@ -35,26 +36,6 @@ async function diagnostics(model: editor.ITextModel) {
     .map(item => typeof item.messageText === "string" ? item.messageText : item.messageText.messageText);
 }
 
-function setupColorCompletion() {
-  const provider = languages.registerCompletionItemProvider("typescript", {
-    provideCompletionItems(_model, position) {
-      return {
-        suggestions: [{
-          label: "zzzzColorProbe",
-          kind: languages.CompletionItemKind.Function,
-          insertText: "zzzzColorProbe",
-          range: new Range(position.lineNumber, 1, position.lineNumber, position.column),
-          documentation: { value: "```typescript\nconst flag: boolean = true;\n```" },
-        }],
-      };
-    },
-  });
-  return {
-    [Symbol.dispose]() { provider.dispose(); },
-    async showDetails() { await userEvent.keyboard("{Control>}{Space}{/Control}"); },
-  };
-}
-
 const focused = () => document.querySelector<HTMLElement>(
   ".casl-monaco-overflow .suggest-widget.visible .monaco-list-row.focused",
 )!;
@@ -74,7 +55,7 @@ function completionColors() {
 
 describe(AbilityEditor.name, () => {
   it("checks fields, values, subjects and actions using the generated ability", async () => {
-    using setup = await setupEditor("ability", `
+    using setup = await setupAbilityEditor(`
 import { AbilityBuilder, createMongoAbility } from '@casl/ability';
 import type { AppAbility, User } from './schema';
 const { can } = new AbilityBuilder<AppAbility>(createMongoAbility);
@@ -104,8 +85,8 @@ const id: User['id'] = 'alice';
 import type { AppAbility } from './schema';
 const { can } = new AbilityBuilder<AppAbility>(createMongoAbility);
 can('read', 'Project', { title: 'Hello' });`;
-    using first = await setupEditor("ability", source, entities);
-    using second = await setupEditor("ability", source, entities);
+    using first = await setupAbilityEditor(source, entities);
+    using second = await setupAbilityEditor(source, entities);
     await expect.poll(() => diagnostics(first.model)).toEqual([]);
     await expect.poll(() => diagnostics(second.model)).toEqual([]);
     const firstEditor = first.element as AbilityEditor;
@@ -127,7 +108,7 @@ can('read', 'Project', { title: 'Hello' });`;
   });
 
   it("offers only allowed import packages", async () => {
-    using setup = await setupEditor("ability", "import { } from '");
+    using setup = await setupAbilityEditor("import { } from '");
     await setup.showCompletions();
     await expect.poll(() => Array.from(document.querySelectorAll(
       ".casl-monaco-overflow .suggest-widget.visible .monaco-list-row .monaco-highlighted-label",
@@ -148,7 +129,7 @@ can('read', 'Project', { title: 'Hello' });`;
     ["import {\n  MongoQueryParser\n} from '@ucast/mongo", "@ucast/mongo"],
     ["import { guard } from '@ucast/mongo2", "@ucast/mongo2js"],
   ])("completes %s with %s", async (prefix, path) => {
-    using setup = await setupEditor("ability", prefix);
+    using setup = await setupAbilityEditor(prefix);
     await setup.showCompletions();
     await expect.poll(() => focused().textContent).toContain(path);
     await userEvent.keyboard("{Enter}");
@@ -156,7 +137,7 @@ can('read', 'Project', { title: 'Hello' });`;
   });
 
   it("updates completion text, detail, icon and highlight colors with the theme", async () => {
-    using setup = await setupEditor("ability", "console.a");
+    using setup = await setupAbilityEditor("console.a");
     await setup.showCompletions();
     await expect.poll(completionColors).toEqual({
       text: "rgb(32, 40, 58)",
@@ -177,7 +158,7 @@ can('read', 'Project', { title: 'Hello' });`;
   });
 
   it("uses TypeScript colors in completion documentation in both themes", async () => {
-    using setup = await setupEditor("ability", "zzzzColorPr");
+    using setup = await setupAbilityEditor("zzzzColorPr");
     using completion = setupColorCompletion();
     await setup.showCompletions();
     await expect.poll(() => focused().textContent).toContain("zzzzColorProbe");
@@ -201,7 +182,7 @@ can('read', 'Project', { title: 'Hello' });`;
   });
 
   it("shows the User parameter type on hover and hides it when the pointer leaves", async () => {
-    using setup = await setupEditor("ability", "import type { User } from './schema';\nexport function rulesFor(user: User) { return user.id; }", entities);
+    using setup = await setupAbilityEditor("import type { User } from './schema';\nexport function rulesFor(user: User) { return user.id; }", entities);
     const line = setup.element.shadowRoot!.querySelectorAll(".view-line")[1];
     await page.elementLocator(line).getByText("user", { exact: true }).hover();
     await expect.poll(() => Array.from(document.querySelectorAll(
@@ -213,3 +194,32 @@ can('read', 'Project', { title: 'Hello' });`;
     )?.getClientRects().length ?? 0).toBe(0);
   });
 });
+
+function setupColorCompletion() {
+  const provider = languages.registerCompletionItemProvider("typescript", {
+    provideCompletionItems(_model, position) {
+      return {
+        suggestions: [{
+          label: "zzzzColorProbe",
+          kind: languages.CompletionItemKind.Function,
+          insertText: "zzzzColorProbe",
+          range: new Range(position.lineNumber, 1, position.lineNumber, position.column),
+          documentation: { value: "```typescript\nconst flag: boolean = true;\n```" },
+        }],
+      };
+    },
+  });
+  return {
+    [Symbol.dispose]() { provider.dispose(); },
+    async showDetails() { await userEvent.keyboard("{Control>}{Space}{/Control}"); },
+  };
+}
+
+function setupAbilityEditor(value: string, entities: EntityType[] = []) {
+  return setupEditor(html`<casl-ability-editor
+      .value=${value}
+      .entities=${entities}
+      .rootEntityTypes=${entities}
+      theme="light"
+    ></casl-ability-editor>`, "casl-ability-editor", "typescript");
+}

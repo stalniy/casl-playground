@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { parseTableMetadata } from "../src/api/infrastructure/db/parseTableMetadata";
 import type { EntityType } from "../src/app/domain";
 
-describe(parseTableMetadata, () => {
+describe(parseTableMetadata.name, () => {
   function entities(comment: string): EntityType[] {
     return [
       { name: "Parent", table: "parents", comment, key: ["id"], columns: [{ name: "id", type: "text", notNull: true, primaryKey: 1, defaultValue: null, enumValues: null }], foreignKeys: [] },

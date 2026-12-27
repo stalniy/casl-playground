@@ -10,7 +10,7 @@ import type { EntitySchema } from "../src/app/domain";
 
 describe("Embedding model API", () => {
   it("validates declarations without replacing data and preserves comments through reload, export, and reset", async () => {
-    const storage = persistentSessions();
+    await using storage = persistentSessions();
     let api = createApi("/api", storage.sessions);
     const request = (path: string, method = "GET", data?: unknown) => api.fetch(new Request(`http://localhost/api${path}`, {
       method,
@@ -47,15 +47,10 @@ describe("Embedding model API", () => {
     expect((await model()).entities.find(entity => entity.table === "projects")?.embeddings?.map(item => item.field))
       .toEqual(["members", "notes"]);
     const exported = await (await request("/database")).text();
-    const restored = await PGlite.create();
-    try {
-      await restored.exec(exported);
-      expect((resultValue(await findEntitySchema(restored))).getEntityTypes().find(entity => entity.table === "projects")?.comment)
-        .toBe("Description @embed(project_memberships as members, notes as notes)");
-    }
-    finally {
-      await restored.close();
-    }
+    await using restored = await PGlite.create();
+    await restored.exec(exported);
+    expect((resultValue(await findEntitySchema(restored))).getEntityTypes().find(entity => entity.table === "projects")?.comment)
+      .toBe("Description @embed(project_memberships as members, notes as notes)");
     const unannotated = postgresDefaultSql.replace(/^COMMENT ON TABLE .*;$/gm, "");
     expect((await request("/model", "PUT", { sql: unannotated, seeds: defaultSeeds })).status).toBe(200);
     api = createApi("/api", await storage.reload());
@@ -66,6 +61,5 @@ describe("Embedding model API", () => {
     const resetModel = await model();
     expect(resetModel.entities.flatMap(entity => entity.embeddings ?? [])).toHaveLength(1);
     expect(resetModel.entities.find(entity => entity.table === "users")?.embeddings).toEqual([]);
-    await storage.close();
   }, 30000);
 });

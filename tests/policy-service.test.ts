@@ -10,7 +10,7 @@ type EmptyQuery = (...args: Parameters<DbAdapter["query"]>) => Promise<{
   fields: never[];
 }>;
 
-describe(policyService, () => {
+describe(policyService.name, () => {
   it("loads missing policies once and uses the scenario factory", async () => {
     const query = vi.fn<EmptyQuery>(async () => ({ rows: [], fields: [] }));
     const cache = new SessionCache();

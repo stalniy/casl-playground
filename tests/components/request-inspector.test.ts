@@ -13,28 +13,6 @@ import {
 import { scenarios } from "../../src/scenarios";
 import { defaultApiBase, traceMessage, type HttpTrace } from "../../src/runtime/protocol";
 
-async function setup() {
-  const scenario = scenarios[3];
-  const host = document.body.appendChild(document.createElement("div"));
-  const client = new Client(defaultApiBase);
-  new ContextProvider(host, { context: clientContext, initialValue: client });
-  const screen = render(html`
-    <casl-request-inspector
-      .selection=${{ session: "test", scenario: scenario.id, identity: defaultSeeds.users[0].id }}
-      .users=${defaultSeeds.users}
-      .ready=${true}
-    ></casl-request-inspector>
-  `, { container: host });
-  const element = screen.container.querySelector("casl-request-inspector")!;
-  await element.updateComplete;
-  return {
-    screen,
-    client,
-    element,
-    [Symbol.dispose]() { screen.unmount(); },
-  };
-}
-
 function capture(element: RequestInspectorElement, id: string, session = "test") {
   const trace = {
     id,
@@ -197,3 +175,25 @@ describe(RequestInspectorElement.name, () => {
     expect(captured).not.toHaveBeenCalled();
   });
 });
+
+async function setup() {
+  const scenario = scenarios[3];
+  const host = document.body.appendChild(document.createElement("div"));
+  const client = new Client(defaultApiBase);
+  new ContextProvider(host, { context: clientContext, initialValue: client });
+  const screen = render(html`
+    <casl-request-inspector
+      .selection=${{ session: "test", scenario: scenario.id, identity: defaultSeeds.users[0].id }}
+      .users=${defaultSeeds.users}
+      .ready=${true}
+    ></casl-request-inspector>
+  `, { container: host });
+  const element = screen.container.querySelector("casl-request-inspector")!;
+  await element.updateComplete;
+  return {
+    screen,
+    client,
+    element,
+    [Symbol.dispose]() { screen.unmount(); },
+  };
+}

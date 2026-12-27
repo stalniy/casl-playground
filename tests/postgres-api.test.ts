@@ -186,7 +186,8 @@ describe("PostgreSQL API", () => {
   });
 
   it.each([new Error("Database unavailable"), "Database unavailable"])("returns 500 when a model application fails unexpectedly: %s", async (error) => {
-    const sessions = new PostgresSessions(vi.fn().mockRejectedValue(error));
+    await using fixture = setup(new PostgresSessions(vi.fn().mockRejectedValue(error)));
+    const { sessions } = fixture;
     const api = createApi("/api", sessions);
     const response = await api.fetch(new Request("http://localhost/api/model", {
       method: "PUT",
@@ -295,7 +296,8 @@ describe("PostgreSQL API", () => {
   });
 
   it("runs PostgreSQL requests and restores the exported SQL", async () => {
-    const sessions = new PostgresSessions();
+    await using fixture = setup(new PostgresSessions());
+    const { sessions } = fixture;
     const api = createApi("/api", sessions);
     const request = async (path: string, method = "GET", data?: unknown, identity = "eli") => {
       const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
@@ -437,7 +439,8 @@ describe("PostgreSQL API", () => {
   }, 30000);
 
   it("runs tenant and relationship predicates using PostgreSQL", async () => {
-    const sessions = new PostgresSessions();
+    await using fixture = setup(new PostgresSessions());
+    const { sessions } = fixture;
     const api = createApi("/api", sessions);
     for (const scenario of ["abac", "rebac"]) {
       const request = (query = "") => api.fetch(
@@ -508,7 +511,8 @@ describe("PostgreSQL API", () => {
   }, 30000);
 
   it("returns only readable fields and SQL-computed grants from list, get and save", async () => {
-    const sessions = new PostgresSessions();
+    await using fixture = setup(new PostgresSessions());
+    const { sessions } = fixture;
     const api = createApi("/api", sessions);
     const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
     const request = (path: string, method = "GET", data?: unknown) => api.fetch(
@@ -620,3 +624,10 @@ describe("PostgreSQL API", () => {
     });
   });
 });
+
+function setup(sessions: PostgresSessions) {
+  return {
+    sessions,
+    async [Symbol.asyncDispose]() { await sessions.close(); },
+  };
+}

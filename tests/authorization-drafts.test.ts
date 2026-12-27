@@ -6,46 +6,6 @@ import { scenarios } from "../src/scenarios";
 import { abilitySource } from "../src/components/playground/source";
 
 describe(AuthorizationDrafts.name, () => {
-  function setup() {
-    let scope = "first";
-    const scenario = scenarios[3];
-    const defaults = abilitySource(scenario.id);
-    const request = vi.fn<(draft: RequestDraft, operation: string) => Promise<Response>>(
-      async () => Response.json({}),
-    );
-    const applied = vi.fn(async (_response: Response, restore: boolean) => {
-      drafts.load(scope, restore ? null : "saved policy", defaults);
-    });
-    const drafts = new AuthorizationDrafts({
-      scope: () => scope,
-      ready: () => true,
-      canSave: () => true,
-      request,
-      applied,
-      update: vi.fn(),
-    });
-    const view = () => drafts.view({
-      active: true,
-      ready: true,
-      ability: scenario.ability(defaultSeeds.users[0]),
-      entities: [],
-      rootEntityTypes: [],
-      scenario,
-      theme: "auto",
-      restore: vi.fn(),
-      inspect: vi.fn(),
-    });
-    drafts.load(scope, null, defaults);
-    return {
-      drafts,
-      request,
-      applied,
-      view,
-      defaults,
-      select(next: string) { scope = next; },
-    };
-  }
-
   it("preserves unsaved edits on refresh and synchronizes clean drafts with the applied policy", () => {
     const state = setup();
     expect(state.drafts.dirty).toBe(false);
@@ -133,4 +93,44 @@ describe(AuthorizationDrafts.name, () => {
     expect(state.view()).toMatchObject({ draft: state.defaults, edited: false, status: "Default ability restored." });
     expect(state.drafts.dirty).toBe(false);
   });
+
+  function setup() {
+    let scope = "first";
+    const scenario = scenarios[3];
+    const defaults = abilitySource(scenario.id);
+    const request = vi.fn<(draft: RequestDraft, operation: string) => Promise<Response>>(
+      async () => Response.json({}),
+    );
+    const applied = vi.fn(async (_response: Response, restore: boolean) => {
+      drafts.load(scope, restore ? null : "saved policy", defaults);
+    });
+    const drafts = new AuthorizationDrafts({
+      scope: () => scope,
+      ready: () => true,
+      canSave: () => true,
+      request,
+      applied,
+      update: vi.fn(),
+    });
+    const view = () => drafts.view({
+      active: true,
+      ready: true,
+      ability: scenario.ability(defaultSeeds.users[0]),
+      entities: [],
+      rootEntityTypes: [],
+      scenario,
+      theme: "auto",
+      restore: vi.fn(),
+      inspect: vi.fn(),
+    });
+    drafts.load(scope, null, defaults);
+    return {
+      drafts,
+      request,
+      applied,
+      view,
+      defaults,
+      select(next: string) { scope = next; },
+    };
+  }
 });

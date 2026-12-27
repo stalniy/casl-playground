@@ -1,8 +1,7 @@
 import { resultValue } from "./result-value";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import ts from "typescript";
 import { resolve } from "node:path";
-import type { PGlite } from "@electric-sql/pglite";
 import { abilityTypes } from "../src/auth/ability-types";
 import { abilitySource } from "../src/components/playground/source";
 import { createPostgresDb, postgresDefaultSql } from "../src/api/infrastructure/db/postgres-schema";
@@ -34,15 +33,11 @@ function check(source: string, declarations: string) {
     ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"));
 }
 
-describe(abilityTypes, () => {
-  let db: PGlite;
+describe(abilityTypes.name, () => {
   let schema: EntitySchema;
   beforeAll(async () => {
-    db = resultValue(await createPostgresDb(postgresDefaultSql, defaultSeeds));
+    await using db = resultValue(await createPostgresDb(postgresDefaultSql, defaultSeeds));
     schema = (resultValue(await findEntitySchema(db))).toJSON();
-  });
-  afterAll(async () => {
-    await db?.close();
   });
 
   it.each(scenarios)("type checks the $id starter against the current schema", ({ id }) => {

@@ -1,5 +1,5 @@
 import { html } from "lit";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-lit/pure";
 import { Client } from "../../src/app/client";
 import { CaslPlayground, type CaslObserveDetail } from "../../src/components/playground/casl-playground";
@@ -9,29 +9,6 @@ import { InspectorRequestEvent } from "../../src/components/request-inspector/re
 vi.mock("../../src/runtime/register", () => ({
   connectRuntime: async () => { throw new Error("Runtime unavailable in this test"); },
 }));
-const execute = vi.spyOn(Client.prototype, "fetch");
-
-async function setup() {
-  const observations: CaslObserveDetail[] = [];
-  const screen = render(html`<casl-playground
-      @casl-observe=${(event: CustomEvent<CaslObserveDetail>) => observations.push(event.detail)}
-    ></casl-playground>`);
-  const element = screen.container.querySelector("casl-playground")!;
-  await element.updateComplete;
-  const authorization = element.shadowRoot!.querySelector("casl-authorization")!;
-  const inspector = element.shadowRoot!.querySelector("casl-request-inspector")!;
-  return {
-    element,
-    observations,
-    authorization,
-    inspector,
-    [Symbol.dispose]() { screen.unmount(); },
-  };
-}
-
-beforeEach(() => {
-  vi.mocked(execute).mockReset();
-});
 
 describe(CaslPlayground.name + " analytics", () => {
   it("records initial and subsequent scenario usage without runtime or identity events", async () => {
@@ -49,7 +26,7 @@ describe(CaslPlayground.name + " analytics", () => {
 
   it.each(["compose", "replay"] as const)("records %s once when sent, using its own scenario", async (operation) => {
     using state = await setup();
-    vi.mocked(execute).mockResolvedValue(Response.json({}));
+    state.execute.mockResolvedValue(Response.json({}));
     const request = new InspectorRequestEvent(
       { method: "GET", path: "/users" },
       operation,
@@ -62,10 +39,9 @@ describe(CaslPlayground.name + " analytics", () => {
     ]);
   });
 
-  it.each([200, 400, 500, "network"] as const)("records scenario saving outcome for %s", async (status) => {
+  it("records a successful scenario save", async () => {
     using state = await setup();
-    if (status === "network") vi.mocked(execute).mockRejectedValue(new Error("Offline"));
-    else vi.mocked(execute).mockResolvedValue(Response.json({}, { status }));
+    state.execute.mockResolvedValue(Response.json({}, { status: 200 }));
     const request = new AuthorizationRequestEvent(
       { method: "PUT", path: "/ability", body: "{}" },
       "save-ability",
@@ -73,13 +49,41 @@ describe(CaslPlayground.name + " analytics", () => {
     state.authorization.dispatchEvent(request);
     await request.response?.catch(() => undefined);
     expect(state.observations.slice(1)).toEqual([
-      { event: "scenario-modified", scenario: "abac", outcome: status === 200 ? "success" : "error" },
+      { event: "scenario-modified", scenario: "abac", outcome: "success" },
+    ]);
+  });
+
+  it.each([400, 500])("records a failed scenario save for HTTP %s", async (status) => {
+    using state = await setup();
+    state.execute.mockResolvedValue(Response.json({}, { status }));
+    const request = new AuthorizationRequestEvent(
+      { method: "PUT", path: "/ability", body: "{}" },
+      "save-ability",
+    );
+    state.authorization.dispatchEvent(request);
+    await request.response?.catch(() => undefined);
+    expect(state.observations.slice(1)).toEqual([
+      { event: "scenario-modified", scenario: "abac", outcome: "error" },
+    ]);
+  });
+
+  it("records a failed scenario save when the network fails", async () => {
+    using state = await setup();
+    state.execute.mockRejectedValue(new Error("Offline"));
+    const request = new AuthorizationRequestEvent(
+      { method: "PUT", path: "/ability", body: "{}" },
+      "save-ability",
+    );
+    state.authorization.dispatchEvent(request);
+    await request.response?.catch(() => undefined);
+    expect(state.observations.slice(1)).toEqual([
+      { event: "scenario-modified", scenario: "abac", outcome: "error" },
     ]);
   });
 
   it("does not track background reads or restoring defaults", async () => {
     using state = await setup();
-    vi.mocked(execute).mockResolvedValue(Response.json({}));
+    state.execute.mockResolvedValue(Response.json({}));
     const read = new InspectorRequestEvent(
       { method: "GET", path: "/users" },
       "list-users",
@@ -93,3 +97,26 @@ describe(CaslPlayground.name + " analytics", () => {
     expect(state.observations).toEqual([{ event: "scenario-used", scenario: "abac" }]);
   });
 });
+
+async function setup() {
+  const execute = vi.spyOn(Client.prototype, "fetch");
+  const observations: CaslObserveDetail[] = [];
+  const screen = render(html`<casl-playground
+      @casl-observe=${(event: CustomEvent<CaslObserveDetail>) => observations.push(event.detail)}
+    ></casl-playground>`);
+  const element = screen.container.querySelector("casl-playground")!;
+  await element.updateComplete;
+  const authorization = element.shadowRoot!.querySelector("casl-authorization")!;
+  const inspector = element.shadowRoot!.querySelector("casl-request-inspector")!;
+  return {
+    execute,
+    element,
+    observations,
+    authorization,
+    inspector,
+    [Symbol.dispose]() {
+      screen.unmount();
+      execute.mockRestore();
+    },
+  };
+}

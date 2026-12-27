@@ -1,3 +1,4 @@
+import type { PostgresSessions } from "../src/api/infrastructure/db/postgres-sessions";
 import { resultValue } from "./result-value";
 import { describe, expect, it } from "vitest";
 import {
@@ -88,7 +89,8 @@ describe("PostgreSQL schema", () => {
 
   it("applies and generates seeds with text user fields when enum conversion is omitted", async () => {
     const { PostgresSessions } = await import("../src/api/infrastructure/db/postgres-sessions");
-    const sessions = new PostgresSessions();
+    await using fixture = setup(new PostgresSessions());
+    const { sessions } = fixture;
     const sql = "CREATE TABLE teams (code text primary key);";
     const model = resultValue(await sessions.apply("text-users", sql, {
       users: [{ id: "alice", name: "Alice", role: "custom", tenantId: "anywhere" }],
@@ -109,7 +111,8 @@ describe("PostgreSQL schema", () => {
 
   it("returns generated seeds for editing and validates them when applied", async () => {
     const { PostgresSessions } = await import("../src/api/infrastructure/db/postgres-sessions");
-    const sessions = new PostgresSessions();
+    await using fixture = setup(new PostgresSessions());
+    const { sessions } = fixture;
     const sql = `CREATE TABLE scores (
       id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
       score INTEGER NOT NULL CHECK (score < 0)
@@ -190,7 +193,8 @@ describe("PostgreSQL schema", () => {
 
   it("keeps the active schema when an enum definition is invalid", async () => {
     const { PostgresSessions } = await import("../src/api/infrastructure/db/postgres-sessions");
-    const sessions = new PostgresSessions();
+    await using fixture = setup(new PostgresSessions());
+    const { sessions } = fixture;
     await sessions.use("enum-test", async () => undefined);
     const before = resultValue(await sessions.use("enum-test", tx => findEntitySchema(tx)));
     await expect(
@@ -205,7 +209,8 @@ describe("PostgreSQL schema", () => {
 
   it("rejects invalid ID defaults without replacing data", async () => {
     const { PostgresSessions } = await import("../src/api/infrastructure/db/postgres-sessions");
-    const sessions = new PostgresSessions();
+    await using fixture = setup(new PostgresSessions());
+    const { sessions } = fixture;
     const initial = await sessions.use(
       "test",
       async db =>
@@ -263,3 +268,10 @@ CREATE TABLE group_labels (group_id text references groups(id), category text, c
     }
   });
 });
+
+function setup(sessions: PostgresSessions) {
+  return {
+    sessions,
+    async [Symbol.asyncDispose]() { await sessions.close(); },
+  };
+}

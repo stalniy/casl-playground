@@ -4,8 +4,8 @@ import { abilitySource } from "../src/components/playground/source";
 import { compileAbilitySource } from "../src/auth/compile-ability-source";
 import { scenarios } from "../src/scenarios";
 
-describe(compileAbilitySource, () => {
-  describe.each(scenarios.map(scenario => [scenario.id, scenario] as const))("%s editor starter", (_id, scenario) => {
+describe(compileAbilitySource.name, () => {
+  describe.each(scenarios.map(scenario => [scenario.id, scenario] as const))("when using the %s editor starter", (_id, scenario) => {
     it("produces the same CASL rules as the original source for every identity", () => {
       const edited = compileAbilitySource(abilitySource(scenario.id));
       for (const user of defaultSeeds.users) {

@@ -20,47 +20,51 @@ CREATE TABLE children (id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text, name
     children: [{ id: "a", name: "A", parentId: "p" }, { id: "b", name: "B", parentId: null }],
   };
 
-  async function setup() {
-    const db = resultValue(await createPostgresDb(schema, seeds));
-    const model = resultValue(await findEntitySchema(db));
-    const trace: ExecutionTrace = { steps: [], sql: [], authorization: [] };
-    const adapter = createDbAdapter(db, trace);
-    const use = () => {
-      const { can, build } = new AbilityBuilder(createMongoAbility);
-      can("read", ["Parent", "Child"]);
-      can("update", "Child");
-      can("create", "Child");
-      return entitiesService(
-        entityRepository(adapter, model),
-        model,
-        build(),
-        traceAuthorization("abac", trace, model),
-      );
-    };
-    return { db, use };
-  }
-
   it("rejects changing an existing id without changing other fields", async () => {
-    const fixture = await setup();
-    try {
-      await expect(fixture.use().save("children", { action: "update", key: { id: "a" }, data: { id: "new", name: "Changed" } }))
-        .resolves.toMatchObject({ ok: false, error: { kind: "invalid" } });
-      expect((await fixture.db.query("SELECT id, name FROM children WHERE id = 'a'")).rows)
-        .toEqual([{ id: "a", name: "A" }]);
-    }
-    finally { await fixture.db.close(); }
+    await using fixture = await setup();
+    await expect(fixture.use().save("children", { action: "update", key: { id: "a" }, data: { id: "new", name: "Changed" } }))
+      .resolves.toMatchObject({ ok: false, error: { kind: "invalid" } });
+    expect((await fixture.db.query("SELECT id, name FROM children WHERE id = 'a'")).rows)
+      .toEqual([{ id: "a", name: "A" }]);
   });
 
   it("returns a database-generated id on create and accepts an explicit id", async () => {
-    const fixture = await setup();
-    try {
-      const generated = resultValue(await fixture.use().save("children", { action: "create", data: { name: "Generated" } }));
-      expect(generated.id).toMatch(/^[a-f0-9-]{36}$/);
-      expect(resultValue(await fixture.use().save("children", { action: "create", data: { id: "named", name: "Named" } })))
-        .toMatchObject({ id: "named" });
-      await expect(fixture.use().save("children", { action: "create", data: { id: "named", name: "Duplicate" } }))
-        .resolves.toMatchObject({ ok: false, error: { kind: "invalid" } });
-    }
-    finally { await fixture.db.close(); }
+    await using fixture = await setup();
+    const generated = resultValue(await fixture.use().save("children", { action: "create", data: { name: "Generated" } }));
+    expect(generated.id).toMatch(/^[a-f0-9-]{36}$/);
+    expect(resultValue(await fixture.use().save("children", { action: "create", data: { id: "named", name: "Named" } })))
+      .toMatchObject({ id: "named" });
+    await expect(fixture.use().save("children", { action: "create", data: { id: "named", name: "Duplicate" } }))
+      .resolves.toMatchObject({ ok: false, error: { kind: "invalid" } });
   });
+
+  async function setup() {
+    const db = resultValue(await createPostgresDb(schema, seeds));
+    try {
+      const model = resultValue(await findEntitySchema(db));
+      const trace: ExecutionTrace = { steps: [], sql: [], authorization: [] };
+      const adapter = createDbAdapter(db, trace);
+      const use = () => {
+        const { can, build } = new AbilityBuilder(createMongoAbility);
+        can("read", ["Parent", "Child"]);
+        can("update", "Child");
+        can("create", "Child");
+        return entitiesService(
+          entityRepository(adapter, model),
+          model,
+          build(),
+          traceAuthorization("abac", trace, model),
+        );
+      };
+      return {
+        db,
+        use,
+        async [Symbol.asyncDispose]() { await db.close(); },
+      };
+    }
+    catch (error) {
+      await db.close();
+      throw error;
+    }
+  }
 });

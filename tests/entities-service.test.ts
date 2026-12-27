@@ -11,66 +11,12 @@ import { traceAuthorization } from "../src/api/application/authorization";
 import { entitiesService } from "../src/api/application/entitiesService";
 import type { ExecutionTrace } from "../src/api/application/trace";
 
-describe("Entity authorization", () => {
+describe(entitiesService.name, () => {
   const permissions = (update: boolean, remove: boolean) => ({
     read: { allowed: true, defaultFieldAllowed: true, fields: {} },
     update: { allowed: update, defaultFieldAllowed: update, fields: {} },
     delete: remove,
   });
-  async function setup(
-    rules: (builder: AbilityBuilder<ReturnType<typeof createMongoAbility>>) => void,
-    scenario: ScenarioId = "rebac",
-    extraSql = "",
-  ) {
-    const db = await PGlite.create();
-    try {
-      await db.exec(readonlyDefaultSql);
-      await db.exec(`
-        CREATE TYPE document_state AS ENUM ('draft', 'published');
-        CREATE TABLE documents (
-          id text PRIMARY KEY DEFAULT gen_random_uuid()::text,
-          tenant text DEFAULT 'a', title text DEFAULT 'Untitled',
-          state document_state DEFAULT 'draft', payload jsonb DEFAULT '{}'::jsonb
-        );
-        CREATE TABLE document_grants (
-          document_id text REFERENCES documents(id) ON DELETE CASCADE, user_id text,
-          PRIMARY KEY (document_id, user_id)
-        );
-        CREATE TABLE grant_tags (
-          document_id text, user_id text, tag text,
-          PRIMARY KEY (document_id, user_id, tag),
-          FOREIGN KEY (document_id, user_id) REFERENCES document_grants(document_id, user_id) ON DELETE CASCADE
-        );
-        INSERT INTO documents (id, tenant, title) VALUES
-          ('allowed', 'a', 'Allowed'), ('blocked', 'b', 'Blocked');
-        INSERT INTO document_grants VALUES ('allowed', 'alice'), ('blocked', 'alice');
-        INSERT INTO grant_tags VALUES ('allowed', 'alice', 'edit');
-      `);
-      if (extraSql) await db.exec(extraSql);
-      const model = resultValue(await findEntitySchema(db));
-      const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
-      const builder = new AbilityBuilder(createMongoAbility);
-      rules(builder);
-      const service = entitiesService(
-        entityRepository(createDbAdapter(db, trace), model),
-        model,
-        builder.build(),
-        traceAuthorization(scenario, trace, model),
-      );
-      return {
-        db,
-        model,
-        service,
-        trace,
-        async [Symbol.asyncDispose]() { await db.close(); },
-      };
-    }
-    catch (error) {
-      await db.close();
-      throw error;
-    }
-  }
-
   it("generates partial record schemas and validates fields before saving", async () => {
     await using fixture = await setup(({ can }) => can("manage", "Document"), "rebac", `
       ALTER TABLE documents ADD COLUMN revision integer NOT NULL DEFAULT 1,
@@ -246,17 +192,17 @@ describe("Entity authorization", () => {
     }))).toMatchObject({ title: "Changed", tenant: "a", state: "draft" });
   });
 
-  it.each(["grants", "denials"])("evaluates conditional field %s against current and proposed attributes", async (mode) => {
-    await using fixture = await setup(({ can, cannot }) => {
-      if (mode === "grants") {
-        can("update", "Document", "state");
-        can("update", "Document", "title", { state: "published" });
-      }
-      else {
-        can("update", "Document");
-        cannot("update", "Document", "title", { state: "draft" });
-      }
-    });
+  it.each([
+    { mode: "grants", rules: ({ can }: AbilityBuilder<ReturnType<typeof createMongoAbility>>) => {
+      can("update", "Document", "state");
+      can("update", "Document", "title", { state: "published" });
+    } },
+    { mode: "denials", rules: ({ can, cannot }: AbilityBuilder<ReturnType<typeof createMongoAbility>>) => {
+      can("update", "Document");
+      cannot("update", "Document", "title", { state: "draft" });
+    } },
+  ])("evaluates conditional field $mode against current and proposed attributes", async ({ rules }) => {
+    await using fixture = await setup(rules);
     const { db, service } = fixture;
     await expect(service.save("Document", {
       action: "update",
@@ -280,71 +226,58 @@ describe("Entity authorization", () => {
     }))).toMatchObject({ title: "Changed", state: "published" });
   });
 
-  it.each(["allowlist", "denylist", "unrestricted"])("applies %s root field rules to embedded drafts", async (mode) => {
-    await using fixture = await setup(({ can, cannot }) => {
-      if (mode === "allowlist") can("update", "Document", ["title", "notes", "notes.id", "notes.title", "notes.tags.label"]);
-      else can("update", "Document");
-      if (mode === "denylist") cannot("update", "Document", ["notes.private", "notes.tags.private"]);
-      cannot("manage", "Note");
-      cannot("manage", "NoteTag");
-    }, "rebac", `
-      CREATE TABLE notes (
-        id text PRIMARY KEY, document_id text REFERENCES documents(id) ON DELETE CASCADE,
-        title text, private text DEFAULT 'default'
-      );
-      CREATE TABLE note_tags (
-        id text PRIMARY KEY, note_id text REFERENCES notes(id) ON DELETE CASCADE,
-        label text, private text DEFAULT 'default'
-      );
-      COMMENT ON TABLE documents IS '@embed(notes as notes)';
-      COMMENT ON TABLE notes IS '@embed(note_tags as tags)';
-      INSERT INTO notes VALUES ('existing', 'allowed', 'Old', 'original'), ('removed', 'allowed', 'Old', 'original');
-      INSERT INTO note_tags VALUES ('tag', 'existing', 'Old', 'original');
-    `);
-    const { db, model, service } = fixture;
-    const noteKey = model.getEntityTypeOrThrow("Document").embeddings![0].foreignKeys[0];
-    const tagKey = model.getEntityTypeOrThrow("Note").embeddings![0].foreignKeys[0];
-    const unrestricted = mode === "unrestricted";
-    const draft = (forbidden: string[], data?: Row) => service.save("Document", {
-      action: "update",
-      key: { id: "allowed" },
-      data,
-      children: [{ field: "notes", foreignKey: noteKey, operations: [
-        { action: "delete", key: { id: "removed" } },
-        { action: "create", data: { id: "created", title: "New", ...(forbidden.includes("create") ? { private: "changed" } : {}) } },
-        {
-          action: "update",
-          key: { id: "existing" },
-          data: { title: "Changed", ...(forbidden.includes("update") ? { private: "changed" } : {}) },
-          children: [{ field: "tags", foreignKey: tagKey, operations: [{
-            action: "update",
-            key: { id: "tag" },
-            data: { label: "Changed", ...(forbidden.includes("nested") ? { private: "changed" } : {}) },
-          }] }],
-        },
-      ] }],
-    });
-    if (!unrestricted) {
-      const rootBefore = await db.query("SELECT * FROM documents WHERE id = 'allowed'");
-      const before = await db.query("SELECT * FROM notes ORDER BY id");
-      const tagsBefore = await db.query("SELECT * FROM note_tags ORDER BY id");
-      await expect(draft(["nested"])).resolves.toMatchObject({ ok: false, error: { kind: "denied" } });
-      for (const operation of ["create", "update", "nested"]) {
-        await expect(draft([operation], { title: "Changed root" })).resolves.toMatchObject({ ok: false, error: { kind: "denied" } });
-        expect((await db.query("SELECT * FROM documents WHERE id = 'allowed'")).rows).toEqual(rootBefore.rows);
-        expect((await db.query("SELECT * FROM notes ORDER BY id")).rows).toEqual(before.rows);
-        expect((await db.query("SELECT * FROM note_tags ORDER BY id")).rows).toEqual(tagsBefore.rows);
-      }
+  it.each([
+    { mode: "allowlist", rules: ({ can }: AbilityBuilder<ReturnType<typeof createMongoAbility>>) => {
+      can("update", "Document", ["title", "notes", "notes.id", "notes.title", "notes.tags.label"]);
+    } },
+    { mode: "denylist", rules: ({ can, cannot }: AbilityBuilder<ReturnType<typeof createMongoAbility>>) => {
+      can("update", "Document");
+      cannot("update", "Document", ["notes.private", "notes.tags.private"]);
+    } },
+  ])("applies $mode root field rules to embedded drafts", async ({ rules }) => {
+    await using fixture = await setupEmbeddedDraft(rules);
+    const { db, draft } = fixture;
+    const rootBefore = await db.query("SELECT * FROM documents WHERE id = 'allowed'");
+    const before = await db.query("SELECT * FROM notes ORDER BY id");
+    const tagsBefore = await db.query("SELECT * FROM note_tags ORDER BY id");
+    await expect(draft({ nested: { private: "changed" } })).resolves.toMatchObject({ ok: false, error: { kind: "denied" } });
+    for (const fields of [
+      { create: { private: "changed" } },
+      { update: { private: "changed" } },
+      { nested: { private: "changed" } },
+    ]) {
+      await expect(draft(fields, { title: "Changed root" })).resolves.toMatchObject({ ok: false, error: { kind: "denied" } });
+      expect((await db.query("SELECT * FROM documents WHERE id = 'allowed'")).rows).toEqual(rootBefore.rows);
+      expect((await db.query("SELECT * FROM notes ORDER BY id")).rows).toEqual(before.rows);
+      expect((await db.query("SELECT * FROM note_tags ORDER BY id")).rows).toEqual(tagsBefore.rows);
     }
-    resultValue(await draft(unrestricted ? ["create", "update", "nested"] : [], { title: "Changed root" }));
+    resultValue(await draft({}, { title: "Changed root" }));
     expect((await db.query("SELECT title FROM documents WHERE id = 'allowed'")).rows)
       .toEqual([{ title: "Changed root" }]);
     expect((await db.query("SELECT id, title, private FROM notes ORDER BY id")).rows).toEqual([
-      { id: "created", title: "New", private: unrestricted ? "changed" : "default" },
-      { id: "existing", title: "Changed", private: unrestricted ? "changed" : "original" },
+      { id: "created", title: "New", private: "default" },
+      { id: "existing", title: "Changed", private: "original" },
     ]);
     expect((await db.query("SELECT label, private FROM note_tags WHERE id = 'tag'")).rows)
-      .toEqual([{ label: "Changed", private: unrestricted ? "changed" : "original" }]);
+      .toEqual([{ label: "Changed", private: "original" }]);
+  });
+
+  it("applies unrestricted root field rules to embedded drafts", async () => {
+    await using fixture = await setupEmbeddedDraft(({ can }) => can("update", "Document"));
+    const { db, draft } = fixture;
+    resultValue(await draft({
+      create: { private: "changed" },
+      update: { private: "changed" },
+      nested: { private: "changed" },
+    }, { title: "Changed root" }));
+    expect((await db.query("SELECT title FROM documents WHERE id = 'allowed'")).rows)
+      .toEqual([{ title: "Changed root" }]);
+    expect((await db.query("SELECT id, title, private FROM notes ORDER BY id")).rows).toEqual([
+      { id: "created", title: "New", private: "changed" },
+      { id: "existing", title: "Changed", private: "changed" },
+    ]);
+    expect((await db.query("SELECT label, private FROM note_tags WHERE id = 'tag'")).rows)
+      .toEqual([{ label: "Changed", private: "changed" }]);
   });
 
   it("adds records with defaults and removes records with collection permission", async () => {
@@ -488,18 +421,21 @@ describe("Entity authorization", () => {
     const edit = { action: "update" as const, key: { id: "note" }, data: { title: "Changed" } };
     const create = { action: "create" as const, data: { id: "lock", title: "Locked" } };
     const remove = { action: "delete" as const, key: { id: "lock" } };
-    for (const reverse of [false, true]) {
+    for (const { creating, removing } of [
+      { creating: [create, edit], removing: [remove, edit] },
+      { creating: [edit, create], removing: [edit, remove] },
+    ]) {
       resultValue(await service.save("Document", {
         action: "update",
         key: { id: "allowed" },
         data: { title: "Changed" },
-        children: [{ field: "notes", foreignKey, operations: reverse ? [edit, create] : [create, edit] }],
+        children: [{ field: "notes", foreignKey, operations: creating }],
       }));
       await expect(service.save("Document", {
         action: "update",
         key: { id: "allowed" },
         data: { title: "Denied" },
-        children: [{ field: "notes", foreignKey, operations: reverse ? [edit, remove] : [remove, edit] }],
+        children: [{ field: "notes", foreignKey, operations: removing }],
       })).resolves.toMatchObject({ ok: false, error: { kind: "denied" } });
       expect((await db.query("SELECT title FROM documents WHERE id = 'allowed'")).rows)
         .toEqual([{ title: "Changed" }]);
@@ -1088,5 +1024,105 @@ describe("Entity authorization", () => {
         children: [{ field: "notes", foreignKey, operations }],
       }),
     };
+  }
+
+  async function setup(
+    rules: (builder: AbilityBuilder<ReturnType<typeof createMongoAbility>>) => void,
+    scenario: ScenarioId = "rebac",
+    extraSql = "",
+  ) {
+    const db = await PGlite.create();
+    try {
+      await db.exec(readonlyDefaultSql);
+      await db.exec(`
+        CREATE TYPE document_state AS ENUM ('draft', 'published');
+        CREATE TABLE documents (
+          id text PRIMARY KEY DEFAULT gen_random_uuid()::text,
+          tenant text DEFAULT 'a', title text DEFAULT 'Untitled',
+          state document_state DEFAULT 'draft', payload jsonb DEFAULT '{}'::jsonb
+        );
+        CREATE TABLE document_grants (
+          document_id text REFERENCES documents(id) ON DELETE CASCADE, user_id text,
+          PRIMARY KEY (document_id, user_id)
+        );
+        CREATE TABLE grant_tags (
+          document_id text, user_id text, tag text,
+          PRIMARY KEY (document_id, user_id, tag),
+          FOREIGN KEY (document_id, user_id) REFERENCES document_grants(document_id, user_id) ON DELETE CASCADE
+        );
+        INSERT INTO documents (id, tenant, title) VALUES
+          ('allowed', 'a', 'Allowed'), ('blocked', 'b', 'Blocked');
+        INSERT INTO document_grants VALUES ('allowed', 'alice'), ('blocked', 'alice');
+        INSERT INTO grant_tags VALUES ('allowed', 'alice', 'edit');
+      `);
+      await db.exec(extraSql);
+      const model = resultValue(await findEntitySchema(db));
+      const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
+      const builder = new AbilityBuilder(createMongoAbility);
+      rules(builder);
+      const service = entitiesService(
+        entityRepository(createDbAdapter(db, trace), model),
+        model,
+        builder.build(),
+        traceAuthorization(scenario, trace, model),
+      );
+      return {
+        db,
+        model,
+        service,
+        trace,
+        async [Symbol.asyncDispose]() { await db.close(); },
+      };
+    }
+    catch (error) {
+      await db.close();
+      throw error;
+    }
+  }
+
+  async function setupEmbeddedDraft(
+    rules: (builder: AbilityBuilder<ReturnType<typeof createMongoAbility>>) => void,
+  ) {
+    const fixture = await setup((builder) => {
+      rules(builder);
+      builder.cannot("manage", "Note");
+      builder.cannot("manage", "NoteTag");
+    }, "rebac", `
+      CREATE TABLE notes (
+        id text PRIMARY KEY, document_id text REFERENCES documents(id) ON DELETE CASCADE,
+        title text, private text DEFAULT 'default'
+      );
+      CREATE TABLE note_tags (
+        id text PRIMARY KEY, note_id text REFERENCES notes(id) ON DELETE CASCADE,
+        label text, private text DEFAULT 'default'
+      );
+      COMMENT ON TABLE documents IS '@embed(notes as notes)';
+      COMMENT ON TABLE notes IS '@embed(note_tags as tags)';
+      INSERT INTO notes VALUES ('existing', 'allowed', 'Old', 'original'), ('removed', 'allowed', 'Old', 'original');
+      INSERT INTO note_tags VALUES ('tag', 'existing', 'Old', 'original');
+    `);
+    const { model, service } = fixture;
+    const noteKey = model.getEntityTypeOrThrow("Document").embeddings![0].foreignKeys[0];
+    const tagKey = model.getEntityTypeOrThrow("Note").embeddings![0].foreignKeys[0];
+    const draft = (fields: { create?: Row; update?: Row; nested?: Row }, data?: Row) => service.save("Document", {
+      action: "update",
+      key: { id: "allowed" },
+      data,
+      children: [{ field: "notes", foreignKey: noteKey, operations: [
+        { action: "delete", key: { id: "removed" } },
+        { action: "create", data: { id: "created", title: "New", ...fields.create } },
+        {
+          action: "update",
+          key: { id: "existing" },
+          data: { title: "Changed", ...fields.update },
+          children: [{ field: "tags", foreignKey: tagKey, operations: [{
+            action: "update",
+            key: { id: "tag" },
+            data: { label: "Changed", ...fields.nested },
+          }] }],
+        },
+      ] }],
+    });
+    return { ...fixture, draft };
   }
 });

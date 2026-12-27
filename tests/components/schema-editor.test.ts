@@ -1,3 +1,4 @@
+import { html } from "lit";
 import { describe, expect, it } from "vitest";
 import { Range } from "monaco-editor/editor/editor.api.js";
 import { SchemaEditor } from "../../src/components/playground/schema-editor";
@@ -8,8 +9,8 @@ const sql = "CREATE TABLE workspaces (id TEXT PRIMARY KEY);";
 
 describe(SchemaEditor.name, () => {
   it("protects the built-in users definition and emits only editable SQL", async () => {
-    using setup = await setupEditor("schema", sql, [], readonlySql);
-    const { element, model } = setup;
+    using fixture = await setup(sql, readonlySql);
+    const { element, model } = fixture;
     const inputs: string[] = [];
     element.addEventListener("schema-input", event =>
       inputs.push((event as CustomEvent<string>).detail));
@@ -26,8 +27,8 @@ describe(SchemaEditor.name, () => {
   });
 
   it("allows the first editable line and preserves the cursor after rejected edits", async () => {
-    using setup = await setupEditor("schema", sql, [], readonlySql);
-    const { editor, model, element } = setup;
+    using fixture = await setup(sql, readonlySql);
+    const { editor, model, element } = fixture;
     const lineNumber = model.getLinesContent().findIndex(line => line.startsWith(sql)) + 1;
     editor.setPosition({ lineNumber, column: 1 });
     editor.focus();
@@ -41,8 +42,8 @@ describe(SchemaEditor.name, () => {
   });
 
   it("updates the readonly prefix and protected lines when API SQL changes", async () => {
-    using setup = await setupEditor("schema", sql);
-    const { element, model } = setup;
+    using fixture = await setup(sql);
+    const { element, model } = fixture;
     expect(model.getValue()).toBe(sql);
     const schema = element as SchemaEditor;
     schema.readonlySql = readonlySql;
@@ -57,3 +58,11 @@ describe(SchemaEditor.name, () => {
     expect(element.value).toBe(`-- editable\n${sql}`);
   });
 });
+
+function setup(value: string, readonlySql = "") {
+  return setupEditor(html`<casl-schema-editor
+      .value=${value}
+      .readonlySql=${readonlySql}
+      theme="light"
+    ></casl-schema-editor>`, "casl-schema-editor", "sql");
+}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { formatInspectorSql } from "../src/components/request-inspector/format-sql";
 
-describe(formatInspectorSql, () => {
+describe(formatInspectorSql.name, () => {
   it("keeps clauses compact and indents conditions and subqueries", () => {
     const sql = "SELECT id, name FROM projects WHERE active = ? AND EXISTS (SELECT 1 FROM members WHERE role = ? AND userId = ?)";
 
