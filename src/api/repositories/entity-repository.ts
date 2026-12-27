@@ -175,18 +175,7 @@ export function entityRepository(db: DbAdapter, entitySchema: EntitySchema, user
           createInstruction.data ?? {},
           user,
         );
-        const predicates = where ? [where, ...fieldPredicates] : fieldPredicates;
-        const insertWhere: RecordPredicate | undefined = predicates.length
-          ? (alias, offset) => {
-              const params: unknown[] = [];
-              const conditions = predicates.map((predicate) => {
-                const condition = predicate(alias, offset + params.length);
-                params.push(...condition.params);
-                return `(${condition.sql})`;
-              });
-              return { sql: conditions.join(" AND "), params };
-            }
-          : undefined;
+        const insertWhere = combinePredicates(where, fieldPredicates);
         const created = await records.create(entityType, supplied, insertWhere);
         const root = created && await records.find(entityType, created, where);
         if (!root) throw new AggregateRootUnavailableError(entityType);
@@ -203,17 +192,19 @@ export function entityRepository(db: DbAdapter, entitySchema: EntitySchema, user
       entityType: EntityType,
       draft: SaveEntityInstruction,
       where?: RecordPredicate,
+      fieldPredicates: RecordPredicate[] = [],
     ): Promise<Row> {
       return db.transaction(async (dbInTx) => {
         if (draft.action !== "update") throw new Error("Expected an update draft.");
         validateSaveEntityInstruction(entitySchema, entityType, draft);
         const records = entityRepository(dbInTx, entitySchema, user);
-        const current = await records.find(entityType, draft.key, where);
+        const updateWhere = combinePredicates(where, fieldPredicates);
+        const current = await records.find(entityType, draft.key, updateWhere);
         if (!current) throw new AggregateRootUnavailableError(entityType);
         assertUnchangedKeys(entityType, current, draft.data ?? {}, false);
         assertUnchangedBindings(entityType, current, draft.data ?? {});
         const data = entitySchema.getUpdateSchema(entityType, false).parse(draft.data ?? {}) as Row;
-        const updated = await records.update(entityType, current, data, where);
+        const updated = await records.update(entityType, current, data, updateWhere);
         const root = Object.keys(data).length && updated
           ? await records.find(entityType, updated, where)
           : updated;
@@ -233,6 +224,23 @@ export function entityRepository(db: DbAdapter, entitySchema: EntitySchema, user
 }
 
 export type EntityRepository = ReturnType<typeof entityRepository>;
+
+function combinePredicates(
+  where: RecordPredicate | undefined,
+  fieldPredicates: RecordPredicate[],
+): RecordPredicate | undefined {
+  if (!fieldPredicates.length) return where;
+  const predicates = where ? [where, ...fieldPredicates] : fieldPredicates;
+  return (alias, offset) => {
+    const params: unknown[] = [];
+    const conditions = predicates.map((predicate) => {
+      const condition = predicate(alias, offset + params.length);
+      params.push(...condition.params);
+      return `(${condition.sql})`;
+    });
+    return { sql: conditions.join(" AND "), params };
+  };
+}
 
 function selectFields(
   entitySchema: EntitySchema,
