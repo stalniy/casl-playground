@@ -1,5 +1,5 @@
 import { html } from "lit";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-lit/pure";
 import { CaslPlayground } from "../../src/components/playground/casl-playground";
 import { persistenceHeader } from "../../src/runtime/protocol";
@@ -9,11 +9,9 @@ vi.mock("../../src/runtime/register", () => ({
   connectRuntime: async () => { throw new Error("Runtime unavailable in this test"); },
 }));
 
-afterEach(() => vi.restoreAllMocks());
-
 describe(CaslPlayground.name + " client context", () => {
   it("uses the configured API namespace initially and after an attribute change", async () => {
-    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+    using fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
       Response.json({}, { headers: { "x-casl-playground": "1" } }));
     const screen = render(html`<casl-playground api-base="/host/api"></casl-playground>`);
     try {
@@ -39,7 +37,7 @@ describe(CaslPlayground.name + " client context", () => {
   });
 
   it("displays a persistence warning without treating the request as failed", async () => {
-    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+    using fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(
       Response.json({}, { headers: { "x-casl-playground": "1", [persistenceHeader]: "failed" } }),
     );
     const screen = render(html`<casl-playground session="test"></casl-playground>`);

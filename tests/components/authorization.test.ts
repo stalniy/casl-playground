@@ -21,36 +21,6 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-async function setup() {
-  const scenario = scenarios[3];
-  const screen = render(html`<casl-authorization .view=${{
-    active: true,
-    ready: true,
-    blocked: false,
-    scope: "first",
-    ability: scenario.ability(defaultSeeds.users[0]),
-    entities: [],
-    rootEntityTypes: [],
-    scenario,
-    theme: "auto",
-  } satisfies AuthorizationView}></casl-authorization>`);
-  const element = screen.container.querySelector("casl-authorization")!;
-  await element.updateComplete;
-  element.load("first", null);
-  await element.updateComplete;
-  return {
-    screen,
-    element,
-    async edit(source: string) {
-      element.shadowRoot!.querySelector("casl-ability-editor")!.dispatchEvent(
-        new CustomEvent("ability-input", { detail: source }),
-      );
-      await element.updateComplete;
-    },
-    [Symbol.dispose]() { screen.unmount(); },
-  };
-}
-
 describe(Authorization.name, () => {
   it("requests a save through DOM events and waits for the applied-policy refresh", async () => {
     using state = await setup();
@@ -170,3 +140,33 @@ describe(Authorization.name, () => {
     expect(restore).toHaveBeenCalledOnce();
   });
 });
+
+async function setup() {
+  const scenario = scenarios[3];
+  const screen = render(html`<casl-authorization .view=${{
+    active: true,
+    ready: true,
+    blocked: false,
+    scope: "first",
+    ability: scenario.ability(defaultSeeds.users[0]),
+    entities: [],
+    rootEntityTypes: [],
+    scenario,
+    theme: "auto",
+  } satisfies AuthorizationView}></casl-authorization>`);
+  const element = screen.container.querySelector("casl-authorization")!;
+  await element.updateComplete;
+  element.load("first", null);
+  await element.updateComplete;
+  return {
+    screen,
+    element,
+    async edit(source: string) {
+      element.shadowRoot!.querySelector("casl-ability-editor")!.dispatchEvent(
+        new CustomEvent("ability-input", { detail: source }),
+      );
+      await element.updateComplete;
+    },
+    [Symbol.dispose]() { screen.unmount(); },
+  };
+}

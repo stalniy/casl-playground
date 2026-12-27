@@ -32,81 +32,6 @@ function reference(
   return { id, columns, target, targetColumns, unique: false };
 }
 
-function setup(extraMembershipFields = false) {
-  const project = entity("Project", "projects", ["id", "name", "tenantId"]);
-  project.bindings = [{ column: "tenantId", userField: "tenantId" }];
-  project.embeddings = [
-    { field: "members", entityTypeName: "ProjectMembership", table: "project_memberships", foreignKeys: [1] },
-    { field: "notes", entityTypeName: "Note", table: "notes", foreignKeys: [1, 2] },
-  ];
-  const membership = entity("ProjectMembership", "project_memberships", ["projectId", "userId", "audit", "tenantId"], ["projectId", "userId"]);
-  if (extraMembershipFields) {
-    const { columns } = entity("ProjectMembership", "project_memberships", ["notes", "role", "status"]);
-    columns[0].notNull = true;
-    columns[1].enumValues = ["viewer", "projectAdmin"];
-    columns[2].enumValues = ["active", "inactive"];
-    membership.columns.push(...columns);
-  }
-  membership.bindings = [{ column: "tenantId", userField: "tenantId" }];
-  membership.foreignKeys = [
-    reference(1, ["projectId"], "projects"),
-    reference(2, ["audit"], "audit_entries", ["code"]),
-  ];
-  membership.embeddings = [{ field: "history", entityTypeName: "AuditEntry", table: "audit_entries", foreignKeys: [1] }];
-  const note = entity("Note", "notes", ["code", "source", "target"], ["code"]);
-  note.foreignKeys = [reference(1, ["source"], "projects"), reference(2, ["target"], "projects")];
-  const audit = entity("AuditEntry", "audit_entries", ["code", "projectId", "userId", "previous"], ["code"]);
-  audit.foreignKeys = [
-    reference(1, ["projectId", "userId"], "project_memberships", ["projectId", "userId"]),
-    reference(2, ["previous"], "audit_entries", ["code"]),
-  ];
-  audit.embeddings = [
-    { field: "memberships", entityTypeName: "ProjectMembership", table: "project_memberships", foreignKeys: [2] },
-    { field: "recursive", entityTypeName: "AuditEntry", table: "audit_entries", foreignKeys: [2] },
-  ];
-  const user = { id: "alice", name: "Alice", role: "projectAdmin", tenantId: "tenant-1" };
-  const request = vi.fn<DynamicView["request"]>();
-  const schema = { entities: [project, membership, note, audit], rootEntityTypes: [project] };
-  const records = indexAggregateRecords(schema, {
-    projects: [{
-      id: "atlas",
-      name: "Atlas API",
-      tenantId: "tenant-1",
-      members: [{
-        projectId: "atlas",
-        userId: "alice",
-        tenantId: "tenant-1",
-        audit: null,
-        history: [{ code: "entry", projectId: "atlas", userId: "alice", previous: null }],
-      }],
-      notes: [{ code: "note", source: "atlas", target: "atlas" }],
-    }],
-  });
-  const screen = render(html`<casl-dynamic-app .view=${{
-    active: true,
-    ...schema,
-    records,
-    selected: "projects",
-    selectEntity: vi.fn(),
-    loading: false,
-    refreshing: false,
-    scope: "test",
-    listRecords: async entity => records[entity.table] ?? [],
-    users: [user],
-    user,
-    ability: createMongoAbility([{ action: "manage", subject: "Project" }]),
-    scenario: "abac",
-    busy: false,
-    selectIdentity: vi.fn(),
-    request,
-  } satisfies DynamicView}></casl-dynamic-app>`);
-  return {
-    screen,
-    request,
-    [Symbol.dispose]() { screen.unmount(); },
-  };
-}
-
 describe(DynamicApp.name, () => {
   it("uses row field permissions for table visibility and read-only form controls", async () => {
     using fixture = setup();
@@ -207,7 +132,7 @@ describe(DynamicApp.name, () => {
     { fields: { "members": true, "members.role": true, "members.history": true }, disabled: { collection: false, role: false, nested: false } },
     { fields: { "members": false, "members.role": true, "members.history": true }, disabled: { collection: true, role: false, nested: false } },
   ])("uses row collection permissions for Add and Remove independently of field edits ($fields)", async ({ fields, disabled }) => {
-    using fixture = setup(true);
+    using fixture = setup(membershipDetails());
     const app = fixture.screen.container.querySelector<DynamicApp>("casl-dynamic-app")!;
     const view = app.view!;
     const project = { ...view.records.projects[0], $permissions: {
@@ -235,7 +160,7 @@ describe(DynamicApp.name, () => {
   });
 
   it("locks embedded records when their relationship key is restricted", async () => {
-    using fixture = setup(true);
+    using fixture = setup(membershipDetails());
     const app = fixture.screen.container.querySelector<DynamicApp>("casl-dynamic-app")!;
     const view = app.view!;
     const project = view.records.projects[0];
@@ -363,7 +288,7 @@ describe(DynamicApp.name, () => {
   });
 
   it("reveals invalid details and preserves their edits when undoing removal", async () => {
-    using fixture = setup(true);
+    using fixture = setup(membershipDetails());
     const { screen, request } = fixture;
     await screen.getByRole("button", { name: "New Project", exact: true }).click();
     const dialog = screen.getByRole("dialog");
@@ -395,3 +320,80 @@ describe(DynamicApp.name, () => {
     expect(draft.children[0].operations[0].data).toMatchObject({ notes: "Access review" });
   });
 });
+
+function setup(extraMembershipFields: EntityType["columns"] = []) {
+  const project = entity("Project", "projects", ["id", "name", "tenantId"]);
+  project.bindings = [{ column: "tenantId", userField: "tenantId" }];
+  project.embeddings = [
+    { field: "members", entityTypeName: "ProjectMembership", table: "project_memberships", foreignKeys: [1] },
+    { field: "notes", entityTypeName: "Note", table: "notes", foreignKeys: [1, 2] },
+  ];
+  const membership = entity("ProjectMembership", "project_memberships", ["projectId", "userId", "audit", "tenantId"], ["projectId", "userId"]);
+  membership.columns.push(...extraMembershipFields);
+  membership.bindings = [{ column: "tenantId", userField: "tenantId" }];
+  membership.foreignKeys = [
+    reference(1, ["projectId"], "projects"),
+    reference(2, ["audit"], "audit_entries", ["code"]),
+  ];
+  membership.embeddings = [{ field: "history", entityTypeName: "AuditEntry", table: "audit_entries", foreignKeys: [1] }];
+  const note = entity("Note", "notes", ["code", "source", "target"], ["code"]);
+  note.foreignKeys = [reference(1, ["source"], "projects"), reference(2, ["target"], "projects")];
+  const audit = entity("AuditEntry", "audit_entries", ["code", "projectId", "userId", "previous"], ["code"]);
+  audit.foreignKeys = [
+    reference(1, ["projectId", "userId"], "project_memberships", ["projectId", "userId"]),
+    reference(2, ["previous"], "audit_entries", ["code"]),
+  ];
+  audit.embeddings = [
+    { field: "memberships", entityTypeName: "ProjectMembership", table: "project_memberships", foreignKeys: [2] },
+    { field: "recursive", entityTypeName: "AuditEntry", table: "audit_entries", foreignKeys: [2] },
+  ];
+  const user = { id: "alice", name: "Alice", role: "projectAdmin", tenantId: "tenant-1" };
+  const request = vi.fn<DynamicView["request"]>();
+  const schema = { entities: [project, membership, note, audit], rootEntityTypes: [project] };
+  const records = indexAggregateRecords(schema, {
+    projects: [{
+      id: "atlas",
+      name: "Atlas API",
+      tenantId: "tenant-1",
+      members: [{
+        projectId: "atlas",
+        userId: "alice",
+        tenantId: "tenant-1",
+        audit: null,
+        history: [{ code: "entry", projectId: "atlas", userId: "alice", previous: null }],
+      }],
+      notes: [{ code: "note", source: "atlas", target: "atlas" }],
+    }],
+  });
+  const screen = render(html`<casl-dynamic-app .view=${{
+    active: true,
+    ...schema,
+    records,
+    selected: "projects",
+    selectEntity: vi.fn(),
+    loading: false,
+    refreshing: false,
+    scope: "test",
+    listRecords: async entity => records[entity.table] ?? [],
+    users: [user],
+    user,
+    ability: createMongoAbility([{ action: "manage", subject: "Project" }]),
+    scenario: "abac",
+    busy: false,
+    selectIdentity: vi.fn(),
+    request,
+  } satisfies DynamicView}></casl-dynamic-app>`);
+  return {
+    screen,
+    request,
+    [Symbol.dispose]() { screen.unmount(); },
+  };
+}
+
+function membershipDetails() {
+  const { columns } = entity("ProjectMembership", "project_memberships", ["notes", "role", "status"]);
+  columns[0].notNull = true;
+  columns[1].enumValues = ["viewer", "projectAdmin"];
+  columns[2].enumValues = ["active", "inactive"];
+  return columns;
+}

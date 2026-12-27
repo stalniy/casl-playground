@@ -41,7 +41,8 @@ CREATE TABLE notes (code TEXT PRIMARY KEY, body TEXT NOT NULL);`;
   }, 30000);
 
   it("keeps the active database when schema or seeds fail to apply", async () => {
-    const sessions = new PostgresSessions();
+    await using fixture = setup(new PostgresSessions());
+    const { sessions } = fixture;
     await sessions.use("dynamic", async () => undefined);
     const before = resultValue(await sessions.use("dynamic", tx => findEntitySchema(tx)));
     await expect(
@@ -72,7 +73,7 @@ CREATE TABLE notes (code TEXT PRIMARY KEY, body TEXT NOT NULL);`;
     expect(model.getEntityTypes().some(entity => entity.table === "assignments")).toBe(true);
   }, 30000);
 
-  describe("related title", () => {
+  describe("when choosing a related title", () => {
     const entity = {
       name: "Assignment",
       table: "assignments",
@@ -152,3 +153,10 @@ CREATE TABLE notes (code TEXT PRIMARY KEY, body TEXT NOT NULL);`;
     }
   }, 30000);
 });
+
+function setup(sessions: PostgresSessions) {
+  return {
+    sessions,
+    async [Symbol.asyncDispose]() { await sessions.close(); },
+  };
+}

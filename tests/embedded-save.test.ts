@@ -12,44 +12,6 @@ import type { CreateEntityInstruction, EmbeddedEntitySaveInstruction, SaveEntity
 import type { ExecutionTrace } from "../src/api/application/trace";
 
 describe("Embedded save", () => {
-  async function setup(extraSql = "") {
-    const db = resultValue(await createPostgresDb(`${postgresDefaultSql}
-    COMMENT ON TABLE users IS '@embed(project_memberships as memberships)';
-    ${extraSql}`, defaultSeeds));
-    try {
-      const model = resultValue(await findEntitySchema(db));
-      function context(
-        rules?: (builder: AbilityBuilder<ReturnType<typeof createMongoAbility>>) => void,
-      ) {
-        const builder = new AbilityBuilder(createMongoAbility);
-        if (rules) rules(builder);
-        else builder.can("manage", "all");
-        const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
-        const service = entitiesService(
-          entityRepository(createDbAdapter(db, trace), model, defaultSeeds.users[0]),
-          model,
-          builder.build(),
-          traceAuthorization("rebac", trace, model),
-        );
-        return { service, trace };
-      }
-      function section(parent: string, operations: EmbeddedEntitySaveInstruction[]) {
-        const entity = model.getEntityTypes().find(item => item.table === parent)!;
-        const embedding = entity.embeddings![0];
-        return { field: embedding.field, foreignKey: embedding.foreignKeys[0], operations };
-      }
-      return {
-        db,
-        context,
-        section,
-        async [Symbol.asyncDispose]() { await db.close(); },
-      };
-    }
-    catch (error) {
-      await db.close();
-      throw error;
-    }
-  }
   function project(name: string): CreateEntityInstruction {
     return { action: "create", data: { name, tenantId: "tenant-1", workspaceId: "platform", status: "active" } };
   }
@@ -434,13 +396,18 @@ describe("Embedded save", () => {
         foreignKey: workspace.embeddings!.find(item => item.field === "people")!.foreignKeys[0],
         operations: [{ action: "update" as const, key: { id }, data: { name: "Permitted" } }],
       });
-      for (const reverse of [false, true]) {
-        const removal = projectSection({ action: "delete", key: { projectId: "atlas", userId: "alice" } });
-        const edit = userSection("alice");
+      const removal = projectSection({ action: "delete", key: { projectId: "atlas", userId: "alice" } });
+      const edit = userSection("alice");
+      const grant = projectSection({ action: "create", data: { tenantId: "tenant-1", userId: "eli" } });
+      const protectedEdit = userSection("eli");
+      for (const { removalDraft, grantDraft } of [
+        { removalDraft: [removal, edit], grantDraft: [grant, protectedEdit] },
+        { removalDraft: [edit, removal], grantDraft: [protectedEdit, grant] },
+      ]) {
         resultValue(await service.save("Workspace", {
           action: "update",
           key: { id: "platform" },
-          children: reverse ? [edit, removal] : [removal, edit],
+          children: removalDraft,
         }));
         await expect(service.save("Workspace", {
           action: "update",
@@ -449,12 +416,10 @@ describe("Embedded save", () => {
         })).resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("Update denied") } });
         await database.query("INSERT INTO project_memberships (\"projectId\", \"userId\", \"tenantId\") VALUES ('atlas', 'alice', 'tenant-1')");
         await database.query("UPDATE users SET name = 'Alice' WHERE id = 'alice'");
-        const grant = projectSection({ action: "create", data: { tenantId: "tenant-1", userId: "eli" } });
-        const protectedEdit = userSection("eli");
         await expect(eliService.save("Workspace", {
           action: "update",
           key: { id: "platform" },
-          children: reverse ? [protectedEdit, grant] : [grant, protectedEdit],
+          children: grantDraft,
         })).resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("Update denied") } });
         expect((await database.query("SELECT * FROM project_memberships WHERE \"userId\" = 'eli'")).rows).toHaveLength(0);
       }
@@ -463,4 +428,43 @@ describe("Embedded save", () => {
       await database.close();
     }
   });
+
+  async function setup(extraSql = "") {
+    const db = resultValue(await createPostgresDb(`${postgresDefaultSql}
+    COMMENT ON TABLE users IS '@embed(project_memberships as memberships)';
+    ${extraSql}`, defaultSeeds));
+    try {
+      const model = resultValue(await findEntitySchema(db));
+      function context(
+        rules: (builder: AbilityBuilder<ReturnType<typeof createMongoAbility>>) => void =
+          ({ can }) => can("manage", "all"),
+      ) {
+        const builder = new AbilityBuilder(createMongoAbility);
+        rules(builder);
+        const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
+        const service = entitiesService(
+          entityRepository(createDbAdapter(db, trace), model, defaultSeeds.users[0]),
+          model,
+          builder.build(),
+          traceAuthorization("rebac", trace, model),
+        );
+        return { service, trace };
+      }
+      function section(parent: string, operations: EmbeddedEntitySaveInstruction[]) {
+        const entity = model.getEntityTypes().find(item => item.table === parent)!;
+        const embedding = entity.embeddings![0];
+        return { field: embedding.field, foreignKey: embedding.foreignKeys[0], operations };
+      }
+      return {
+        db,
+        context,
+        section,
+        async [Symbol.asyncDispose]() { await db.close(); },
+      };
+    }
+    catch (error) {
+      await db.close();
+      throw error;
+    }
+  }
 });

@@ -34,7 +34,7 @@ function check(source: string, declarations: string) {
     ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"));
 }
 
-describe(abilityTypes, () => {
+describe(abilityTypes.name, () => {
   let db: PGlite;
   let schema: EntitySchema;
   beforeAll(async () => {

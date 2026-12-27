@@ -1,8 +1,7 @@
 import { resultValue } from "./result-value";
 import { AbilityBuilder, createMongoAbility } from "@casl/ability";
-import type { PGlite } from "@electric-sql/pglite";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { Action, Identity, ResourceType, Scenario, ScenarioId } from "../src/app/domain";
+import { describe, expect, it } from "vitest";
+import type { Action, ResourceType, Scenario, ScenarioId } from "../src/app/domain";
 import { inspectAbility } from "../src/auth/enforcement";
 import { accessibleBy } from "../src/api/infrastructure/db/accessibleBy";
 import { createPostgresDb, postgresDefaultSql } from "../src/api/infrastructure/db/postgres-schema";
@@ -12,7 +11,6 @@ import { entityRepository } from "../src/api/infrastructure/repositories/entity-
 import { entitiesService } from "../src/api/application/entitiesService";
 import { traceAuthorization } from "../src/api/application/authorization";
 import type { ExecutionTrace } from "../src/api/application/trace";
-import type { EntitySchema } from "../src/api/domain/entity-schema";
 import { defaultSeeds } from "../src/api/infrastructure/seeds/default-data";
 import { findScenario, scenarios } from "../src/scenarios";
 
@@ -21,77 +19,75 @@ describe("Authorization", () => {
     ...project,
     members: defaultSeeds.project_memberships.filter(member => member.projectId === project.id),
   }));
-  let db: PGlite;
-  let model: EntitySchema;
-  beforeAll(async () => {
-    db = resultValue(await createPostgresDb(postgresDefaultSql, defaultSeeds));
-    model = resultValue(await findEntitySchema(db));
-  });
-  afterAll(() => db.close());
-
-  const expectedUpdates: Record<ScenarioId, string[][]> = {
+  const allProjects = ["atlas", "studio", "beacon", "orbit-launch"];
+  const tenantOneProjects = ["atlas", "studio", "beacon"];
+  const tenantTwoProjects = ["orbit-launch"];
+  const allWorkspaces = ["platform", "design", "orbit"];
+  const expectedGrants: Record<ScenarioId, {
+    identity: string;
+    read: string[];
+    update: string[];
+    manage: string[];
+    workspaces: string[];
+  }[]> = {
     claims: [
-      ["atlas", "studio", "beacon", "orbit-launch"],
-      ["atlas", "studio", "beacon", "orbit-launch"],
-      [],
-      [],
+      { identity: "alice", read: allProjects, update: allProjects, manage: [], workspaces: allWorkspaces },
+      { identity: "noah", read: allProjects, update: allProjects, manage: [], workspaces: allWorkspaces },
+      { identity: "maya", read: allProjects, update: [], manage: [], workspaces: [] },
+      { identity: "eli", read: allProjects, update: [], manage: [], workspaces: [] },
     ],
     actions: [
-      ["atlas", "studio", "beacon", "orbit-launch"],
-      ["atlas", "studio", "beacon", "orbit-launch"],
-      [],
-      [],
+      { identity: "alice", read: allProjects, update: allProjects, manage: [], workspaces: allWorkspaces },
+      { identity: "noah", read: allProjects, update: allProjects, manage: [], workspaces: allWorkspaces },
+      { identity: "maya", read: allProjects, update: [], manage: [], workspaces: [] },
+      { identity: "eli", read: allProjects, update: [], manage: [], workspaces: [] },
     ],
     rbac: [
-      ["atlas", "studio", "beacon", "orbit-launch"],
-      ["atlas", "studio", "beacon", "orbit-launch"],
-      [],
-      ["atlas", "studio", "beacon", "orbit-launch"],
+      { identity: "alice", read: allProjects, update: allProjects, manage: [], workspaces: [] },
+      { identity: "noah", read: allProjects, update: allProjects, manage: [], workspaces: [] },
+      { identity: "maya", read: allProjects, update: [], manage: [], workspaces: [] },
+      { identity: "eli", read: allProjects, update: allProjects, manage: allProjects, workspaces: allWorkspaces },
     ],
-    abac: [["atlas", "studio", "beacon"], ["orbit-launch"], [], ["atlas", "studio", "beacon"]],
-    rebac: [["atlas", "studio"], ["orbit-launch"], ["beacon"], ["atlas", "studio", "beacon"]],
+    abac: [
+      { identity: "alice", read: tenantOneProjects, update: tenantOneProjects, manage: [], workspaces: [] },
+      { identity: "noah", read: tenantTwoProjects, update: tenantTwoProjects, manage: [], workspaces: [] },
+      { identity: "maya", read: tenantOneProjects, update: [], manage: [], workspaces: [] },
+      { identity: "eli", read: tenantOneProjects, update: tenantOneProjects, manage: tenantOneProjects, workspaces: ["platform", "design"] },
+    ],
+    rebac: [
+      { identity: "alice", read: tenantOneProjects, update: ["atlas", "studio"], manage: [], workspaces: [] },
+      { identity: "noah", read: tenantTwoProjects, update: tenantTwoProjects, manage: [], workspaces: [] },
+      { identity: "maya", read: tenantOneProjects, update: ["beacon"], manage: [], workspaces: [] },
+      { identity: "eli", read: tenantOneProjects, update: tenantOneProjects, manage: tenantOneProjects, workspaces: ["platform", "design"] },
+    ],
   };
   const actions: Action[] = ["read", "create", "update", "delete", "manage"];
-  const subjects: ResourceType[] = ["Project", "Workspace"];
 
   describe.each(scenarios.map(scenario => [scenario.id, scenario] as const))(
-    "%s",
+    "when using the %s policy",
     (_id: ScenarioId, scenario: Scenario) => {
-      it.each(defaultSeeds.users)("applies the expected grants to $name", (user: Identity) => {
-        const index = defaultSeeds.users.indexOf(user);
+      it.each(expectedGrants[scenario.id])("applies the expected grants to $identity", (grants) => {
+        const user = defaultSeeds.users.find(user => user.id === grants.identity)!;
         const ability = scenario.ability(user);
-        const accessible = (action: Action, type: ResourceType) =>
-          (type === "Project" ? projects : defaultSeeds.workspaces)
+        const accessible = (action: Action, type: ResourceType, records: { id: string }[]) =>
+          records
             .filter(record => inspectAbility(ability, scenario.id, action, type, record).allowed)
             .map(record => record.id);
-        expect(accessible("update", "Project")).toEqual(expectedUpdates[scenario.id][index]);
-        const restricted = scenario.id === "abac" || scenario.id === "rebac";
-        expect(accessible("read", "Project")).toEqual(
-          projects
-            .filter(project => !restricted || project.tenantId === user.tenantId)
-            .map(project => project.id),
-        );
-        const usesIdentity = scenario.id === "claims" || scenario.id === "actions";
-        const workspaceAdmin = usesIdentity
-          ? ["alice", "noah"].includes(user.id)
-          : user.role === "workspaceAdmin";
-        const workspaces = workspaceAdmin
-          ? defaultSeeds.workspaces
-              .filter(workspace => !restricted || workspace.tenantId === user.tenantId)
-              .map(workspace => workspace.id)
-          : [];
+        expect(accessible("update", "Project", projects)).toEqual(grants.update);
+        expect(accessible("read", "Project", projects)).toEqual(grants.read);
         for (const action of actions) {
-          expect(accessible(action, "Workspace")).toEqual(workspaces);
+          expect(accessible(action, "Workspace", defaultSeeds.workspaces)).toEqual(grants.workspaces);
         }
-        const managedProjects
-          = !usesIdentity && workspaceAdmin ? expectedUpdates[scenario.id][index] : [];
         for (const action of ["create", "delete", "manage"] as const) {
-          expect(accessible(action, "Project")).toEqual(managedProjects);
+          expect(accessible(action, "Project", projects)).toEqual(grants.manage);
         }
       });
 
       it("enforces project membership access through aggregate roots", async () => {
-        for (const user of defaultSeeds.users) {
+        await using fixture = await setup();
+        const { db, model } = fixture;
+        for (const grants of expectedGrants[scenario.id]) {
+          const user = defaultSeeds.users.find(user => user.id === grants.identity)!;
           const ability = scenario.ability(user);
           const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
           const service = entitiesService(
@@ -100,9 +96,7 @@ describe("Authorization", () => {
             ability,
             traceAuthorization(scenario.id, trace, model),
           );
-          const allowed = (action: Action, project: typeof projects[number]) =>
-            inspectAbility(ability, scenario.id, action, "Project", project).allowed;
-          const expected = projects.filter(project => allowed("read", project));
+          const expected = projects.filter(project => grants.read.includes(project.id));
           const actual = resultValue(await service.list("Project"));
           expect(actual).toHaveLength(expected.length);
           expect(actual).toEqual(expect.arrayContaining(expected.map(project =>
@@ -112,11 +106,11 @@ describe("Authorization", () => {
               $permissions: {
                 read: { allowed: true, defaultFieldAllowed: true, fields: {} },
                 update: {
-                  allowed: allowed("update", project),
-                  defaultFieldAllowed: allowed("update", project),
+                  allowed: grants.update.includes(project.id),
+                  defaultFieldAllowed: grants.update.includes(project.id),
                   fields: {},
                 },
-                delete: allowed("delete", project),
+                delete: grants.manage.includes(project.id),
               },
             }))));
           await expect(service.list("ProjectMembership")).resolves.toMatchObject({ ok: false, error: { kind: "invalid" } });
@@ -125,27 +119,27 @@ describe("Authorization", () => {
         }
       });
 
-      it("matches actual PostgreSQL queries", async () => {
-        for (const user of defaultSeeds.users) {
+      it("applies the expected grants in PostgreSQL queries", async () => {
+        await using fixture = await setup();
+        const { db, model } = fixture;
+        for (const grants of expectedGrants[scenario.id]) {
+          const user = defaultSeeds.users.find(user => user.id === grants.identity)!;
           const ability = scenario.ability(user);
-          for (const action of actions) {
-            for (const type of subjects) {
-              const records = type === "Project" ? projects : defaultSeeds.workspaces;
-              const expected = records
-                .filter(
-                  record => inspectAbility(ability, scenario.id, action, type, record).allowed,
-                )
-                .map(row => row.id);
-              const { sql, params } = accessibleBy(ability, scenario.id, action, type, model);
-              const actual = (await db.query<{ id: string }>(
-                `SELECT id FROM ${model.getEntityTypes().find(entity => entity.name === type)!.table} WHERE (${sql}) ORDER BY id`,
-                params,
-              )).rows;
-              expect(
-                actual.map(row => row.id),
-                `${user.id} ${action} ${type}`,
-              ).toEqual(expected.sort());
-            }
+          const checks: [Action, ResourceType, string[]][] = [
+            ["read", "Project", grants.read],
+            ["update", "Project", grants.update],
+            ["create", "Project", grants.manage],
+            ["delete", "Project", grants.manage],
+            ["manage", "Project", grants.manage],
+            ...actions.map((action): [Action, ResourceType, string[]] => [action, "Workspace", grants.workspaces]),
+          ];
+          for (const [action, type, expected] of checks) {
+            const { sql, params } = accessibleBy(ability, scenario.id, action, type, model);
+            const actual = (await db.query<{ id: string }>(
+              `SELECT id FROM ${model.getEntityTypes().find(entity => entity.name === type)!.table} WHERE (${sql}) ORDER BY id`,
+              params,
+            )).rows;
+            expect(actual.map(row => row.id), `${user.id} ${action} ${type}`).toEqual([...expected].sort());
           }
         }
       });
@@ -153,6 +147,8 @@ describe("Authorization", () => {
   );
 
   it("preserves ordered allow and deny rules, including a higher-priority exception", async () => {
+    await using fixture = await setup();
+    const { db, model } = fixture;
     const { can, cannot, build } = new AbilityBuilder(createMongoAbility);
     can("read", "Project");
     cannot("read", "Project", { tenantId: "tenant-1" });
@@ -180,14 +176,12 @@ describe("Authorization", () => {
     ).toEqual([{ id: "studio" }]);
   });
 
-  describe("ReBAC policy examples", () => {
-    let scenario: NonNullable<ReturnType<typeof findScenario>>;
-    beforeAll(() => {
-      scenario = findScenario("rebac")!;
-    });
-    it("uses tenant and project administrator membership", () => {
+  describe("when using ReBAC project membership", () => {
+    it("uses tenant and project administrator membership", async () => {
+      await using fixture = await setup();
+      const { model } = fixture;
       const alice = defaultSeeds.users[0];
-      const ability = scenario.ability(alice);
+      const ability = findScenario("rebac")!.ability(alice);
       const allowed = projects.filter(
         project => inspectAbility(ability, "rebac", "update", "Project", project).allowed,
       );
@@ -198,3 +192,19 @@ describe("Authorization", () => {
     });
   });
 });
+
+async function setup() {
+  const db = resultValue(await createPostgresDb(postgresDefaultSql, defaultSeeds));
+  try {
+    const model = resultValue(await findEntitySchema(db));
+    return {
+      db,
+      model,
+      async [Symbol.asyncDispose]() { await db.close(); },
+    };
+  }
+  catch (error) {
+    await db.close();
+    throw error;
+  }
+}

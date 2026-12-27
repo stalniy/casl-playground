@@ -9,38 +9,11 @@ import {
 import { findEntitySchema } from "../src/api/infrastructure/repositories/entity-schema-repository";
 import type { ExecutionTrace } from "../src/api/application/trace";
 
-describe("Entity repository", () => {
+describe(entityRepository.name, () => {
   const tenantIs = (tenant: string): RecordPredicate => (alias, offset) => ({
     sql: `${quote(alias)}.tenant = $${offset + 1}`,
     params: [tenant],
   });
-
-  async function setup() {
-    const db = resultValue(await createPostgresDb(`CREATE TABLE documents (
-      id text PRIMARY KEY DEFAULT gen_random_uuid()::text,
-      title text DEFAULT 'Untitled', tenant text DEFAULT 'a',
-      notes text, payload jsonb DEFAULT '{}'::jsonb
-    );`, {
-      documents: [
-        { id: "one", title: "Original", tenant: "a" },
-        { id: "two", title: "Original", tenant: "b" },
-      ],
-    }));
-    try {
-      const schema = resultValue(await findEntitySchema(db));
-      const trace: ExecutionTrace = { steps: [], sql: [], authorization: [] };
-      return {
-        entity: schema.getEntityTypeOrThrow("Document"),
-        repository: entityRepository(createDbAdapter(db, trace), schema),
-        trace,
-        async [Symbol.asyncDispose]() { await db.close(); },
-      };
-    }
-    catch (error) {
-      await db.close();
-      throw error;
-    }
-  }
 
   it("returns the current row for an empty update or one containing no columns", async () => {
     await using fixture = await setup();
@@ -250,4 +223,31 @@ describe("Entity repository", () => {
     expect(await repository.find(entity, { id: "duplicate" })).toBeUndefined();
     expect(await repository.find(entity, { id: "concurrent" })).toMatchObject({ tenant: "a" });
   });
+
+  async function setup() {
+    const db = resultValue(await createPostgresDb(`CREATE TABLE documents (
+      id text PRIMARY KEY DEFAULT gen_random_uuid()::text,
+      title text DEFAULT 'Untitled', tenant text DEFAULT 'a',
+      notes text, payload jsonb DEFAULT '{}'::jsonb
+    );`, {
+      documents: [
+        { id: "one", title: "Original", tenant: "a" },
+        { id: "two", title: "Original", tenant: "b" },
+      ],
+    }));
+    try {
+      const schema = resultValue(await findEntitySchema(db));
+      const trace: ExecutionTrace = { steps: [], sql: [], authorization: [] };
+      return {
+        entity: schema.getEntityTypeOrThrow("Document"),
+        repository: entityRepository(createDbAdapter(db, trace), schema),
+        trace,
+        async [Symbol.asyncDispose]() { await db.close(); },
+      };
+    }
+    catch (error) {
+      await db.close();
+      throw error;
+    }
+  }
 });

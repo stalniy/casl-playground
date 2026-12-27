@@ -15,6 +15,7 @@ export function persistentSessions() {
       sessions = new PostgresSessions(open);
       return sessions;
     },
+    async [Symbol.asyncDispose]() { await this.close(); },
     async close() {
       await sessions.close();
       rmSync(directory, { recursive: true, force: true });

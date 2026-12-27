@@ -3,36 +3,6 @@ import type { RequestDraft } from "../src/app/client";
 import { SchemaDrafts } from "../src/components/playground/schema-drafts";
 
 describe(SchemaDrafts.name, () => {
-  function setup() {
-    let scope = "first";
-    const request = vi.fn<(draft: RequestDraft, operation: string) => Promise<Response>>(
-      async () => Response.json({}),
-    );
-    const applied = vi.fn(async () => {});
-    const observe = vi.fn();
-    const drafts = new SchemaDrafts({
-      scope: () => scope,
-      request,
-      observe,
-      applied,
-      update: vi.fn(),
-    });
-    const load = () => drafts.load(scope, { sql: "CREATE TABLE notes (id TEXT)", readonlySql: "CREATE TABLE users (id TEXT)", seeds: "{}" });
-    const view = () => drafts.view(true, "auto");
-    load();
-    expect(view().readonlySql).toBe("CREATE TABLE users (id TEXT)");
-    return {
-      drafts,
-      request,
-      observe,
-      applied,
-      load,
-      view,
-      [Symbol.dispose]() { vi.unstubAllGlobals(); },
-      select(next: string) { scope = next; },
-    };
-  }
-
   it("retains edits across refresh and session changes, and clears all drafts on reset", () => {
     using state = setup();
     state.view().updateSql("edited SQL");
@@ -108,18 +78,36 @@ describe(SchemaDrafts.name, () => {
     state.view().updateSeeds("{}");
     expect(state.view().error).toBe("");
   });
-  it.each(["invalid-seeds", "validation", "save", "network"])("reports one saving error for %s", async (failure) => {
+  it("reports one saving error for invalid seeds", async () => {
     using state = setup();
     vi.stubGlobal("window", { confirm: vi.fn(() => true) });
-    if (failure === "invalid-seeds") state.view().updateSeeds("invalid JSON");
-    else if (failure === "validation")
-      state.request.mockResolvedValueOnce(Response.json({ error: "Invalid SQL" }, { status: 400 }));
-    else {
-      state.request.mockResolvedValueOnce(Response.json({}));
-      if (failure === "save")
-        state.request.mockResolvedValueOnce(Response.json({ error: "Save failed" }, { status: 500 }));
-      else state.request.mockRejectedValueOnce(new Error("Offline"));
-    }
+    state.view().updateSeeds("invalid JSON");
+    await state.view().apply();
+    expect(state.observe).toHaveBeenCalledExactlyOnceWith("error");
+  });
+
+  it("reports one saving error when validation fails", async () => {
+    using state = setup();
+    vi.stubGlobal("window", { confirm: vi.fn(() => true) });
+    state.request.mockResolvedValueOnce(Response.json({ error: "Invalid SQL" }, { status: 400 }));
+    await state.view().apply();
+    expect(state.observe).toHaveBeenCalledExactlyOnceWith("error");
+  });
+
+  it("reports one saving error when saving fails", async () => {
+    using state = setup();
+    vi.stubGlobal("window", { confirm: vi.fn(() => true) });
+    state.request.mockResolvedValueOnce(Response.json({}));
+    state.request.mockResolvedValueOnce(Response.json({ error: "Save failed" }, { status: 500 }));
+    await state.view().apply();
+    expect(state.observe).toHaveBeenCalledExactlyOnceWith("error");
+  });
+
+  it("reports one saving error when the network fails", async () => {
+    using state = setup();
+    vi.stubGlobal("window", { confirm: vi.fn(() => true) });
+    state.request.mockResolvedValueOnce(Response.json({}));
+    state.request.mockRejectedValueOnce(new Error("Offline"));
     await state.view().apply();
     expect(state.observe).toHaveBeenCalledExactlyOnceWith("error");
   });
@@ -139,4 +127,34 @@ describe(SchemaDrafts.name, () => {
     await state.view().apply();
     expect(state.observe).not.toHaveBeenCalled();
   });
+
+  function setup() {
+    let scope = "first";
+    const request = vi.fn<(draft: RequestDraft, operation: string) => Promise<Response>>(
+      async () => Response.json({}),
+    );
+    const applied = vi.fn(async () => {});
+    const observe = vi.fn();
+    const drafts = new SchemaDrafts({
+      scope: () => scope,
+      request,
+      observe,
+      applied,
+      update: vi.fn(),
+    });
+    const load = () => drafts.load(scope, { sql: "CREATE TABLE notes (id TEXT)", readonlySql: "CREATE TABLE users (id TEXT)", seeds: "{}" });
+    const view = () => drafts.view(true, "auto");
+    load();
+    expect(view().readonlySql).toBe("CREATE TABLE users (id TEXT)");
+    return {
+      drafts,
+      request,
+      observe,
+      applied,
+      load,
+      view,
+      [Symbol.dispose]() { vi.unstubAllGlobals(); },
+      select(next: string) { scope = next; },
+    };
+  }
 });
