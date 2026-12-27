@@ -130,7 +130,7 @@ export class CaslPlayground extends LitElement {
   #opToken?: symbol;
   #listeners?: AbortController;
   #online?: string;
-  #loadedAbility?: { key: string; value: AnyAbility };
+  #loadedAbility?: { key: string; value: AnyAbility; rulesEvaluationError?: string };
   #schemaCurrent = false;
   #directoryCurrent = false;
 
@@ -153,6 +153,12 @@ export class CaslPlayground extends LitElement {
   get #ability() {
     if (this.#loadedAbility?.key === this.#abilityKey) return this.#loadedAbility.value;
     return this.#scenario.id === "claims" ? new Ability<string>() : createMongoAbility();
+  }
+
+  get #rulesEvaluationError() {
+    return this.#loadedAbility?.key === this.#abilityKey
+      ? this.#loadedAbility.rulesEvaluationError
+      : undefined;
   }
 
   get #scenario() {
@@ -466,6 +472,7 @@ export class CaslPlayground extends LitElement {
         value: this.#scenario.id === "claims"
           ? new Ability<string>(policy.rules)
           : createMongoAbility(policy.rules),
+        rulesEvaluationError: policy.rulesEvaluationError,
       };
       this.#authorization?.load(scope, policy);
       const selected = this._entitySchema.rootEntityTypes.find(
@@ -502,6 +509,10 @@ export class CaslPlayground extends LitElement {
 
   async #loadTab(entity: EntityType) {
     this.#tabLoad?.abort();
+    if (this.#rulesEvaluationError !== undefined) {
+      this._recordSnapshot = undefined;
+      return;
+    }
     const controller = new AbortController();
     this.#tabLoad = controller;
     const selection = this.#selection;
@@ -646,6 +657,7 @@ export class CaslPlayground extends LitElement {
     const scenario = this.#scenario;
     const user = this.#user;
     const ability = this.#ability;
+    const rulesEvaluationError = this.#rulesEvaluationError;
     const selection = this.#selection;
     const snapshot = this._recordSnapshot;
     const records = snapshot?.key === this.#recordScope(this._selectedEntity)
@@ -682,6 +694,11 @@ export class CaslPlayground extends LitElement {
                   : nothing}
               </div>
               `
+            : nothing}
+          ${rulesEvaluationError !== undefined
+            ? html`<div class="error group result" role="alert">
+                Unable to evaluate ability rules. ${rulesEvaluationError}
+              </div>`
             : nothing}
           ${this._persistenceWarning
             ? html`<div class="error group result" role="alert">

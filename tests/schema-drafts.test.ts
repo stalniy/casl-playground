@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { RequestDraft } from "../src/app/client";
+import type { RequestDraft } from "../src/ui/services/client";
 import { SchemaDrafts } from "../src/ui/playground/schema-drafts";
 
 describe(SchemaDrafts.name, () => {

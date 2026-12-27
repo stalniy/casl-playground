@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { Api, ApiContext } from "../context";
-import type { UseSession } from "../session";
+import type { UseAuthorizedSession } from "../session";
 import { body, validate } from "../validation";
 import { success } from "../../domain/result";
 import { errorResponse } from "../error-response";
@@ -37,7 +37,7 @@ const keySchema = z.string().transform((raw) => {
   }
 }).refine((value): value is Row => value !== null, { error: "Invalid record key." });
 
-export function registerEntities(app: Api, useAuthorized: UseSession) {
+export function registerEntities(app: Api, useAuthorized: UseAuthorizedSession) {
   app.put("/entities/:entity", respondWithResult(async (c: ApiContext<"/entities/:entity">) => {
     const input = await body(c, recordDraft);
     if (!input.ok) return input;

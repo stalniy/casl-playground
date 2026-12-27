@@ -8,10 +8,154 @@ import type { Environment } from "../src/api/http/context";
 import { EntitySchema } from "../src/api/domain/EntitySchema";
 import { PostgresSessions } from "../src/api/infrastructure/db/postgres-sessions";
 import { postgresDefaultSql, readonlyDefaultSql } from "../src/api/infrastructure/db/postgres-schema";
+import { defaultAbilitySource } from "../src/api/application/defaultAbilitySource";
 import type { ExecutionTrace } from "../src/api/application/trace";
 import type { EmbeddedEntitySaveInstruction, EntityType } from "../src/app/domain";
 
 describe("PostgreSQL API", () => {
+  it("loads and traces the acting user only for authorized requests", async () => {
+    await using fixture = setup(new PostgresSessions());
+    const api = createApi("/api", fixture.sessions);
+    const request = async (path: string, method: string, identity: string, data?: unknown) => {
+      const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
+      const response = await api.fetch(new Request(`http://localhost/api${path}`, {
+        method,
+        headers: {
+          "x-playground-session": "acting-user",
+          "x-playground-scenario": "abac",
+          "x-playground-identity": identity,
+          "content-type": "application/json",
+        },
+        ...(data === undefined ? {} : { body: JSON.stringify(data) }),
+      }), { trace });
+      return { response, trace };
+    };
+    const source = "export function defineAbility() { throw new Error('Evaluation failed'); }";
+    const identityLookup = `SELECT id, name, role, "tenantId" FROM users WHERE id = $1`;
+    for (const [path, method, status, data] of [
+      ["/ability", "PUT", 200, { source }],
+      ["/users", "GET", 200],
+      ["/model", "GET", 200],
+      ["/ability", "DELETE", 204],
+    ] as const) {
+      const { response, trace } = await request(path, method, "unknown", data);
+      expect(response.status).toBe(status);
+      expect(trace.sql.map(statement => statement.sql)).not.toContain(identityLookup);
+      expect(trace.sql.map(statement => statement.sql)).not.toContain(
+        "SELECT source FROM playground_policy WHERE scenario_id = $1",
+      );
+      expect(trace.steps.filter(step => step.kind === "identity")).toEqual([]);
+      expect(trace.authorization).toEqual([]);
+    }
+
+    const unknown = await request("/entities/Project", "GET", "unknown");
+    expect(unknown.response.status).toBe(400);
+    expect(await unknown.response.json()).toEqual({ error: "Unknown simulated identity.", kind: "invalid" });
+    expect(unknown.trace.steps).toEqual([
+      { kind: "sql", statement: expect.objectContaining({ sql: identityLookup, params: ["unknown"] }) },
+      { kind: "identity", requested: "unknown", user: null },
+    ]);
+
+    const authorized = await request("/entities/Project", "GET", "alice");
+    expect(authorized.response.status).toBe(200);
+    expect(authorized.trace.steps.slice(0, 2)).toEqual([
+      { kind: "sql", statement: expect.objectContaining({ sql: identityLookup, params: ["alice"] }) },
+      { kind: "identity", requested: "alice", user: expect.objectContaining({ id: "alice" }) },
+    ]);
+    expect(authorized.trace.authorization).toEqual(expect.arrayContaining([
+      expect.objectContaining({ stage: "sql-filter", action: "read", subject: "Project", params: ["tenant-1"] }),
+    ]));
+  });
+
+  it.each([
+    ["export function defineAbility() { throw new Error('Evaluation failed'); }", "Evaluation failed"],
+    ["export function defineAbility() { return {}; }", "The ability definition must return a CASL ability."],
+    ["export function defineAbility() { throw 'Evaluation failed'; }", "Evaluation failed"],
+  ])("returns the source and evaluation error for an invalid ability and accepts a replacement (%s)", async (source, error) => {
+    await using fixture = setup(new PostgresSessions());
+    const api = createApi("/api", fixture.sessions);
+    const request = (path: string, method = "GET", data?: unknown) => api.fetch(
+      new Request(`http://localhost/api${path}`, {
+        method,
+        headers: {
+          "x-playground-session": "invalid-ability",
+          "x-playground-scenario": "abac",
+          "x-playground-identity": "alice",
+          "content-type": "application/json",
+        },
+        ...(data === undefined ? {} : { body: JSON.stringify(data) }),
+      }),
+      { trace: { sql: [], steps: [], authorization: [] } },
+    );
+
+    expect((await request("/ability", "PUT", { source })).status).toBe(200);
+    const ability = await request("/ability");
+    expect(ability.status).toBe(200);
+    expect(await ability.json()).toEqual({
+      source,
+      edited: true,
+      rules: [],
+      rulesEvaluationError: error,
+    });
+    const entities = await request("/entities/Project");
+    expect(entities.status).toBe(500);
+    expect(await entities.json()).toEqual({ error: `Playground database request failed. ${error}` });
+    expect((await request("/users")).status).toBe(200);
+    expect((await request("/model")).status).toBe(200);
+
+    const replacement = defaultAbilitySource("abac");
+    expect((await request("/ability", "PUT", { source: replacement })).status).toBe(200);
+    const recovered = await request("/ability");
+    expect(recovered.status).toBe(200);
+    expect(await recovered.json()).toEqual({
+      source: replacement,
+      edited: true,
+      rules: expect.any(Array),
+    });
+  });
+
+  it("returns 500 for a persisted source that cannot compile and allows restoring the default", async () => {
+    await using fixture = setup(new PostgresSessions());
+    const { sessions } = fixture;
+    const api = createApi("/api", sessions);
+    await sessions.use("invalid-persisted-ability", async (db) => {
+      await db.query("INSERT INTO playground_policy (scenario_id, source) VALUES ($1, $2)", [
+        "abac",
+        "export function rulesFor() {}",
+      ]);
+    });
+    const request = (method = "GET", data?: unknown) => api.fetch(
+      new Request("http://localhost/api/ability", {
+        method,
+        headers: {
+          "x-playground-session": "invalid-persisted-ability",
+          "x-playground-scenario": "abac",
+          "x-playground-identity": "alice",
+          "content-type": "application/json",
+        },
+        ...(data === undefined ? {} : { body: JSON.stringify(data) }),
+      }),
+      { trace: { sql: [], steps: [], authorization: [] } },
+    );
+
+    const invalid = await request();
+    expect(invalid.status).toBe(500);
+    expect(await invalid.json()).toEqual({
+      error: "Playground database request failed. Keep the exported function named defineAbility.",
+    });
+    const invalidUpload = await request("PUT", { source: "export function defineAbility( {" });
+    expect(invalidUpload.status).toBe(400);
+    expect(await invalidUpload.json()).toEqual({ error: "Invalid ability source", kind: "invalid" });
+    expect((await request("DELETE")).status).toBe(204);
+    const restored = await request();
+    expect(restored.status).toBe(200);
+    expect(await restored.json()).toEqual({
+      source: defaultAbilitySource("abac"),
+      edited: false,
+      rules: expect.any(Array),
+    });
+  });
+
   it("enforces conditional collection grants and denials atomically over HTTP", async () => {
     const sessions = new PostgresSessions();
     const api = createApi("/api", sessions);

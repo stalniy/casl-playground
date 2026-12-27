@@ -18,7 +18,7 @@ interface Host {
 }
 
 export class AuthorizationDrafts {
-  #policy?: Pick<AbilityDefinition, "source" | "edited">;
+  #policy?: Pick<AbilityDefinition, "source" | "edited" | "rulesEvaluationError">;
   #policyContext = "";
   #draftContext = "";
   #draft = "";
@@ -47,7 +47,7 @@ export class AuthorizationDrafts {
     return { busy: this.busy && this.#restoring, error: this.#restoreError };
   }
 
-  load(scope: string, policy: Pick<AbilityDefinition, "source" | "edited">) {
+  load(scope: string, policy: Pick<AbilityDefinition, "source" | "edited" | "rulesEvaluationError">) {
     this.#policyContext = scope;
     this.#policy = policy;
     if (this.#draftContext !== scope || !this.dirty) this.#draft = policy.source;
@@ -129,7 +129,9 @@ export class AuthorizationDrafts {
       if (restore || this.#draft === submittedSource) this.#draft = this.#applied;
       this.#status = restore
         ? "Default ability restored."
-        : "Ability applied to the UI, API, and PostgreSQL.";
+        : this.#policy?.rulesEvaluationError !== undefined
+          ? "Ability source saved."
+          : "Ability applied to the UI, API, and PostgreSQL.";
     }
     catch (error) {
       if (this.#operation !== token) return;

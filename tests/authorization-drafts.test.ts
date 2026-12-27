@@ -1,6 +1,6 @@
 import { createMongoAbility } from "@casl/ability";
 import { describe, expect, it, vi } from "vitest";
-import type { RequestDraft } from "../src/app/client";
+import type { RequestDraft } from "../src/ui/services/client";
 import { AuthorizationDrafts } from "../src/ui/playground/authorization-drafts";
 import { scenarios } from "../src/app/scenarios";
 
@@ -53,6 +53,22 @@ describe(AuthorizationDrafts.name, () => {
     state.view().updateDraft("submitted policy");
     await state.view().save();
     expect(state.view().draft).toBe("saved policy");
+    expect(state.drafts.dirty).toBe(false);
+  });
+
+  it("marks a saved source clean when rule evaluation fails", async () => {
+    const state = setup();
+    state.view().updateDraft("broken policy");
+    state.applied.mockImplementationOnce(async () => {
+      state.drafts.load("first", { source: "broken policy", edited: true, rulesEvaluationError: "Evaluation failed" });
+    });
+    await state.view().save();
+    expect(state.view()).toMatchObject({
+      source: "broken policy",
+      draft: "broken policy",
+      edited: true,
+      status: "Ability source saved.",
+    });
     expect(state.drafts.dirty).toBe(false);
   });
 
