@@ -11,7 +11,7 @@ test("the UI uses worker rules after saves, identity changes, restores, and scen
 import { AbilityBuilder, createMongoAbility } from '@casl/ability';
 import type { User } from './schema.ts'
 
-export function rulesFor(user: User) {
+export function defineAbility(user: User) {
   if (typeof document !== 'undefined') throw new Error('Policy executed in the page');
   const { can, build } = new AbilityBuilder(createMongoAbility);
   can('read', 'Project', { tenantId: user.tenantId });

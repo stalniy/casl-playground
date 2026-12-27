@@ -82,7 +82,7 @@ test("applies custom SQL and seeds while keeping the saved ability", async ({ ac
       equals(true),
     ),
     saveAbility(`import { AbilityBuilder, createMongoAbility } from '@casl/ability';
-    export function rulesFor(user) {
+    export function defineAbility(user) {
       const { can, build } = new AbilityBuilder(createMongoAbility);
       can('manage', 'Team'); can('read', 'User'); return build();
     }`),

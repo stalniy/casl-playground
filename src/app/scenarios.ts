@@ -8,7 +8,7 @@ export const scenarios: Scenario[] = [
     abilitySource: `import { AbilityBuilder, Ability } from "@casl/ability";
 import type { AppAbility, User } from "./schema.ts";
 
-export function rulesFor(user: User): AppAbility {
+export function defineAbility(user: User): AppAbility {
   const { can, build } = new AbilityBuilder<AppAbility>(Ability);
 
   can("read:project");
@@ -32,7 +32,7 @@ export function rulesFor(user: User): AppAbility {
     abilitySource: `import { AbilityBuilder, createMongoAbility } from "@casl/ability";
 import type { AppAbility, User } from "./schema.ts";
 
-export function rulesFor(user: User): AppAbility {
+export function defineAbility(user: User): AppAbility {
   const { can, build } = new AbilityBuilder<AppAbility>(createMongoAbility);
 
   can("read", "Project");
@@ -53,7 +53,7 @@ export function rulesFor(user: User): AppAbility {
     abilitySource: `import { AbilityBuilder, createMongoAbility } from "@casl/ability";
 import type { AppAbility, User } from "./schema.ts";
 
-export function rulesFor(user: User): AppAbility {
+export function defineAbility(user: User): AppAbility {
   const { can, build } = new AbilityBuilder<AppAbility>(createMongoAbility);
 
   can("read", "Project");
@@ -72,7 +72,7 @@ export function rulesFor(user: User): AppAbility {
     abilitySource: `import { AbilityBuilder, createMongoAbility } from "@casl/ability";
 import type { AppAbility, User } from "./schema.ts";
 
-export function rulesFor(user: User): AppAbility {
+export function defineAbility(user: User): AppAbility {
   const { can, build } = new AbilityBuilder<AppAbility>(createMongoAbility);
 
   can("read", "Project", { tenantId: user.tenantId });
@@ -95,7 +95,7 @@ export function rulesFor(user: User): AppAbility {
     abilitySource: `import { AbilityBuilder, createMongoAbility } from "@casl/ability";
 import type { AppAbility, User } from "./schema.ts";
 
-export function rulesFor(user: User): AppAbility {
+export function defineAbility(user: User): AppAbility {
   const { can, build } = new AbilityBuilder<AppAbility>(createMongoAbility);
 
   can("read", "Project", { tenantId: user.tenantId });

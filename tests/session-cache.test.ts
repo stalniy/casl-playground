@@ -16,7 +16,7 @@ describe("Session cache", () => {
     const evaluate = vi.spyOn(compiler, "compileAbilitySource");
     const introspect = vi.spyOn(schema, "findEntitySchema");
     const source = `import { AbilityBuilder, createMongoAbility } from '@casl/ability';
-    export function rulesFor(user) {
+    export function defineAbility(user) {
       const { can, build } = new AbilityBuilder(createMongoAbility);
       can('manage', 'all');
       return build();
