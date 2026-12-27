@@ -91,7 +91,7 @@ export class Authorization extends LitElement {
 
   get restoreState() { return this.#drafts.restoreState; }
 
-  load(scope: string, policy: Pick<AbilityDefinition, "source" | "edited">) {
+  load(scope: string, policy: Pick<AbilityDefinition, "source" | "edited" | "rulesEvaluationError">) {
     this.#drafts.load(scope, policy);
     this.#changed();
   }

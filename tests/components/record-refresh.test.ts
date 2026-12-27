@@ -2,7 +2,7 @@ import { html } from "lit";
 import { describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-lit/pure";
 import { Client } from "../../src/ui/services/client";
-import type { EntityType } from "../../src/app/domain";
+import type { AbilityDefinition, EntityType } from "../../src/app/domain";
 import { CaslPlayground } from "../../src/ui/playground/casl-playground";
 import type { DynamicApp } from "../../src/ui/pm-app/dynamic-app";
 
@@ -17,6 +17,82 @@ function deferredResponse() {
 }
 
 describe(CaslPlayground.name + " record refresh", () => {
+  it("loads a broken policy at startup and resumes record loading after restoring it", async () => {
+    const project: EntityType = {
+      name: "Project",
+      table: "projects",
+      key: ["id"],
+      foreignKeys: [],
+      columns: [{
+        name: "id",
+        type: "text",
+        notNull: true,
+        primaryKey: 1,
+        defaultValue: null,
+        enumValues: null,
+      }],
+    };
+    const source = "export function defineAbility() { throw new Error('Evaluation failed'); }";
+    const defaultSource = "export function defineAbility() {}";
+    let policy: AbilityDefinition = { source, edited: true, rules: [], rulesEvaluationError: "Evaluation failed" };
+    const requests: string[] = [];
+    const fetch = vi.spyOn(Client.prototype, "fetch").mockImplementation(async (_, draft) => {
+      requests.push(`${draft.method} ${draft.path}`);
+      if (draft.method === "DELETE" && draft.path === "/ability") {
+        policy = { source: defaultSource, edited: false, rules: [{ action: "manage", subject: "Project" }] };
+        return new Response(null, { status: 204 });
+      }
+      switch (draft.path) {
+        case "/users": return Response.json({
+          users: [{ id: "alice", name: "Alice", role: "admin", tenantId: "tenant-1" }],
+          tenants: ["tenant-1"],
+        });
+        case "/model": return Response.json({
+          entities: [project],
+          rootEntityTypes: [project],
+          sql: "",
+          readonlySql: "",
+          seeds: "{}",
+        });
+        case "/ability": return Response.json(policy);
+        case "/entities/projects": return Response.json([{ id: "atlas" }]);
+        default: throw new Error(`Unexpected request to ${draft.path}`);
+      }
+    });
+    const screen = render(html`<casl-playground></casl-playground>`);
+    try {
+      const playground = screen.container.querySelector<CaslPlayground>("casl-playground")!;
+      await playground.updateComplete;
+      const root = playground.shadowRoot!;
+      const authorization = root.querySelector("casl-authorization")!;
+      const app = root.querySelector<DynamicApp>("casl-dynamic-app")!;
+      await expect.poll(() => authorization.view?.ready).toBe(true);
+      expect(authorization.source).toBe(source);
+      expect(authorization.shadowRoot!.querySelector("casl-ability-editor")?.value).toBe(source);
+      expect(root.querySelector("[role=alert]")?.textContent).toContain("Evaluation failed");
+      expect(app.view?.ability.rules).toEqual([]);
+      expect(app.view?.records).toEqual({});
+      expect(requests).not.toContain("GET /entities/projects");
+
+      const restoreButton = authorization.shadowRoot!.querySelector<HTMLButtonElement>("button[aria-haspopup=dialog]")!;
+      expect(restoreButton.disabled).toBe(false);
+      restoreButton.click();
+      await expect.poll(() => root.querySelector("dialog")?.open).toBe(true);
+      root.querySelector<HTMLButtonElement>("dialog button.danger")!.click();
+
+      await expect.poll(() => app.shadowRoot!.querySelector("tbody tr")?.textContent).toContain("atlas");
+      expect(authorization.source).toBe(defaultSource);
+      expect(root.querySelector("[role=alert]")).toBeNull();
+      expect(app.view?.ability.can("read", "Project")).toBe(true);
+      expect(requests).toContain("DELETE /ability");
+      expect(requests.filter(request => request === "GET /entities/projects")).toHaveLength(1);
+    }
+    finally {
+      screen.unmount();
+      fetch.mockRestore();
+    }
+  });
+
   it("keeps the table during a save and loads fresh rows and tenant details for a new actor", async () => {
     const project: EntityType = {
       name: "Project",

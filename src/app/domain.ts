@@ -27,6 +27,7 @@ export interface AbilityDefinition {
   source: string;
   edited: boolean;
   rules: RawRuleOf<AnyAbility>[];
+  rulesEvaluationError?: string;
 }
 
 export interface Column {

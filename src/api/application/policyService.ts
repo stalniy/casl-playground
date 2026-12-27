@@ -8,7 +8,7 @@ export function policyService(
   cache: SessionCache,
 ) {
   return {
-    async load(scenarioId: ScenarioId): Promise<void> {
+    async load(scenarioId: ScenarioId) {
       if (!cache.hasAbilityFactory(scenarioId)) {
         const { rows } = await query<{ source: string }>(
           "SELECT source FROM playground_policy WHERE scenario_id = $1",
