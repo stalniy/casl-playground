@@ -6,6 +6,7 @@ export class EntitySchema {
   readonly #entityTypes: EntityType[];
   readonly #embeddedEntityTypes: Set<string>;
   readonly #fieldPathsPerType = new WeakMap<EntityType, string[]>();
+  readonly #mutationPathsPerType = new WeakMap<EntityType, string[]>();
   readonly #createValidationSchemaPerType = new WeakMap<EntityType, z.ZodObject>();
   readonly #updateValidationSchemaPerType = new WeakMap<EntityType, z.ZodObject>();
   readonly #embeddedUpdateValidationSchemaPerType = new WeakMap<EntityType, z.ZodObject>();
@@ -61,8 +62,13 @@ export class EntitySchema {
     return schema;
   }
 
-  getFieldPaths(entityType: EntityType, ancestors: string[] = []): string[] {
-    let fields = this.#fieldPathsPerType.get(entityType);
+  getFieldPaths(
+    entityType: EntityType,
+    includeEmbeddedRootField = false,
+    ancestors: string[] = [],
+  ): string[] {
+    const cache = includeEmbeddedRootField ? this.#mutationPathsPerType : this.#fieldPathsPerType;
+    let fields = ancestors.length ? undefined : cache.get(entityType);
     if (fields) return fields;
 
     const path = [...ancestors, entityType.table];
@@ -71,11 +77,12 @@ export class EntitySchema {
       const child = this.getEntityTypeOrThrow(embedding.entityTypeName);
       if (path.includes(child.table)) continue;
 
-      for (const nestedField of this.getFieldPaths(child, path)) {
+      if (includeEmbeddedRootField) fields.push(embedding.field);
+      for (const nestedField of this.getFieldPaths(child, includeEmbeddedRootField, path)) {
         fields.push(`${embedding.field}.${nestedField}`);
       }
     }
-    this.#fieldPathsPerType.set(entityType, fields);
+    if (!ancestors.length) cache.set(entityType, fields);
     return fields;
   }
 

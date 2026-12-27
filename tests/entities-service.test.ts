@@ -1,7 +1,7 @@
 import { AbilityBuilder, createMongoAbility } from "@casl/ability";
 import { PGlite } from "@electric-sql/pglite";
 import { describe, expect, it } from "vitest";
-import type { Row, ScenarioId } from "../src/app/domain";
+import type { EmbeddedEntitySaveInstruction, Row, ScenarioId } from "../src/app/domain";
 import { createDbAdapter } from "../src/api/db/createDbAdapter";
 import { entityRepository } from "../src/api/repositories/entity-repository";
 import { findEntitySchema } from "../src/api/repositories/entity-schema-repository";
@@ -281,7 +281,7 @@ describe("Entity authorization", () => {
 
   it.each(["allowlist", "denylist", "unrestricted"])("applies %s root field rules to embedded drafts", async (mode) => {
     await using fixture = await setup(({ can, cannot }) => {
-      if (mode === "allowlist") can("update", "Document", ["title", "notes.id", "notes.title", "notes.tags.label"]);
+      if (mode === "allowlist") can("update", "Document", ["title", "notes", "notes.id", "notes.title", "notes.tags.label"]);
       else can("update", "Document");
       if (mode === "denylist") cannot("update", "Document", ["notes.private", "notes.tags.private"]);
       cannot("manage", "Note");
@@ -344,6 +344,100 @@ describe("Entity authorization", () => {
     ]);
     expect((await db.query("SELECT label, private FROM note_tags WHERE id = 'tag'")).rows)
       .toEqual([{ label: "Changed", private: unrestricted ? "changed" : "original" }]);
+  });
+
+  it("adds records with defaults and removes records with collection permission", async () => {
+    await using fixture = await setupNotes("notes");
+    const { service, save } = fixture;
+    expect((await service.get("Document", { id: "allowed" })).$permissions?.update)
+      .toEqual({ allowed: true, defaultFieldAllowed: false, fields: { notes: true } });
+    await expect(save({ action: "update", key: { id: "existing" }, data: { title: "Changed" } }))
+      .rejects.toMatchObject({ status: 403 });
+    await expect(save({ action: "create", data: { title: "New" } }))
+      .rejects.toMatchObject({ status: 403 });
+    const created = await save({ action: "create" });
+    expect(created.notes).toEqual(expect.arrayContaining([expect.objectContaining({ title: "Default" })]));
+    const removed = await save({ action: "delete", key: { id: "existing" } });
+    expect(removed.notes).toEqual([expect.objectContaining({ title: "Default" })]);
+  });
+
+  it("edits existing records but denies additions and removals with individual field permission", async () => {
+    await using fixture = await setupNotes("notes.title");
+    const { service, save } = fixture;
+    expect((await service.get("Document", { id: "allowed" })).$permissions?.update)
+      .toEqual({ allowed: true, defaultFieldAllowed: false, fields: { "notes.title": true } });
+    await expect(save({ action: "create", data: { title: "New" } })).rejects.toMatchObject({ status: 403 });
+    await expect(save({ action: "create" })).rejects.toMatchObject({ status: 403 });
+    await expect(save({ action: "delete", key: { id: "existing" } })).rejects.toMatchObject({ status: 403 });
+    const updated = await save({ action: "update", key: { id: "existing" }, data: { title: "Changed" } });
+    expect(updated.notes).toEqual([expect.objectContaining({ id: "existing", title: "Changed" })]);
+  });
+
+  it("adds, edits and removes embedded records with a collection wildcard", async () => {
+    await using fixture = await setupNotes("notes.*");
+    const { service, save } = fixture;
+    expect((await service.get("Document", { id: "allowed" })).$permissions?.update)
+      .toEqual({ allowed: true, defaultFieldAllowed: false, fields: {
+        "notes": true,
+        "notes.title": true,
+        "notes.id": true,
+        "notes.document_id": true,
+      } });
+    const changed = await save(
+      { action: "create", data: { title: "New" } },
+      { action: "update", key: { id: "existing" }, data: { title: "Changed" } },
+    );
+    expect(changed.notes).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: "existing", title: "Changed" }),
+      expect.objectContaining({ title: "New" }),
+    ]));
+    const removed = await save({ action: "delete", key: { id: "existing" } });
+    expect(removed.notes).toEqual([expect.objectContaining({ title: "New" })]);
+  });
+
+  it("requires collection permissions at the nested operation's own path", async () => {
+    await using fixture = await setup(({ can, cannot }) => {
+      can("read", "Document");
+      can("update", "Document", "notes.tags.*", { tenant: "a" });
+      cannot("update", "Document", "notes.tags", { state: "published" });
+    }, "rebac", `
+      CREATE TABLE notes (id text PRIMARY KEY, document_id text REFERENCES documents(id));
+      CREATE TABLE note_tags (id text PRIMARY KEY, note_id text REFERENCES notes(id), label text);
+      COMMENT ON TABLE documents IS '@embed(notes as notes)';
+      COMMENT ON TABLE notes IS '@embed(note_tags as tags)';
+      INSERT INTO notes VALUES ('note', 'allowed'), ('blocked-note', 'blocked');
+      INSERT INTO note_tags VALUES ('tag', 'note', 'Original');
+    `);
+    const { db, service, model } = fixture;
+    const notesKey = model.getEntityTypeOrThrow("Document").embeddings![0].foreignKeys[0];
+    const tagsKey = model.getEntityTypeOrThrow("Note").embeddings![0].foreignKeys[0];
+    const save = (id: string, noteId: string, operations: EmbeddedEntitySaveInstruction[]) => service.save("Document", {
+      action: "update",
+      key: { id },
+      children: [{ field: "notes", foreignKey: notesKey, operations: [{
+        action: "update",
+        key: { id: noteId },
+        children: [{ field: "tags", foreignKey: tagsKey, operations }],
+      }] }],
+    });
+    const add = { action: "create" as const, data: { id: "new", label: "New" } };
+    const edit = { action: "update" as const, key: { id: "tag" }, data: { label: "Changed" } };
+    const remove = { action: "delete" as const, key: { id: "tag" } };
+    await expect(save("blocked", "blocked-note", [add])).rejects.toMatchObject({ status: 403 });
+    await expect(service.save("Document", {
+      action: "update",
+      key: { id: "allowed" },
+      children: [{ field: "notes", foreignKey: notesKey, operations: [{ action: "create", data: { id: "another" } }] }],
+    })).rejects.toMatchObject({ status: 403 });
+    await save("allowed", "note", [add, edit, remove]);
+    expect((await db.query("SELECT id, label FROM note_tags")).rows).toEqual([{ id: "new", label: "New" }]);
+    await db.query("UPDATE documents SET state = 'published' WHERE id = 'allowed'");
+    const editNew = { action: "update" as const, key: { id: "new" }, data: { label: "Edited" } };
+    const removeNew = { action: "delete" as const, key: { id: "new" } };
+    await expect(save("allowed", "note", [editNew, removeNew])).rejects.toMatchObject({ status: 403 });
+    expect((await db.query("SELECT id, label FROM note_tags")).rows).toEqual([{ id: "new", label: "New" }]);
+    await save("allowed", "note", [editNew]);
+    expect((await db.query("SELECT id, label FROM note_tags")).rows).toEqual([{ id: "new", label: "Edited" }]);
   });
 
   it("checks embedded field permissions against proposed root attributes", async () => {
@@ -803,7 +897,7 @@ describe("Entity authorization", () => {
 
   it("rejects forbidden embedded create fields using root-relative permissions", async () => {
     await using fixture = await setup(({ can, cannot }) => {
-      can("create", "Document", ["notes.id", "notes.title", "notes.private"]);
+      can("create", "Document", ["notes", "notes.id", "notes.title", "notes.private"]);
       cannot("create", "Document", "notes.private", { state: "draft" });
     }, "rebac", `
       CREATE TABLE notes (
@@ -840,6 +934,27 @@ describe("Entity authorization", () => {
     expect(created).toMatchObject({ title: "Untitled", notes: [{ id: "note", title: "Allowed", private: "default" }] });
     expect((await db.query("SELECT document_id, title, private FROM notes WHERE id = 'note'")).rows)
       .toEqual([{ document_id: created.id, title: "Allowed", private: "default" }]);
+  });
+
+  it("requires collection permission when creating an aggregate with embedded records", async () => {
+    await using fixture = await setup(({ can }) => {
+      can("create", "Document", ["notes.id", "notes.title"]);
+    }, "rebac", `
+      CREATE TABLE notes (id text PRIMARY KEY, document_id text REFERENCES documents(id), title text);
+      COMMENT ON TABLE documents IS '@embed(notes as notes)';
+    `);
+    const { db, model, service } = fixture;
+    const foreignKey = model.getEntityTypeOrThrow("Document").embeddings![0].foreignKeys[0];
+    await expect(service.save("Document", {
+      action: "create",
+      children: [{ field: "notes", foreignKey, operations: [{
+        action: "create",
+        data: { id: "note", title: "Allowed" },
+      }] }],
+    })).rejects.toMatchObject({ status: 403, message: "Create denied." });
+    expect((await db.query("SELECT id FROM documents ORDER BY id")).rows)
+      .toEqual([{ id: "allowed" }, { id: "blocked" }]);
+    expect((await db.query("SELECT * FROM notes")).rows).toEqual([]);
   });
 
   it("checks inserted defaults and trigger results, rolling back denied inserts", async () => {
@@ -953,4 +1068,27 @@ describe("Entity authorization", () => {
     expect((await fixture.db.query("SELECT tenant FROM documents WHERE id = 'allowed'")).rows)
       .toEqual([{ tenant: "a" }]);
   });
+
+  async function setupNotes(field: string) {
+    const fixture = await setup(({ can }) => {
+      can("read", "Document");
+      can("update", "Document", field);
+    }, "rebac", `
+      CREATE TABLE notes (
+        id text PRIMARY KEY DEFAULT gen_random_uuid()::text,
+        document_id text REFERENCES documents(id), title text DEFAULT 'Default'
+      );
+      COMMENT ON TABLE documents IS '@embed(notes as notes)';
+      INSERT INTO notes VALUES ('existing', 'allowed', 'Original');
+    `);
+    const foreignKey = fixture.model.getEntityTypeOrThrow("Document").embeddings![0].foreignKeys[0];
+    return {
+      ...fixture,
+      save: (...operations: EmbeddedEntitySaveInstruction[]) => fixture.service.save("Document", {
+        action: "update",
+        key: { id: "allowed" },
+        children: [{ field: "notes", foreignKey, operations }],
+      }),
+    };
+  }
 });

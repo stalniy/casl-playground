@@ -733,7 +733,8 @@ export class DynamicApp extends LitElement {
   #embeddedSections(node: FormNode, path = "", readOnlyReason?: string): TemplateResult[] {
     const root = this.#form!.root;
     return node.sections.map((section, index) => {
-      const childPath = `${path}${section.field}.`;
+      const collectionPath = `${path}${section.field}`;
+      const childPath = `${collectionPath}.`;
       const unreadableLink = !!root.row && (
         section.fk.targetColumns.some(field => (node.row && !Object.hasOwn(node.row, field))
           || !this.#can("read", root.entity, root.row, `${path}${field}`))
@@ -743,6 +744,10 @@ export class DynamicApp extends LitElement {
       );
       const sectionReadOnlyReason = readOnlyReason
         ?? (unreadableLink ? "Read-only: Relationship key is restricted." : undefined);
+      const collectionReadOnlyReason = this.#can(root.row ? "update" : "create", root.entity, root.row, collectionPath)
+        ? undefined
+        : "Read-only: Collection permission denied.";
+      const addReadOnlyReason = sectionReadOnlyReason ?? collectionReadOnlyReason;
       const heading = `section-${node.id}-${index}`;
       const members = section.field === "members" && section.child.table === "project_memberships";
       const title = members ? "Members" : section.field;
@@ -755,8 +760,8 @@ export class DynamicApp extends LitElement {
             <button
               class="btn embedded-add"
               type="button"
-              ?disabled=${!this.#formEditable || !!sectionReadOnlyReason}
-              title=${sectionReadOnlyReason ?? nothing}
+              ?disabled=${!this.#formEditable || !!addReadOnlyReason}
+              title=${addReadOnlyReason ?? nothing}
               @click=${() => {
                 const child = this.#form!.add(node, section);
                 this.requestUpdate();
@@ -773,14 +778,25 @@ export class DynamicApp extends LitElement {
               child.row![field] == null || !this.#can("read", root.entity, root.row, `${childPath}${field}`));
             const childReadOnlyReason = sectionReadOnlyReason
               ?? (unreadableKey ? "Read-only: Primary key is restricted." : undefined);
-            return this.#embeddedRecord(child, childPath, childReadOnlyReason);
+            return this.#embeddedRecord(
+              child,
+              childPath,
+              childReadOnlyReason,
+              collectionReadOnlyReason,
+            );
           })}
         </section>`;
     });
   }
 
-  #embeddedRecord(child: FormNode, path: string, readOnlyReason?: string) {
+  #embeddedRecord(
+    child: FormNode,
+    path: string,
+    readOnlyReason?: string,
+    collectionReadOnlyReason?: string,
+  ) {
     const fields = this.#fields(child, path, readOnlyReason);
+    const removeReadOnlyReason = readOnlyReason ?? collectionReadOnlyReason;
     const ordered = [
       ...fields.filter(field => field.relation),
       ...fields.filter(field => !field.relation && field.editable && field.enum),
@@ -810,8 +826,8 @@ export class DynamicApp extends LitElement {
                       this.requestUpdate();
                     }}>${icon("chevronRight")} Details</button>`
                 : nothing}
-              <button class="btn" type="button" ?disabled=${!!readOnlyReason}
-                title=${readOnlyReason ?? nothing} @click=${() => {
+              <button class="btn" type="button" ?disabled=${!!removeReadOnlyReason}
+                title=${removeReadOnlyReason ?? nothing} @click=${() => {
                   child.removed = true;
                   this.requestUpdate();
                   this.#focusRow(child, ".embedded-undo");

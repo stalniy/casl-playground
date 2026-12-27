@@ -76,10 +76,9 @@ export function entitiesService(
   }
 
   function permissions(entity: EntityType) {
-    const paths = entitySchema.getFieldPaths(entity);
     return {
-      read: fieldPermissions("read", entity, paths),
-      update: fieldPermissions("update", entity, paths),
+      read: fieldPermissions("read", entity),
+      update: fieldPermissions("update", entity, entitySchema.getFieldPaths(entity, true)),
       delete: { allowed: auth.accessibleBy(ability, "delete").ofType(entity.name) },
     };
   }

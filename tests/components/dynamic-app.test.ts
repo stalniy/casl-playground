@@ -195,6 +195,43 @@ describe(DynamicApp.name, () => {
     const dialog = fixture.screen.getByRole("dialog");
     await expect.element(dialog.getByRole("textbox", { name: "name" })).toBeVisible();
     await expect.element(dialog.getByRole("textbox", { name: "id" })).not.toBeInTheDocument();
+    await expect.element(dialog.getByRole("button", { name: "Add member" })).toBeDisabled();
+  });
+
+  it.each<{
+    fields: Record<string, boolean>;
+    disabled: { collection: boolean; role: boolean; nested: boolean };
+  }>([
+    { fields: { members: true }, disabled: { collection: false, role: true, nested: true } },
+    { fields: { "members.role": true }, disabled: { collection: true, role: false, nested: true } },
+    { fields: { "members": true, "members.role": true, "members.history": true }, disabled: { collection: false, role: false, nested: false } },
+    { fields: { "members": false, "members.role": true, "members.history": true }, disabled: { collection: true, role: false, nested: false } },
+  ])("uses row collection permissions for Add and Remove independently of field edits ($fields)", async ({ fields, disabled }) => {
+    using fixture = setup(true);
+    const app = fixture.screen.container.querySelector<DynamicApp>("casl-dynamic-app")!;
+    const view = app.view!;
+    const project = { ...view.records.projects[0], $permissions: {
+      read: { allowed: true, defaultFieldAllowed: true, fields: {} },
+      update: { allowed: true, defaultFieldAllowed: false, fields },
+      delete: false,
+    } };
+    app.view = { ...view, records: { ...view.records, projects: [project] } };
+    await fixture.screen.getByRole("button", { name: "Edit Project" }).click();
+    const dialog = fixture.screen.getByRole("dialog");
+    const membership = dialog.getByRole("group", { name: "ProjectMembership fields", exact: true });
+    const add = dialog.getByRole("button", { name: "Add member", exact: true });
+    const remove = membership.getByRole("button", { name: "Remove", exact: true });
+    const roleField = membership.getByRole("combobox", { name: "role", exact: true });
+    const details = membership.getByRole("button", { name: "Details", exact: true });
+    expect((add.element() as HTMLButtonElement).disabled).toBe(disabled.collection);
+    expect((remove.element() as HTMLButtonElement).disabled).toBe(disabled.collection);
+    await details.click();
+    expect((roleField.element() as HTMLSelectElement).disabled).toBe(disabled.role);
+    const addHistory = dialog.getByRole("button", { name: "Add AuditEntry", exact: true });
+    const removeHistory = dialog.getByRole("group", { name: "AuditEntry fields", exact: true })
+      .getByRole("button", { name: "Remove", exact: true });
+    expect((addHistory.element() as HTMLButtonElement).disabled).toBe(disabled.nested);
+    expect((removeHistory.element() as HTMLButtonElement).disabled).toBe(disabled.nested);
   });
 
   it("locks embedded records when their relationship key is restricted", async () => {

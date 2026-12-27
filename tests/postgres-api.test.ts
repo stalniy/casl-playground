@@ -9,8 +9,81 @@ import { EntitySchema } from "../src/api/domain/entity-schema";
 import { PostgresSessions } from "../src/api/db/postgres-sessions";
 import { postgresDefaultSql, readonlyDefaultSql } from "../src/api/db/postgres-schema";
 import type { ExecutionTrace } from "../src/api/trace";
+import type { EmbeddedEntitySaveInstruction, EntityType } from "../src/app/domain";
 
 describe("PostgreSQL API", () => {
+  it("enforces conditional collection grants and denials atomically over HTTP", async () => {
+    const sessions = new PostgresSessions();
+    const api = createApi("/api", sessions);
+    const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
+    const request = (path: string, method = "GET", data?: unknown) => api.fetch(
+      new Request(`http://localhost/api${path}`, {
+        method,
+        headers: {
+          "x-playground-session": "collection-permissions",
+          "x-playground-scenario": "rebac",
+          "x-playground-identity": "alice",
+          "content-type": "application/json",
+        },
+        ...(data === undefined ? {} : { body: JSON.stringify(data) }),
+      }),
+      { trace },
+    );
+    try {
+      const policy = await request("/ability", "PUT", { source: `
+        import { AbilityBuilder, createMongoAbility } from "@casl/ability";
+        export function rulesFor() {
+          const { can, cannot, build } = new AbilityBuilder(createMongoAbility);
+          can("read", "Project");
+          can("update", "Project", "name");
+          can("update", "Project", "members.*", { status: "active" });
+          cannot("update", "Project", "members", { tenantId: "tenant-1" });
+          can("update", "Project", "members", { id: "atlas" });
+          cannot("update", "Project", "members.role", { id: "atlas" });
+          return build();
+        }
+      ` });
+      expect(policy.status, await policy.clone().text()).toBe(200);
+      const model = await (await request("/model")).json() as { entities: EntityType[] };
+      const foreignKey = model.entities.find(entity => entity.name === "Project")!.embeddings![0].foreignKeys[0];
+      const get = async (id: string) => {
+        const response = await request(`/entities/Project/${encodeURIComponent(JSON.stringify({ id }))}`);
+        expect(response.status).toBe(200);
+        return response.json();
+      };
+      const save = (id: string, operations: EmbeddedEntitySaveInstruction[], name?: string) => request("/entities/Project", "PUT", {
+        action: "update",
+        key: { id },
+        ...(name ? { data: { name } } : {}),
+        children: [{ field: "members", foreignKey, operations }],
+      });
+      const atlas = await get("atlas");
+      const beacon = await get("beacon");
+      expect(atlas.$permissions.update.fields).toMatchObject({ "members": true, "members.role": false });
+      expect(beacon.$permissions.update.fields).toMatchObject({ "members": false, "members.role": true });
+      const add = { action: "create" as const, data: { userId: "eli" } };
+      const edit = { action: "update" as const, key: { userId: "alice", projectId: "atlas" }, data: { role: "viewer" } };
+      expect((await save("atlas", [add, edit], "Denied name")).status).toBe(403);
+      expect(await get("atlas")).toEqual(atlas);
+      expect((await save("atlas", [{ ...add, data: { ...add.data, role: "viewer" } }])).status).toBe(403);
+      expect((await save("beacon", [{ action: "delete", key: { userId: "maya", projectId: "beacon" } }], "Denied name")).status).toBe(403);
+      expect(await get("beacon")).toEqual(beacon);
+      expect((await save("studio", [add])).status).toBe(403);
+      const added = await save("atlas", [add]);
+      expect(added.status, await added.clone().text()).toBe(200);
+      expect((await added.json()).members).toEqual(expect.arrayContaining([expect.objectContaining({ userId: "eli" })]));
+      const removed = await save("atlas", [{ action: "delete", key: { userId: "eli", projectId: "atlas" } }]);
+      expect(removed.status, await removed.clone().text()).toBe(200);
+      expect((await removed.json()).members).toEqual(atlas.members);
+      const updated = await save("beacon", [{ action: "update", key: { userId: "maya", projectId: "beacon" }, data: { role: "viewer" } }]);
+      expect(updated.status, await updated.clone().text()).toBe(200);
+      expect((await updated.json()).members).toEqual([expect.objectContaining({ role: "viewer" })]);
+    }
+    finally {
+      await sessions.close();
+    }
+  });
+
   it("filters single embedded records and preserves readable null embeddings", async () => {
     const column = (name: string) => ({
       name,
