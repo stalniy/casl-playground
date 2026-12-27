@@ -1,4 +1,4 @@
-import { HTTPException } from "hono/http-exception";
+import { failure, success, type DomainError, type Result } from "../result";
 import { z } from "zod";
 import type { Column, EntityType, Identity, Row, Value } from "../../app/domain";
 
@@ -27,7 +27,7 @@ export class EntitySchema {
 
   getEntityTypeOrThrow(name: string): EntityType {
     const entityType = this.getEntityType(name);
-    if (!entityType) throw new HTTPException(400, { message: "Unknown entity." });
+    if (!entityType) throw new Error("Unknown entity.");
     return entityType;
   }
 
@@ -110,27 +110,33 @@ export class EntitySchema {
     return this.#entityTypes;
   }
 
-  withBoundValues(entityType: EntityType, data: Row, user?: Identity): Row {
-    if (!entityType.bindings?.length) return data;
-    if (!user) throw new Error(`${entityType.name}: Field bindings require an acting user.`);
+  withBoundValues(entityType: EntityType, data: Row, user?: Identity): Result<Row, DomainError> {
+    if (!entityType.bindings?.length) return success(data);
+    if (!user) return failure("invalid", `${entityType.name}: Field bindings require an acting user.`);
     const values = Object.create(null);
     for (const binding of entityType.bindings) {
       values[binding.column] = user[binding.userField];
     }
-    assertUnchangedBindings(entityType, values, data);
-    return { ...data, ...values };
+    const unchanged = validateUnchangedBindings(entityType, values, data);
+    if (!unchanged.ok) return unchanged;
+    return success({ ...data, ...values });
   }
 }
 
-export function assertUnchangedBindings(entityType: EntityType, expected: Row, data: Row) {
+export function hasRecordKey(entityType: EntityType, key: Row) {
+  return entityType.key.every(field => key[field] != null);
+}
+
+export function validateUnchangedBindings(entityType: EntityType, expected: Row, data: Row) {
   for (const { column } of entityType.bindings ?? []) {
     if (column in data && expected[column] !== data[column]) {
-      throw new Error(`${entityType.name}: Bound field "${column}" cannot be changed.`);
+      return failure("invalid", `${entityType.name}: Bound field "${column}" cannot be changed.`);
     }
   }
+  return success(undefined);
 }
 
-export function assertUnchangedKeys(
+export function validateUnchangedKeys(
   entityType: EntityType,
   current: Row,
   data: Row,
@@ -138,9 +144,10 @@ export function assertUnchangedKeys(
 ) {
   for (const field of immutableFields(entityType, embedded)) {
     if (field in data && !sameKeyValue(data[field], current[field])) {
-      throw new Error(`${entityType.name}: ${embedded ? "Embedded primary and foreign keys" : "Primary keys"} cannot be changed.`);
+      return failure("invalid", `${entityType.name}: ${embedded ? "Embedded primary and foreign keys" : "Primary keys"} cannot be changed.`);
     }
   }
+  return success(undefined);
 }
 
 function immutableFields(entityType: EntityType, embedded: boolean) {

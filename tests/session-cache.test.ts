@@ -1,3 +1,4 @@
+import { resultValue } from "./result-value";
 import { describe, expect, it, vi } from "vitest";
 import { createApi } from "../src/api/createApi";
 import { PostgresSessions } from "../src/api/db/postgres-sessions";
@@ -62,7 +63,7 @@ describe("Session cache", () => {
       evaluate.mockClear();
       await request("/entities/Project");
       expect(evaluate).not.toHaveBeenCalled();
-      await sessions.apply("cache", postgresDefaultSql, defaultSeeds);
+      resultValue(await sessions.apply("cache", postgresDefaultSql, defaultSeeds));
       introspect.mockClear();
       await request("/model");
       await request("/model");

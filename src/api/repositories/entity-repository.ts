@@ -2,10 +2,13 @@ import type { SaveEntityInstruction, EmbeddedEntitySaveInstruction, EntityType, 
 import type { DbAdapter } from "../db/createDbAdapter";
 import { quote } from "../db/postgres-schema";
 import {
-  assertUnchangedBindings,
-  assertUnchangedKeys,
+  hasRecordKey,
+  validateUnchangedBindings,
+  validateUnchangedKeys,
   type EntitySchema,
 } from "../domain/entity-schema";
+import { failure, success, type DomainError, type Result } from "../result";
+import { DATABASE_INPUT_ERRORS, invalidDatabaseInput } from "../db/input-error";
 
 export type RecordPredicate = (alias: string, offset: number) => {
   sql: string;
@@ -25,13 +28,6 @@ export type RowWithPermissions = Row & {
     fields: Record<string, boolean>;
   }>> & { delete?: boolean };
 };
-
-export class AggregateRootUnavailableError extends Error {
-  constructor(entityType: EntityType) {
-    super(`${entityType.name}: Record unavailable.`);
-    this.name = "AggregateRootUnavailableError";
-  }
-}
 
 export function entityRepository(db: DbAdapter, entitySchema: EntitySchema, user?: Identity) {
   return {
@@ -166,26 +162,42 @@ export function entityRepository(db: DbAdapter, entitySchema: EntitySchema, user
       createInstruction: CreateEntityInstruction,
       where?: RecordPredicate,
       fieldPredicates: RecordPredicate[] = [],
-    ): Promise<Row> {
+    ): Promise<Result<Row, DomainError>> {
       return db.transaction(async (dbInTx) => {
-        validateSaveEntityInstruction(entitySchema, entityType, createInstruction);
+        const validation = validateSaveEntityInstruction(
+          entitySchema,
+          entityType,
+          createInstruction,
+        );
+        if (!validation.ok) return validation;
         const records = entityRepository(dbInTx, entitySchema, user);
         const supplied = entitySchema.withBoundValues(
           entityType,
           createInstruction.data ?? {},
           user,
         );
+        if (!supplied.ok) return supplied;
         const insertWhere = combinePredicates(where, fieldPredicates);
-        const created = await records.create(entityType, supplied, insertWhere);
+        const created = await records.create(entityType, supplied.value, insertWhere);
         const root = created && await records.find(entityType, created, where);
-        if (!root) throw new AggregateRootUnavailableError(entityType);
-        assertUnchangedBindings(entityType, supplied, root);
-        await saveChildren(records, entitySchema, entityType, root, createInstruction, user);
+        if (!root) return failure("denied", `${entityType.name}: Record unavailable.`);
+        const bindings = validateUnchangedBindings(entityType, supplied.value, root);
+        if (!bindings.ok) return bindings;
+        const children = await saveChildren(
+          records,
+          entitySchema,
+          entityType,
+          root,
+          createInstruction,
+          user,
+        );
+        if (!children.ok) return children;
         const saved = await records.find(entityType, root);
-        if (!saved) throw new Error(`${entityType.name}: Record unavailable.`);
-        assertUnchangedBindings(entityType, supplied, saved);
-        return saved;
-      });
+        if (!saved) return failure("invalid", `${entityType.name}: Record unavailable.`);
+        const finalBindings = validateUnchangedBindings(entityType, supplied.value, saved);
+        if (!finalBindings.ok) return finalBindings;
+        return success(saved);
+      }).catch(error => invalidDatabaseInput(error, DATABASE_INPUT_ERRORS.dataChange));
     },
 
     async updateAggregateRoot(
@@ -193,32 +205,38 @@ export function entityRepository(db: DbAdapter, entitySchema: EntitySchema, user
       draft: SaveEntityInstruction,
       where?: RecordPredicate,
       fieldPredicates: RecordPredicate[] = [],
-    ): Promise<Row> {
-      return db.transaction(async (dbInTx) => {
-        if (draft.action !== "update") throw new Error("Expected an update draft.");
-        validateSaveEntityInstruction(entitySchema, entityType, draft);
+    ): Promise<Result<Row, DomainError>> {
+      return await db.transaction(async (dbInTx) => {
+        if (draft.action !== "update") return failure("invalid", "Expected an update draft.");
+        const validation = validateSaveEntityInstruction(entitySchema, entityType, draft);
+        if (!validation.ok) return validation;
         const records = entityRepository(dbInTx, entitySchema, user);
         const updateWhere = combinePredicates(where, fieldPredicates);
         const current = await records.find(entityType, draft.key, updateWhere);
-        if (!current) throw new AggregateRootUnavailableError(entityType);
-        assertUnchangedKeys(entityType, current, draft.data ?? {}, false);
-        assertUnchangedBindings(entityType, current, draft.data ?? {});
-        const data = entitySchema.getUpdateSchema(entityType, false).parse(draft.data ?? {}) as Row;
+        if (!current) return failure("denied", `${entityType.name}: Record unavailable.`);
+        const keys = validateUnchangedKeys(entityType, current, draft.data ?? {}, false);
+        if (!keys.ok) return keys;
+        const bindings = validateUnchangedBindings(entityType, current, draft.data ?? {});
+        if (!bindings.ok) return bindings;
+        const data = entitySchema.getUpdateSchema(entityType, false)
+          .parse(draft.data ?? {}) as Row;
         const updated = await records.update(entityType, current, data, updateWhere);
         const root = Object.keys(data).length && updated
           ? await records.find(entityType, updated, where)
           : updated;
-        if (!root) {
-          throw new AggregateRootUnavailableError(entityType);
-        }
-        assertUnchangedKeys(entityType, current, root, false);
-        assertUnchangedBindings(entityType, current, root);
-        await saveChildren(records, entitySchema, entityType, root, draft, user);
+        if (!root) return failure("denied", `${entityType.name}: Record unavailable.`);
+        const updatedKeys = validateUnchangedKeys(entityType, current, root, false);
+        if (!updatedKeys.ok) return updatedKeys;
+        const updatedBindings = validateUnchangedBindings(entityType, current, root);
+        if (!updatedBindings.ok) return updatedBindings;
+        const children = await saveChildren(records, entitySchema, entityType, root, draft, user);
+        if (!children.ok) return children;
         const saved = await records.find(entityType, root);
-        if (!saved) throw new Error(`${entityType.name}: Record unavailable.`);
-        assertUnchangedBindings(entityType, current, saved);
-        return saved;
-      });
+        if (!saved) return failure("invalid", `${entityType.name}: Record unavailable.`);
+        const finalBindings = validateUnchangedBindings(entityType, current, saved);
+        if (!finalBindings.ok) return finalBindings;
+        return success(saved);
+      }).catch(error => invalidDatabaseInput(error, DATABASE_INPUT_ERRORS.dataChange));
     },
   };
 }
@@ -333,9 +351,8 @@ function resolveEmbeddedOperations(
   entityType: EntityType,
   draft: SaveEntityInstruction,
 ) {
-  if (!draft.children) return [];
-
-  return draft.children.map((childDraft) => {
+  const operations = [];
+  for (const childDraft of draft.children ?? []) {
     const embedding = entityType.embeddings?.find(item =>
       item.field === childDraft.field && item.foreignKeys.includes(childDraft.foreignKey));
     const child = embedding
@@ -344,31 +361,38 @@ function resolveEmbeddedOperations(
     const fk = child?.foreignKeys.find(item =>
       item.id === childDraft.foreignKey && item.target === entityType.table);
     if (!child || !fk) {
-      throw new Error(`Invalid embedding for field ${childDraft.field} with foreign key ${childDraft.foreignKey} on ${entityType.name}.`);
+      return failure("invalid", `Invalid embedding for field ${childDraft.field} with foreign key ${childDraft.foreignKey} on ${entityType.name}.`);
     }
-    return { child, fk, operations: childDraft.operations };
-  });
+    operations.push({ child, fk, operations: childDraft.operations });
+  }
+  return success(operations);
 }
 
 function validateSaveEntityInstruction(
   entitySchema: EntitySchema,
   entityType: EntityType,
   draft: EmbeddedEntitySaveInstruction,
-) {
-  if (draft.action !== "create") keyWhere(entityType, draft.key);
-  if (draft.action === "delete") return;
+): Result<void, DomainError> {
+  if (draft.action !== "create" && !hasRecordKey(entityType, draft.key)) {
+    return failure("invalid", "Missing record key.");
+  }
+  if (draft.action === "delete") return success(undefined);
   const result = entitySchema.getValidationSchema(entityType).safeParse(draft.data ?? {});
   if (!result.success) {
-    throw new Error(`${entityType.name}: ${result.error.issues.map(issue => issue.message).join(", ")}`);
+    return failure("invalid", `${entityType.name}: ${result.error.issues.map(issue => issue.message).join(", ")}`);
   }
-  for (const { child, operations } of resolveEmbeddedOperations(entitySchema, entityType, draft)) {
+  const children = resolveEmbeddedOperations(entitySchema, entityType, draft);
+  if (!children.ok) return children;
+  for (const { child, operations } of children.value) {
     for (const operation of operations) {
       if (draft.action === "create" && operation.action !== "create") {
-        throw new Error("New records can only contain new embedded records.");
+        return failure("invalid", "New records can only contain new embedded records.");
       }
-      validateSaveEntityInstruction(entitySchema, child, operation);
+      const validation = validateSaveEntityInstruction(entitySchema, child, operation);
+      if (!validation.ok) return validation;
     }
   }
+  return success(undefined);
 }
 
 async function saveChildren(
@@ -378,9 +402,10 @@ async function saveChildren(
   parent: Row,
   draft: SaveEntityInstruction,
   user?: Identity,
-) {
+): Promise<Result<void, DomainError>> {
   const children = resolveEmbeddedOperations(entitySchema, entityType, draft);
-  for (const { child, fk, operations } of children) {
+  if (!children.ok) return children;
+  for (const { child, fk, operations } of children.value) {
     const values = fk.targetColumns.map(column => parent[column]);
     const link: RecordPredicate = (alias, offset) => ({
       sql: fk.columns.map((column, i) =>
@@ -388,10 +413,10 @@ async function saveChildren(
       params: values,
     });
     for (const operation of operations) {
-      const unavailable = () => new Error(`${child.name}: Record unavailable.`);
-      if (values.some(value => value == null)) throw unavailable();
+      const unavailable = () => failure("invalid", `${child.name}: Record unavailable.`);
+      if (values.some(value => value == null)) return unavailable();
       if (operation.action === "delete") {
-        if (!await repo.remove(child, operation.key, link)) throw unavailable();
+        if (!await repo.remove(child, operation.key, link)) return unavailable();
         continue;
       }
       let row: Row | undefined;
@@ -399,33 +424,43 @@ async function saveChildren(
       let expected: Row;
       if (operation.action === "create") {
         const supplied = entitySchema.withBoundValues(child, operation.data ?? {}, user);
+        if (!supplied.ok) return supplied;
         const parentValues = Object.fromEntries(fk.columns.map((column, i) => [column, values[i]]));
-        assertUnchangedBindings(child, supplied, parentValues);
-        const data = { ...supplied, ...parentValues };
+        const bindings = validateUnchangedBindings(child, supplied.value, parentValues);
+        if (!bindings.ok) return bindings;
+        const data = { ...supplied.value, ...parentValues };
         expected = data;
         row = await repo.create(child, data, link);
       }
       else {
         current = await repo.find(child, operation.key, link);
-        if (!current) throw unavailable();
+        if (!current) return unavailable();
         expected = current;
-        assertUnchangedKeys(child, current, operation.data ?? {}, true);
-        assertUnchangedBindings(child, current, operation.data ?? {});
+        const keys = validateUnchangedKeys(child, current, operation.data ?? {}, true);
+        if (!keys.ok) return keys;
+        const bindings = validateUnchangedBindings(child, current, operation.data ?? {});
+        if (!bindings.ok) return bindings;
         const data = entitySchema.getUpdateSchema(child, true).parse(operation.data ?? {}) as Row;
         row = await repo.update(child, current, data, link);
       }
-      if (!row) throw unavailable();
+      if (!row) return unavailable();
       const linked = await repo.find(child, row, link);
-      if (!linked) throw unavailable();
-      if (current) assertUnchangedKeys(child, current, linked, true);
-      assertUnchangedBindings(child, expected, linked);
-      await saveChildren(repo, entitySchema, child, linked, operation, user);
+      if (!linked) return unavailable();
+      if (current) {
+        const keys = validateUnchangedKeys(child, current, linked, true);
+        if (!keys.ok) return keys;
+      }
+      const bindings = validateUnchangedBindings(child, expected, linked);
+      if (!bindings.ok) return bindings;
+      const nested = await saveChildren(repo, entitySchema, child, linked, operation, user);
+      if (!nested.ok) return nested;
     }
   }
+  return success(undefined);
 }
 
 function keyWhere(entity: EntityType, key: Row, alias = entity.table, offset = 0) {
-  if (entity.key.some(field => key[field] === undefined || key[field] === null)) {
+  if (!hasRecordKey(entity, key)) {
     throw new Error("Missing record key.");
   }
   return {

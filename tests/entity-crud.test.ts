@@ -1,3 +1,4 @@
+import { resultValue } from "./result-value";
 import { AbilityBuilder, createMongoAbility } from "@casl/ability";
 import { describe, expect, it } from "vitest";
 import { defaultSeeds } from "../src/api/services/seeds/default-data";
@@ -20,8 +21,8 @@ CREATE TABLE children (id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text, name
   };
 
   async function setup() {
-    const db = await createPostgresDb(schema, seeds);
-    const model = await findEntitySchema(db);
+    const db = resultValue(await createPostgresDb(schema, seeds));
+    const model = resultValue(await findEntitySchema(db));
     const trace: ExecutionTrace = { steps: [], sql: [], authorization: [] };
     const adapter = createDbAdapter(db, trace);
     const use = () => {
@@ -43,7 +44,7 @@ CREATE TABLE children (id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text, name
     const fixture = await setup();
     try {
       await expect(fixture.use().save("children", { action: "update", key: { id: "a" }, data: { id: "new", name: "Changed" } }))
-        .rejects.toMatchObject({ status: 400 });
+        .resolves.toMatchObject({ ok: false, error: { kind: "invalid" } });
       expect((await fixture.db.query("SELECT id, name FROM children WHERE id = 'a'")).rows)
         .toEqual([{ id: "a", name: "A" }]);
     }
@@ -53,12 +54,12 @@ CREATE TABLE children (id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text, name
   it("returns a database-generated id on create and accepts an explicit id", async () => {
     const fixture = await setup();
     try {
-      const generated = await fixture.use().save("children", { action: "create", data: { name: "Generated" } });
+      const generated = resultValue(await fixture.use().save("children", { action: "create", data: { name: "Generated" } }));
       expect(generated.id).toMatch(/^[a-f0-9-]{36}$/);
-      expect(await fixture.use().save("children", { action: "create", data: { id: "named", name: "Named" } }))
+      expect(resultValue(await fixture.use().save("children", { action: "create", data: { id: "named", name: "Named" } })))
         .toMatchObject({ id: "named" });
       await expect(fixture.use().save("children", { action: "create", data: { id: "named", name: "Duplicate" } }))
-        .rejects.toMatchObject({ status: 400 });
+        .resolves.toMatchObject({ ok: false, error: { kind: "invalid" } });
     }
     finally { await fixture.db.close(); }
   });

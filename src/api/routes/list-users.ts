@@ -1,12 +1,14 @@
 import type { UseSession } from "../session";
 import type { Api } from "../context";
+import { success } from "../result";
+import { respondWithResult } from "./respond-with-result";
 
 export function registerListUsers(app: Api, use: UseSession) {
-  app.get("/users", async c => c.json(await use(c, async ({ users }) => {
+  app.get("/users", respondWithResult(c => use(c, async ({ users }) => {
     const list = await users.list();
-    return {
+    return success({
       users: list,
       tenants: [...new Set(list.map(user => user.tenantId))],
-    };
+    });
   })));
 }

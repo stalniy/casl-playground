@@ -1,3 +1,4 @@
+import { resultValue } from "./result-value";
 import { describe, expect, it } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 import { createApi } from "../src/api/createApi";
@@ -49,7 +50,7 @@ describe("Embedding model API", () => {
     const restored = await PGlite.create();
     try {
       await restored.exec(exported);
-      expect((await findEntitySchema(restored)).getEntityTypes().find(entity => entity.table === "projects")?.comment)
+      expect((resultValue(await findEntitySchema(restored))).getEntityTypes().find(entity => entity.table === "projects")?.comment)
         .toBe("Description @embed(project_memberships as members, notes as notes)");
     }
     finally {

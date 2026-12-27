@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
-import { HTTPException } from "hono/http-exception";
+import { failure, success } from "../src/api/result";
 import { readResponse } from "../src/app/client";
 import { createApi } from "../src/api/createApi";
 import { registerEntities } from "../src/api/routes/entities";
@@ -84,6 +84,124 @@ describe("PostgreSQL API", () => {
     }
   });
 
+  it("returns validation errors for incomplete record keys and foreign-key-blocked deletions", async () => {
+    const sessions = new PostgresSessions();
+    const api = createApi("/api", sessions);
+    const request = (path: string, method = "GET", data?: unknown) => api.fetch(
+      new Request(`http://localhost/api${path}`, {
+        method,
+        headers: {
+          "x-playground-session": "invalid-key",
+          "x-playground-scenario": "abac",
+          "x-playground-identity": "eli",
+          "content-type": "application/json",
+        },
+        ...(data === undefined ? {} : { body: JSON.stringify(data) }),
+      }),
+      { trace: { sql: [], steps: [], authorization: [] } },
+    );
+    try {
+      const unknown = await request("/entities/Unknown");
+      expect(unknown.status).toBe(400);
+      expect(await unknown.json()).toEqual({ error: "Unknown entity.", kind: "invalid" });
+      for (const method of ["GET", "DELETE"]) {
+        const missing = await request(`/entities/Workspace/${encodeURIComponent("{}")}`, method);
+        expect(missing.status).toBe(400);
+        expect(await missing.json()).toEqual({ error: "Missing record key.", kind: "invalid" });
+      }
+      const missingUpdate = await request("/entities/Workspace", "PUT", { action: "update", key: {} });
+      expect(missingUpdate.status).toBe(400);
+      expect(await missingUpdate.json()).toEqual({ error: "Missing record key.", kind: "invalid" });
+      const absent = await request(`/entities/Workspace/${encodeURIComponent(JSON.stringify({ id: "absent" }))}`, "DELETE");
+      expect(absent.status).toBe(404);
+      expect(await absent.json()).toEqual({ error: "Record not found.", kind: "not-found" });
+      const path = `/entities/Workspace/${encodeURIComponent(JSON.stringify({ id: "platform" }))}`;
+      const before = await (await request(path)).json();
+      const blocked = await request(path, "DELETE");
+      expect(blocked.status).toBe(400);
+      expect(await blocked.json()).toEqual({ error: expect.stringContaining("foreign key constraint"), kind: "invalid" });
+      expect(await (await request(path)).json()).toEqual(before);
+      await sessions.use("invalid-key", async (tx) => {
+        await tx.exec(`ALTER TABLE projects ALTER CONSTRAINT "projects_workspaceId_fkey" DEFERRABLE INITIALLY DEFERRED`);
+      });
+      const deferred = await request(path, "DELETE");
+      expect(deferred.status).toBe(400);
+      expect(await deferred.json()).toEqual({ error: expect.stringContaining("foreign key constraint"), kind: "invalid" });
+      expect(await (await request(path)).json()).toEqual(before);
+    }
+    finally {
+      await sessions.close();
+    }
+  });
+
+  it("returns 500 and rolls back an aggregate when an unexpected database error occurs", async () => {
+    const sessions = new PostgresSessions();
+    const api = createApi("/api", sessions);
+    const request = (path: string, method = "GET", data?: unknown) => api.fetch(
+      new Request(`http://localhost/api${path}`, {
+        method,
+        headers: {
+          "x-playground-session": "unexpected-save",
+          "x-playground-scenario": "abac",
+          "x-playground-identity": "eli",
+          "content-type": "application/json",
+        },
+        ...(data === undefined ? {} : { body: JSON.stringify(data) }),
+      }),
+      { trace: { sql: [], steps: [], authorization: [] } },
+    );
+    try {
+      await sessions.use("unexpected-save", async (tx) => {
+        await tx.exec(`
+          CREATE FUNCTION fail_membership() RETURNS trigger LANGUAGE plpgsql AS $$
+          BEGIN
+            RAISE EXCEPTION 'Unexpected membership error' USING ERRCODE = 'XX000';
+          END;
+          $$;
+          CREATE TRIGGER fail_membership BEFORE INSERT ON project_memberships
+          FOR EACH ROW EXECUTE FUNCTION fail_membership();
+        `);
+      });
+      const model = await (await request("/model")).json() as { entities: EntityType[] };
+      const foreignKey = model.entities.find(entity => entity.name === "Project")!.embeddings![0].foreignKeys[0];
+      const path = `/entities/Project/${encodeURIComponent(JSON.stringify({ id: "atlas" }))}`;
+      const before = await (await request(path)).json();
+      const failed = await request("/entities/Project", "PUT", {
+        action: "update",
+        key: { id: "atlas" },
+        data: { name: "Must roll back" },
+        children: [{ field: "members", foreignKey, operations: [
+          { action: "create", data: { userId: "eli" } },
+        ] }],
+      });
+      expect(failed.status).toBe(500);
+      expect(await failed.json()).toEqual({
+        error: "Playground database request failed. Unexpected membership error",
+      });
+      expect(await (await request(path)).json()).toEqual(before);
+    }
+    finally {
+      await sessions.close();
+    }
+  });
+
+  it.each([new Error("Database unavailable"), "Database unavailable"])("returns 500 when a model application fails unexpectedly: %s", async (error) => {
+    const sessions = new PostgresSessions(vi.fn().mockRejectedValue(error));
+    const api = createApi("/api", sessions);
+    const response = await api.fetch(new Request("http://localhost/api/model", {
+      method: "PUT",
+      headers: {
+        "x-playground-session": "unexpected-model",
+        "x-playground-scenario": "abac",
+        "x-playground-identity": "eli",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ sql: postgresDefaultSql, seeds: {} }),
+    }), { trace: { sql: [], steps: [], authorization: [] } });
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ error: "Playground database request failed. Database unavailable" });
+  });
+
   it("filters single embedded records and preserves readable null embeddings", async () => {
     const column = (name: string) => ({
       name,
@@ -128,7 +246,7 @@ describe("PostgreSQL API", () => {
     const api = new Hono<Environment>();
     registerEntities(api, async (_, work) => work({
       entitySchema,
-      entities: { list: async () => rows },
+      entities: { list: async () => success(rows) },
     } as unknown as Parameters<typeof work>[0]));
     const response = await api.request("/entities/Project");
     expect(response.status).toBe(200);
@@ -141,15 +259,20 @@ describe("PostgreSQL API", () => {
 
   it("validates action-specific keys for root and embedded save operations", async () => {
     const api = new Hono<Environment>();
-    const useAuthorized = vi.fn(async (): Promise<never> => {
-      throw new HTTPException(403);
-    });
+    const useAuthorized = vi.fn(async () => failure("denied", "Forbidden"));
     registerEntities(api, useAuthorized);
     const save = (draft: unknown) => api.request("/entities/Project", {
       method: "PUT",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(draft),
     });
+    const malformed = await api.request("/entities/Project", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: "{",
+    });
+    expect(malformed.status).toBe(400);
+    expect(await malformed.json()).toEqual({ error: "Expected a JSON body.", kind: "invalid" });
     const deletion = { action: "delete", key: { id: "atlas" } };
     expect((await save(deletion)).status).toBe(400);
     for (const invalid of [{ action: "create", key: { id: "atlas" } }, { action: "update" }]) {
@@ -200,7 +323,7 @@ describe("PostgreSQL API", () => {
     const actingUserPath = `/entities/users/${encodeURIComponent(JSON.stringify({ id: "eli" }))}`;
     const protectedUser = await request(actingUserPath, "DELETE");
     expect(protectedUser.status).toBe(400);
-    expect(await protectedUser.json()).toEqual({ error: "Cannot delete the acting user." });
+    expect(await protectedUser.json()).toEqual({ error: "Cannot delete the acting user.", kind: "invalid" });
     expect((await request(actingUserPath)).status).toBe(200);
     expect(await (await request("/entities/users")).json()).toEqual(users);
     const directory = await request("/users", "GET", undefined, "unknown");
@@ -227,7 +350,7 @@ describe("PostgreSQL API", () => {
     for (const path of ["/entities/Project", "/database"]) {
       const unknownIdentity = await request(path, "GET", undefined, "unknown");
       expect(unknownIdentity.status).toBe(400);
-      expect(await unknownIdentity.json()).toEqual({ error: "Unknown simulated identity." });
+      expect(await unknownIdentity.json()).toEqual({ error: "Unknown simulated identity.", kind: "invalid" });
     }
     const created = await request("/entities/Workspace", "PUT", {
       action: "create",
@@ -296,7 +419,7 @@ describe("PostgreSQL API", () => {
     expect(afterExport.status, await afterExport.clone().text()).toBe(200);
     const deniedDelete = await request(`/entities/Workspace/${key}`, "DELETE", undefined, "maya");
     expect(deniedDelete.status).toBe(403);
-    expect(await deniedDelete.json()).toEqual({ error: "Delete denied." });
+    expect(await deniedDelete.json()).toEqual({ error: "Delete denied.", kind: "denied" });
     const deleted = await request(`/entities/Workspace/${key}`, "DELETE");
     expect(deleted.status).toBe(204);
     expect(await deleted.clone().text()).toBe("");

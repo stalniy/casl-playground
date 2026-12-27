@@ -2,6 +2,7 @@ import { PGlite, type Results, type Transaction } from "@electric-sql/pglite";
 import { pgDump } from "@electric-sql/pglite-tools/pg_dump";
 import type { ExecutionTrace, SqlTrace } from "../trace";
 import { Value } from "../../app/domain";
+import type { Result } from "../result";
 
 export function createDbAdapter(
   db: PGlite | Transaction,
@@ -31,14 +32,16 @@ export function createDbAdapter(
 
   const adapter: DbAdapter = {
     query,
-    async transaction<T>(work: (adapter: DbAdapter) => Promise<T>) {
+    async transaction<T, E>(work: (adapter: DbAdapter) => Promise<Result<T, E>>) {
       if ("rollback" in db) return work(adapter);
       try {
         const result = await db.transaction(async (tx) => {
           traceQuery("BEGIN");
-          return work(createDbAdapter(tx, trace, db));
+          const result = await work(createDbAdapter(tx, trace, db));
+          if (!result.ok) await tx.rollback();
+          return result;
         });
-        traceQuery("COMMIT");
+        traceQuery(result.ok ? "COMMIT" : "ROLLBACK");
         return result;
       }
       catch (error) {
@@ -81,7 +84,7 @@ export interface DbAdapter {
     sql: string,
     params?: unknown[],
   ): Promise<Results<T>>;
-  transaction<T>(work: (adapter: DbAdapter) => Promise<T>): Promise<T>;
+  transaction<T, E>(work: (adapter: DbAdapter) => Promise<Result<T, E>>): Promise<Result<T, E>>;
   dump(): Promise<string>;
 }
 

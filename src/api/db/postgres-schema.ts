@@ -1,21 +1,29 @@
 import { PGlite, type Transaction } from "@electric-sql/pglite";
+import { failure, success, type DomainError, type Result } from "../result";
+import { DATABASE_INPUT_ERRORS, invalidDatabaseInput } from "./input-error";
 
 export async function createPostgresDb(
   sql: string,
   seeds: Record<string, Record<string, unknown>[]>,
-): Promise<PGlite> {
+): Promise<Result<PGlite, DomainError>> {
   const db = await PGlite.create();
+  let initialized: Result<void, DomainError>;
   try {
-    await db.transaction(async (tx) => {
-      await initializePostgresDb(tx, sql, seeds);
+    initialized = await db.transaction(async (tx) => {
+      const result = await initializePostgresDb(tx, sql, seeds);
+      if (!result.ok) await tx.rollback();
+      return result;
     });
-
-    return db;
   }
   catch (error) {
     await db.close();
-    throw error;
+    return invalidDatabaseInput(error, DATABASE_INPUT_ERRORS.constraintViolation);
   }
+  if (!initialized.ok) {
+    await db.close();
+    return initialized;
+  }
+  return success(db);
 }
 
 export async function initializePostgresDb(
@@ -25,7 +33,12 @@ export async function initializePostgresDb(
 ) {
   await tx.exec(readonlyDefaultSql);
   const encoded = Array.from(new TextEncoder().encode(sql), byte => byte.toString(16).padStart(2, "0")).join("");
-  await tx.exec(`DO $$ BEGIN EXECUTE convert_from(decode('${encoded}', 'hex'), 'UTF8'); END $$`);
+  try {
+    await tx.exec(`DO $$ BEGIN EXECUTE convert_from(decode('${encoded}', 'hex'), 'UTF8'); END $$`);
+  }
+  catch (error) {
+    return invalidDatabaseInput(error, DATABASE_INPUT_ERRORS.modelSql);
+  }
   const ids = await tx.query<{
     table_name: string;
     data_type: string;
@@ -47,14 +60,16 @@ export async function initializePostgresDb(
       !["text", "character varying"].includes(id.data_type)
       || !id.column_default
     )
-      throw new Error(
-        `${id.table_name}.id must be text with a UUID-generating default.`,
-      );
-    const sample = (
-      await tx.query<{ first: string; second: string }>(
+      return failure("invalid", `${id.table_name}.id must be text with a UUID-generating default.`);
+    let sample: { first: string; second: string };
+    try {
+      sample = (await tx.query<{ first: string; second: string }>(
         `SELECT (${id.column_default})::text AS first, (${id.column_default})::text AS second`,
-      )
-    ).rows[0];
+      )).rows[0];
+    }
+    catch (error) {
+      return invalidDatabaseInput(error, DATABASE_INPUT_ERRORS.idDefaultExpression);
+    }
     const uuid
       = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     if (
@@ -62,19 +77,22 @@ export async function initializePostgresDb(
       || !uuid.test(sample.second)
       || sample.first === sample.second
     )
-      throw new Error(
-        `${id.table_name}.id must be text with a UUID-generating default.`,
-      );
+      return failure("invalid", `${id.table_name}.id must be text with a UUID-generating default.`);
   }
-  await tx.exec(`
+  try {
+    await tx.exec(`
     CREATE TABLE playground_model (id INTEGER PRIMARY KEY CHECK (id = 1), sql TEXT NOT NULL, seeds TEXT NOT NULL);
     CREATE TABLE playground_policy (scenario_id TEXT PRIMARY KEY, source TEXT NOT NULL);
   `);
-  await tx.query("INSERT INTO playground_model VALUES (1, $1, $2)", [
-    sql,
-    "{}",
-  ]);
-  await applySeeds(tx, seeds);
+    await tx.query("INSERT INTO playground_model VALUES (1, $1, $2)", [
+      sql,
+      "{}",
+    ]);
+  }
+  catch (error) {
+    return invalidDatabaseInput(error, DATABASE_INPUT_ERRORS.modelMetadata);
+  }
+  return applySeeds(tx, seeds);
 }
 
 export async function applySeeds(
@@ -104,12 +122,18 @@ export async function applySeeds(
         && typeof record[fields[index]] === "string"
           ? `$${index + 1}::text::bytea`
           : `$${index + 1}`);
-      await db.query(
-        `INSERT INTO ${quote(table)} (${names.map(quote).join(", ")}) VALUES (${placeholders.join(", ")})`,
-        Object.values(record),
-      );
+      try {
+        await db.query(
+          `INSERT INTO ${quote(table)} (${names.map(quote).join(", ")}) VALUES (${placeholders.join(", ")})`,
+          Object.values(record),
+        );
+      }
+      catch (error) {
+        return invalidDatabaseInput(error, DATABASE_INPUT_ERRORS.seedInsert);
+      }
     }
   }
+  return success(undefined);
 }
 
 export const quote = (value: string) => `"${value.replaceAll("\"", "\"\"")}"`;

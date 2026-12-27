@@ -1,3 +1,4 @@
+import { resultValue } from "./result-value";
 import { faker } from "@faker-js/faker/locale/en";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { generateSeeds } from "../src/api/services/seeds/generate-seeds";
@@ -17,9 +18,9 @@ describe("Seed generation", () => {
   });
 
   it("generates unique membership pairs that reference existing seed records", async () => {
-    const db = await createPostgresDb(postgresDefaultSql, {});
+    const db = resultValue(await createPostgresDb(postgresDefaultSql, {}));
     try {
-      const seeds = await generateSeeds(await findEntitySchema(db));
+      const seeds = resultValue(await generateSeeds(resultValue(await findEntitySchema(db))));
       const rows = seeds.project_memberships;
       expect(rows.length).toBeGreaterThanOrEqual(3);
       expect(new Set(rows.map(row => JSON.stringify([row.projectId, row.userId]))).size)
@@ -28,7 +29,7 @@ describe("Seed generation", () => {
         expect(seeds.projects.some(record => record.id === row.projectId)).toBe(true);
         expect(seeds.users.some(user => user.id === row.userId)).toBe(true);
       }
-      await applySeeds(db, seeds);
+      resultValue(await applySeeds(db, seeds));
       expect((await db.query("SELECT * FROM project_memberships")).rows)
         .toHaveLength(seeds.project_memberships.length);
     }
@@ -38,7 +39,7 @@ describe("Seed generation", () => {
   });
 
   it("limits rows to available primary and unique key combinations", async () => {
-    const db = await createPostgresDb(`
+    const db = resultValue(await createPostgresDb(`
       CREATE TYPE flag AS ENUM ('on', 'off');
       CREATE TABLE flags (code flag PRIMARY KEY);
       CREATE TABLE profiles (
@@ -46,16 +47,16 @@ describe("Seed generation", () => {
         alias TEXT NOT NULL UNIQUE DEFAULT 'profile',
         "userId" TEXT NOT NULL UNIQUE REFERENCES users(id)
       );
-    `, {});
+    `, {}));
     try {
-      const seeds = await generateSeeds(await findEntitySchema(db));
+      const seeds = resultValue(await generateSeeds(resultValue(await findEntitySchema(db))));
       expect(seeds.flags).toHaveLength(2);
       expect(new Set(seeds.flags.map(row => row.code))).toEqual(new Set(["on", "off"]));
       expect(seeds.profiles.length).toBeGreaterThanOrEqual(3);
       expect(seeds.profiles.length).toBeLessThanOrEqual(seeds.users.length);
       expect(new Set(seeds.profiles.map(row => row.userId)).size).toBe(seeds.profiles.length);
       expect(new Set(seeds.profiles.map(row => row.alias)).size).toBe(seeds.profiles.length);
-      await applySeeds(db, seeds);
+      resultValue(await applySeeds(db, seeds));
     }
     finally {
       await db.close();
@@ -63,7 +64,7 @@ describe("Seed generation", () => {
   });
 
   it("generates location codes, coordinates, and ordered dates regardless of column order", async () => {
-    const db = await createPostgresDb(`
+    const db = resultValue(await createPostgresDb(`
       CREATE TABLE events (
         id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
         updated TIMESTAMPTZ NOT NULL,
@@ -89,9 +90,9 @@ describe("Seed generation", () => {
         CHECK ("endDate" >= start_date),
         CHECK ("end" >= start)
       );
-    `, {});
+    `, {}));
     try {
-      const seeds = await generateSeeds(await findEntitySchema(db));
+      const seeds = resultValue(await generateSeeds(resultValue(await findEntitySchema(db))));
       const row = seeds.events[0];
       expect(row.country_code).toMatch(/^[A-Z]{2}$/);
       expect(row.countryCode).toMatch(/^[A-Z]{3}$/);
@@ -111,7 +112,7 @@ describe("Seed generation", () => {
       expect(timestamp("updated")).toBeLessThanOrEqual(Date.now());
       expect(timestamp("start")).toBeLessThanOrEqual(timestamp("end"));
       expect(timestamp("start_date")).toBeLessThanOrEqual(timestamp("endDate"));
-      await applySeeds(db, seeds);
+      resultValue(await applySeeds(db, seeds));
       expect((await db.query("SELECT id FROM events")).rows).toHaveLength(seeds.events.length);
     }
     finally {
@@ -120,7 +121,7 @@ describe("Seed generation", () => {
   });
 
   it("uses column names and SQL types to generate insertable samples", async () => {
-    const db = await createPostgresDb(`
+    const db = resultValue(await createPostgresDb(`
       ALTER TABLE users ADD COLUMN email TEXT NOT NULL;
       CREATE TABLE samples (
         id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
@@ -150,9 +151,9 @@ describe("Seed generation", () => {
         miscellaneous TEXT NOT NULL,
         server_default TEXT NOT NULL DEFAULT 'retained'
       );
-    `, {});
+    `, {}));
     try {
-      const seeds = await generateSeeds(await findEntitySchema(db));
+      const seeds = resultValue(await generateSeeds(resultValue(await findEntitySchema(db))));
       const row = seeds.samples[0];
       for (const user of seeds.users)
         expect(user.email).toMatch(/^[^\s@]+@[^\s@]+\.[^\s@]+$/);
@@ -170,7 +171,7 @@ describe("Seed generation", () => {
       expect(row.metadata).toHaveProperty("label");
       expect(["active", "archived"]).toContain(row.status);
       expect(row).not.toHaveProperty("server_default");
-      await applySeeds(db, JSON.parse(JSON.stringify(seeds)));
+      resultValue(await applySeeds(db, JSON.parse(JSON.stringify(seeds))));
       const stored = (await db.query("SELECT * FROM samples")).rows[0];
       expect(stored).toMatchObject({
         enabled: row.enabled,
@@ -187,7 +188,7 @@ describe("Seed generation", () => {
   });
 
   it("copies real keys for composite, defaulted, and self references", async () => {
-    const db = await createPostgresDb(`
+    const db = resultValue(await createPostgresDb(`
       CREATE TABLE parents (
         id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
         code TEXT NOT NULL DEFAULT 'server-code',
@@ -205,9 +206,9 @@ describe("Seed generation", () => {
         id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
         "parentId" TEXT NOT NULL REFERENCES nodes(id)
       );
-    `, {});
+    `, {}));
     try {
-      const seeds = await generateSeeds(await findEntitySchema(db));
+      const seeds = resultValue(await generateSeeds(resultValue(await findEntitySchema(db))));
       for (const child of seeds.children) {
         expect(seeds.parents.some(parent => parent.id === child.parentId)).toBe(true);
         expect(seeds.parents.some(parent =>
@@ -215,7 +216,7 @@ describe("Seed generation", () => {
       }
       for (const parent of seeds.parents) expect(parent.code).toEqual(expect.any(String));
       for (const node of seeds.nodes) expect(node.parentId).toBe(node.id);
-      await applySeeds(db, seeds);
+      resultValue(await applySeeds(db, seeds));
       expect((await db.query(`
         SELECT children.id FROM children
           JOIN parents owner ON children."parentId" = owner.id

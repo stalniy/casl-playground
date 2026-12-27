@@ -1,3 +1,4 @@
+import { resultValue } from "./result-value";
 import { AbilityBuilder, createMongoAbility } from "@casl/ability";
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -23,8 +24,8 @@ describe("Authorization", () => {
   let db: PGlite;
   let model: EntitySchema;
   beforeAll(async () => {
-    db = await createPostgresDb(postgresDefaultSql, defaultSeeds);
-    model = await findEntitySchema(db);
+    db = resultValue(await createPostgresDb(postgresDefaultSql, defaultSeeds));
+    model = resultValue(await findEntitySchema(db));
   });
   afterAll(() => db.close());
 
@@ -102,7 +103,7 @@ describe("Authorization", () => {
           const allowed = (action: Action, project: typeof projects[number]) =>
             inspectAbility(ability, scenario.id, action, "Project", project).allowed;
           const expected = projects.filter(project => allowed("read", project));
-          const actual = await service.list("Project");
+          const actual = resultValue(await service.list("Project"));
           expect(actual).toHaveLength(expected.length);
           expect(actual).toEqual(expect.arrayContaining(expected.map(project =>
             expect.objectContaining({
@@ -118,7 +119,7 @@ describe("Authorization", () => {
                 delete: allowed("delete", project),
               },
             }))));
-          await expect(service.list("ProjectMembership")).rejects.toMatchObject({ status: 400 });
+          await expect(service.list("ProjectMembership")).resolves.toMatchObject({ ok: false, error: { kind: "invalid" } });
           expect(trace.authorization).toHaveLength(4);
           expect(trace.authorization.every(check => check.subject === "Project")).toBe(true);
         }
