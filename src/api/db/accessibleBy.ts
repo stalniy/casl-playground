@@ -3,7 +3,7 @@ import { rulesToCondition } from "@casl/ability/extra";
 import { buildAnd, buildOr, CompoundCondition, type Condition } from "@ucast/core";
 import type { RelationMetadata } from "@ucast/sql";
 import { allInterpreters, createSqlInterpreter, pg } from "@ucast/sql";
-import type { Action, ResourceType, ScenarioId, Value } from "../../app/domain";
+import type { Action, EntityType, ResourceType, ScenarioId, Value } from "../../app/domain";
 import { ruleTarget } from "../../auth/enforcement";
 import { EntitySchema } from "../domain/entity-schema";
 import { quote } from "./postgres-schema";
@@ -57,12 +57,15 @@ export function accessibleBy(
   return { sql, params: params as Value[], ast, rules };
 }
 
+const RELATIONS_PER_TYPE = new WeakMap<EntityType, Record<string, RelationMetadata>>();
 function relationsFor(entitySchema: EntitySchema, type: string): Record<string, RelationMetadata> {
-  const entityType = entitySchema.getEntityType(type);
-  if (!entityType) throw new Error(`Unknown entity type "${type}".`);
+  const entityType = entitySchema.getEntityTypeOrThrow(type);
+  let relations = RELATIONS_PER_TYPE.get(entityType);
+  if (relations) return relations;
 
-  const relations: Record<string, RelationMetadata> = {};
-  for (const child of entitySchema.getEntityTypes())
+  relations = {};
+  const embeddedRelations: Record<string, RelationMetadata> = {};
+  for (const child of entitySchema.getEntityTypes()) {
     for (const fk of child.foreignKeys) {
       if (fk.target !== entityType.table) continue;
       const relation: RelationMetadata = {
@@ -76,6 +79,14 @@ function relationsFor(entitySchema: EntitySchema, type: string): Record<string, 
         ? child.table.slice(entityType.table.replace(/s$/, "").length + 1)
         : "";
       if (short) relations[short] = relation;
+      const embedding = entityType.embeddings?.find(item =>
+        item.table === child.table && item.foreignKeys.includes(fk.id));
+      if (embedding) embeddedRelations[embedding.field] = relation;
     }
+  }
+
+  Object.assign(relations, embeddedRelations);
+  RELATIONS_PER_TYPE.set(entityType, relations);
+
   return relations;
 }

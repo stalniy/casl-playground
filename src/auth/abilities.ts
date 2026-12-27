@@ -68,7 +68,7 @@ export const definitions: Record<ScenarioId, (user: Identity) => AnyAbility> = {
 
     can("update", "Project", {
       tenantId: user.tenantId,
-      memberships: {
+      members: {
         $elemMatch: { userId: user.id, role: "projectAdmin" },
       },
     });

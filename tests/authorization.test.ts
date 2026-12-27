@@ -18,7 +18,7 @@ import { findScenario, scenarios } from "../src/scenarios";
 describe("Authorization", () => {
   const projects = defaultSeeds.projects.map(project => ({
     ...project,
-    memberships: defaultSeeds.project_memberships.filter(member => member.projectId === project.id),
+    members: defaultSeeds.project_memberships.filter(member => member.projectId === project.id),
   }));
   let db: PGlite;
   let model: EntitySchema;
@@ -107,7 +107,7 @@ describe("Authorization", () => {
           expect(actual).toEqual(expect.arrayContaining(expected.map(project =>
             expect.objectContaining({
               id: project.id,
-              members: project.memberships,
+              members: project.members,
               $permissions: {
                 read: { allowed: true, defaultFieldAllowed: true, fields: {} },
                 update: {
