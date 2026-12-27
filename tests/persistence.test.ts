@@ -1,3 +1,4 @@
+import { resultValue } from "./result-value";
 import { describe, expect, it, vi } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 import { PostgresSessions } from "../src/api/db/postgres-sessions";
@@ -85,16 +86,16 @@ describe("Session persistence", () => {
         ...defaultSeeds,
         projects: defaultSeeds.projects.map(row => ({ ...row, name: "Applied" })),
       };
-      await sessions.apply("test", postgresDefaultSql, seeds, false);
+      resultValue(await sessions.apply("test", postgresDefaultSql, seeds, false));
       expect(await name(sessions)).toBe("Atlas API");
-      await sessions.apply("test", postgresDefaultSql, seeds);
+      resultValue(await sessions.apply("test", postgresDefaultSql, seeds));
       expect(await name(sessions)).toBe("Applied");
       await expect(sessions.apply("test", "COMMIT; CREATE TABLE example (code text primary key)", seeds))
-        .rejects.toThrow();
+        .resolves.toMatchObject({ ok: false });
       expect(await name(sessions)).toBe("Applied");
       const restarted = await storage.reload();
       expect(await name(restarted)).toBe("Applied");
-      await restarted.apply("unrelated", postgresDefaultSql, seeds);
+      resultValue(await restarted.apply("unrelated", postgresDefaultSql, seeds));
       await restarted.resetAll("test");
       expect(await name(restarted)).toBe("Atlas API");
       expect(await name(restarted, "unrelated")).toBe("Applied");

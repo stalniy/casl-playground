@@ -1,3 +1,4 @@
+import { resultValue } from "./result-value";
 import { describe, expect, it } from "vitest";
 import { parseTableMetadata } from "../src/api/db/parseTableMetadata";
 import type { EntityType } from "../src/app/domain";
@@ -18,7 +19,7 @@ describe(parseTableMetadata, () => {
 
   it("resolves only declared embeddings with SQL identifier case and escape rules", () => {
     const model = entities("Description @embed(CHILDREN as MEMBERS, \"Quoted\"\"Child\" as \"Mixed Alias\") more text");
-    parseTableMetadata(model);
+    resultValue(parseTableMetadata(model));
     expect(model[0].embeddings).toEqual([
       { field: "members", entityTypeName: "Child", table: "children", foreignKeys: [1, 2] },
       { field: "Mixed Alias", entityTypeName: "Quoted", table: "Quoted\"Child", foreignKeys: [3] },
@@ -41,18 +42,18 @@ describe(parseTableMetadata, () => {
     "@embed(children as members) @embed(children as other)",
     "@embed(parents as members)",
   ])("rejects invalid declarations with parent and entry diagnostics: %s", (comment) => {
-    expect(() => parseTableMetadata(entities(comment))).toThrow(/Invalid @embed on parents:/);
+    expect(parseTableMetadata(entities(comment))).toMatchObject({ ok: false, error: { kind: "invalid", message: expect.stringMatching(/Invalid @embed on parents:/) } });
   });
 
   it("leaves unannotated parents without embedded collections", () => {
     const model = entities("Description only");
-    parseTableMetadata(model);
+    resultValue(parseTableMetadata(model));
     expect(model[0].embeddings).toEqual([]);
   });
 
   it("allows declaration markers inside quoted identifiers", () => {
     const model = entities("@embed(children as \"@embed\")");
-    parseTableMetadata(model);
+    resultValue(parseTableMetadata(model));
     expect(model[0].embeddings?.[0].field).toBe("@embed");
   });
 });

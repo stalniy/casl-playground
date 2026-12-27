@@ -1,3 +1,4 @@
+import { resultValue } from "./result-value";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import ts from "typescript";
 import { resolve } from "node:path";
@@ -37,8 +38,8 @@ describe(abilityTypes, () => {
   let db: PGlite;
   let schema: EntitySchema;
   beforeAll(async () => {
-    db = await createPostgresDb(postgresDefaultSql, defaultSeeds);
-    schema = (await findEntitySchema(db)).toJSON();
+    db = resultValue(await createPostgresDb(postgresDefaultSql, defaultSeeds));
+    schema = (resultValue(await findEntitySchema(db))).toJSON();
   });
   afterAll(async () => {
     await db?.close();

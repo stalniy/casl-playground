@@ -1,8 +1,8 @@
+import { resultValue } from "./result-value";
 import { describe, expect, it, vi } from "vitest";
 import { createDbAdapter } from "../src/api/db/createDbAdapter";
 import { createPostgresDb, quote } from "../src/api/db/postgres-schema";
 import {
-  AggregateRootUnavailableError,
   entityRepository,
   type RecordPredicate,
 } from "../src/api/repositories/entity-repository";
@@ -16,7 +16,7 @@ describe("Entity repository", () => {
   });
 
   async function setup() {
-    const db = await createPostgresDb(`CREATE TABLE documents (
+    const db = resultValue(await createPostgresDb(`CREATE TABLE documents (
       id text PRIMARY KEY DEFAULT gen_random_uuid()::text,
       title text DEFAULT 'Untitled', tenant text DEFAULT 'a',
       notes text, payload jsonb DEFAULT '{}'::jsonb
@@ -25,9 +25,9 @@ describe("Entity repository", () => {
         { id: "one", title: "Original", tenant: "a" },
         { id: "two", title: "Original", tenant: "b" },
       ],
-    });
+    }));
     try {
-      const schema = await findEntitySchema(db);
+      const schema = resultValue(await findEntitySchema(db));
       const trace: ExecutionTrace = { steps: [], sql: [], authorization: [] };
       return {
         entity: schema.getEntityTypeOrThrow("Document"),
@@ -137,7 +137,7 @@ describe("Entity repository", () => {
   });
 
   it("binds composite references and prohibits changing any embedded foreign key", async () => {
-    const db = await createPostgresDb(`
+    const db = resultValue(await createPostgresDb(`
       CREATE TABLE parents (
         tenant text, code text, payload jsonb DEFAULT '"default"'::jsonb,
         PRIMARY KEY (tenant, code)
@@ -154,9 +154,9 @@ describe("Entity repository", () => {
       INSERT INTO owners VALUES ('one'), ('two');
       INSERT INTO children (id, tenant, parent_code, owner_id)
         VALUES ('other', 'b', 'other', 'one');
-    `, {});
+    `, {}));
     try {
-      const schema = await findEntitySchema(db);
+      const schema = resultValue(await findEntitySchema(db));
       const trace: ExecutionTrace = { steps: [], sql: [], authorization: [] };
       const repository = entityRepository(createDbAdapter(db, trace), schema);
       const parent = schema.getEntityTypeOrThrow("parents");
@@ -171,14 +171,14 @@ describe("Entity repository", () => {
       expect(schema.getUpdateSchema(child, true).parse(childData)).toEqual({ title: "Changed" });
       const foreignKey = parent.embeddings![0].foreignKeys[0];
       const key = { tenant: "a", code: "new" };
-      const saved = await repository.createAggregateRoot(parent, {
+      const saved = resultValue(await repository.createAggregateRoot(parent, {
         action: "create",
         data: key,
         children: [{ field: "children", foreignKey, operations: [{
           action: "create",
           data: { id: "created", tenant: "b", parent_code: "other", owner_id: "one" },
         }] }],
-      }, tenantIs("a"));
+      }, tenantIs("a")));
       expect(saved.payload).toBe("default");
       expect(await repository.find(child, { id: "created" })).toEqual({
         id: "created",
@@ -195,7 +195,7 @@ describe("Entity repository", () => {
           { action: "update", key: { id: "created" }, data: { title: "Changed" } },
           { action: "update", key: { id: "created" }, data: { owner_id: "two" } },
         ] }],
-      }, tenantIs("a"))).rejects.toThrow("keys cannot be changed");
+      }, tenantIs("a"))).resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("keys cannot be changed") } });
       expect(await repository.find(child, { id: "created" })).toMatchObject({
         owner_id: "one",
         title: "New",
@@ -207,17 +207,17 @@ describe("Entity repository", () => {
         children: [{ field: "children", foreignKey, operations: [
           { action: "delete", key: { id: "other" } },
         ] }],
-      }, tenantIs("a"))).rejects.toThrow("Record unavailable");
+      }, tenantIs("a"))).resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("Record unavailable") } });
       expect(await repository.find(child, { id: "other" })).toMatchObject({ tenant: "b" });
 
-      await repository.updateAggregateRoot(parent, {
+      resultValue(await repository.updateAggregateRoot(parent, {
         action: "update",
         key,
         children: [{ field: "children", foreignKey, operations: [
           { action: "delete", key: { id: "created" } },
           { action: "create", data: { id: "created", owner_id: "two" } },
         ] }],
-      }, tenantIs("a"));
+      }, tenantIs("a")));
       expect(await repository.find(child, { id: "created" })).toMatchObject({
         tenant: "a",
         parent_code: "new",
@@ -232,7 +232,7 @@ describe("Entity repository", () => {
   it("isolates concurrent aggregate transactions when one save fails", async () => {
     await using fixture = await setup();
     const { entity, repository } = fixture;
-    const [failed, saved] = await Promise.allSettled([
+    const [failed, saved] = await Promise.all([
       repository.createAggregateRoot(entity, {
         action: "create",
         data: { id: "duplicate", tenant: "b" },
@@ -243,10 +243,10 @@ describe("Entity repository", () => {
       }, tenantIs("a")),
     ]);
     expect(failed).toMatchObject({
-      status: "rejected",
-      reason: expect.any(AggregateRootUnavailableError),
+      ok: false,
+      error: { kind: "denied", message: "Document: Record unavailable." },
     });
-    expect(saved.status).toBe("fulfilled");
+    expect(saved).toMatchObject({ ok: true, value: { id: "concurrent" } });
     expect(await repository.find(entity, { id: "duplicate" })).toBeUndefined();
     expect(await repository.find(entity, { id: "concurrent" })).toMatchObject({ tenant: "a" });
   });

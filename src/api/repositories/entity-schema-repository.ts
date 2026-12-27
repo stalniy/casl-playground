@@ -3,8 +3,11 @@ import type { Column, EntityType, ForeignKey, Identity } from "../../app/domain"
 
 import { parseTableMetadata } from "../db/parseTableMetadata";
 import { EntitySchema } from "../domain/entity-schema";
+import { failure, success, type Result, type DomainError } from "../result";
 
-export async function findEntitySchema(db: PGlite | Transaction): Promise<EntitySchema> {
+export async function findEntitySchema(
+  db: PGlite | Transaction,
+): Promise<Result<EntitySchema, DomainError>> {
   const tables = await db.query<TableRow>(`
     SELECT
       c.relname AS name,
@@ -100,7 +103,7 @@ export async function findEntitySchema(db: PGlite | Transaction): Promise<Entity
         AND u.contype IN ('u', 'p', 'c')`,
       [name],
     );
-    if (!key.length) throw new Error(`Table ${name} requires a primary key.`);
+    if (!key.length) return failure("invalid", `Table ${name} requires a primary key.`);
 
     entityTypes.push({
       name: entityName(name),
@@ -114,19 +117,16 @@ export async function findEntitySchema(db: PGlite | Transaction): Promise<Entity
     });
   }
   if (new Set(entityTypes.map(entity => entity.name)).size !== entityTypes.length) {
-    throw new Error(
-      "Entity table names must resolve to distinct entity names.",
-    );
+    return failure("invalid", "Entity table names must resolve to distinct entity names.");
   }
   const userEntityType = entityTypes.find(entity => entity.table === "users");
   if (!isValidUserEntityType(userEntityType)) {
-    throw new Error(
-      "The built-in users table must retain its identity fields and primary key.",
-    );
+    return failure("invalid", "The built-in users table must retain its identity fields and primary key.");
   }
-  parseTableMetadata(entityTypes);
+  const metadata = parseTableMetadata(entityTypes);
+  if (!metadata.ok) return metadata;
 
-  return new EntitySchema(entityTypes);
+  return success(new EntitySchema(entityTypes));
 }
 
 interface TableRow {

@@ -1,8 +1,10 @@
 import type { UseSession } from "../session";
 import type { Api } from "../context";
+import { success } from "../result";
+import { respondWithResult } from "./respond-with-result";
 
 export function registerGetAbility(app: Api, use: UseSession) {
-  app.get("/ability", async c => c.json(await use(c, ({ policy, ability }) => ({
+  app.get("/ability", respondWithResult(c => use(c, ({ policy, ability }) => success({
     source: policy.sourceFor(c.get("scenario").id),
     rules: ability.rules,
   }))));

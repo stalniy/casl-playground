@@ -1,3 +1,4 @@
+import { resultValue } from "./result-value";
 import { describe, expect, it, vi } from "vitest";
 import { policyService } from "../src/api/services/policy";
 import { SessionCache } from "../src/api/services/session-cache";
@@ -32,8 +33,8 @@ describe(policyService, () => {
     const cache = new SessionCache();
     const service = policyService(query, cache);
     const source = "export function rulesFor() { throw new Error('Evaluation only'); }";
-    await service.save("abac", source);
-    await service.save("rbac", source);
+    resultValue(await service.save("abac", source));
+    resultValue(await service.save("rbac", source));
     const rbac = scenarios.find(scenario => scenario.id === "rbac")!;
     const factory = cache.abilityFor(rbac);
     query.mockClear();
@@ -57,7 +58,7 @@ describe(policyService, () => {
     const source = `export function rulesFor() {
       throw new Error('This branch must only run when evaluating permissions');
     }`;
-    await expect(service.save("abac", source)).resolves.toEqual({ source });
+    await expect(service.save("abac", source)).resolves.toEqual({ ok: true, value: { source } });
     expect(query).toHaveBeenCalledOnce();
     expect(query.mock.calls[0]).toEqual([
       expect.stringContaining("INSERT INTO playground_policy"),
@@ -68,7 +69,7 @@ describe(policyService, () => {
   it("rejects sources that cannot compile before persisting them", async () => {
     const query = vi.fn<EmptyQuery>(async () => ({ rows: [], fields: [] }));
     const service = policyService(query, new SessionCache());
-    await expect(service.save("abac", "export function rulesFor( {")).rejects.toThrow();
+    await expect(service.save("abac", "export function rulesFor( {")).resolves.toMatchObject({ ok: false });
     expect(query).not.toHaveBeenCalled();
   });
 });

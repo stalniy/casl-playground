@@ -5,6 +5,8 @@ import type { Api } from "../context";
 import { readonlyDefaultSql } from "../db/postgres-schema";
 import { body } from "../validation";
 import { generateModelSeeds } from "../services/model";
+import { success } from "../result";
+import { respondWithResult } from "./respond-with-result";
 
 const input = z.strictObject({
   sql: z.string().min(1).max(100_000),
@@ -15,39 +17,32 @@ export function registerApplyModel(app: Api, sessions: PostgresSessions) {
     ["/model/validate", "post", false],
     ["/model", "put", true],
   ] as const) {
-    app[method](path, async (c) => {
-      const { sql, seeds } = await body(c, input);
-      try {
-        return c.json(await sessions.apply(c.get("session"), sql, seeds, save));
-      }
-      catch (error) {
-        return c.json({ error: error instanceof Error ? error.message : String(error) }, 400);
-      }
-    });
+    app[method](path, respondWithResult(async (c) => {
+      const draft = await body(c, input);
+      if (!draft.ok) return draft;
+      const { sql, seeds } = draft.value;
+      return sessions.apply(c.get("session"), sql, seeds, save);
+    }));
   }
 }
 
 export function registerGenerateSeeds(app: Api) {
-  app.post("/model/generate-seeds", async (c) => {
-    const { sql } = await body(c, z.strictObject({ sql: z.string().min(1).max(100_000) }));
-    try {
-      return c.json(await generateModelSeeds(sql));
-    }
-    catch (error) {
-      return c.json({ error: error instanceof Error ? error.message : String(error) }, 400);
-    }
-  });
+  app.post("/model/generate-seeds", respondWithResult(async (c) => {
+    const input = await body(c, z.strictObject({ sql: z.string().min(1).max(100_000) }));
+    if (!input.ok) return input;
+    return generateModelSeeds(input.value.sql);
+  }));
 }
 
 export function registerGetModel(app: Api, use: UseSession) {
-  app.get("/model", async c => c.json(await use(c, async ({ dbAdapter, entitySchema }) => {
+  app.get("/model", respondWithResult(c => use(c, async ({ dbAdapter, entitySchema }) => {
     const playgroundModel = await dbAdapter.query<{ sql: string; seeds: string }>(
       "SELECT sql, seeds FROM playground_model WHERE id = 1",
     );
-    return {
+    return success({
       ...entitySchema.toJSON(),
       ...playgroundModel.rows[0],
       readonlySql: readonlyDefaultSql,
-    };
+    });
   })));
 }

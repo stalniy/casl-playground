@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { HTTPException } from "hono/http-exception";
+import { errorResponse, unexpectedErrorResponse } from "./error-response";
 import type { PostgresSessions } from "./db/postgres-sessions";
 import { findScenario } from "../scenarios";
 import { persistenceHeader } from "../runtime/protocol";
@@ -18,23 +18,30 @@ import { registerGetDatabase } from "./routes/get-database";
 
 export function createApi(basePath: string, sessions: PostgresSessions) {
   const app = new Hono<Environment>().basePath(basePath);
-  app.onError((error, c) => {
-    if (error instanceof HTTPException) return c.json({ error: error.message }, error.status);
-    console.error("CASL Playground API", error);
-    return c.json({ error: `Playground database request failed. ${error.message}` }, 500);
+  app.onError(unexpectedErrorResponse);
+  app.use("*", async (c, next) => {
+    try {
+      await next();
+    }
+    catch (error) {
+      return unexpectedErrorResponse(error, c);
+    }
   });
   app.notFound(c => c.json({ error: "Unknown playground endpoint." }, 404));
   registerGetHealth(app);
 
   app.use("*", async (c, next) => {
     const session = validate(identifier, c.req.header("x-playground-session"));
+    if (!session.ok) return errorResponse(c, session.error);
     const scenario = findScenario(c.req.header("x-playground-scenario") ?? "");
-    if (!scenario) throw new HTTPException(400, { message: "Unknown scenario." });
-    c.set("session", session);
+    if (!scenario) return errorResponse(c, { kind: "invalid", message: "Unknown scenario." });
+    c.set("session", session.value);
     c.set("scenario", scenario);
-    c.set("identity", validate(identifier, c.req.header("x-playground-identity")));
+    const identity = validate(identifier, c.req.header("x-playground-identity"));
+    if (!identity.ok) return errorResponse(c, identity.error);
+    c.set("identity", identity.value);
     await next();
-    c.header(persistenceHeader, sessions.persistenceFailed(session) ? "failed" : "ok");
+    c.header(persistenceHeader, sessions.persistenceFailed(session.value) ? "failed" : "ok");
   });
 
   const { use, useAuthorized } = bindSession(sessions);

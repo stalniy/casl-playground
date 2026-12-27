@@ -12,4 +12,4 @@ export type Environment = {
 };
 
 export type Api = Hono<Environment>;
-export type ApiContext = Context<Environment>;
+export type ApiContext<P extends string = string> = Context<Environment, P>;

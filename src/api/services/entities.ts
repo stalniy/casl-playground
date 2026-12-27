@@ -1,11 +1,12 @@
 import type { AnyAbility } from "@casl/ability";
-import { HTTPException } from "hono/http-exception";
+import { failure, success } from "../result";
 import type { Action, EntityType, SaveEntityInstruction, Row } from "../../app/domain";
 import { ruleTarget } from "../../auth/enforcement";
-import { AggregateRootUnavailableError, type EntityRepository } from "../repositories/entity-repository";
+import type { EntityRepository } from "../repositories/entity-repository";
 import type { traceAuthorization } from "./authorization";
 
-import type { EntitySchema } from "../domain/entity-schema";
+import { hasRecordKey, type EntitySchema } from "../domain/entity-schema";
+import { DATABASE_INPUT_ERRORS, invalidDatabaseInput } from "../db/input-error";
 import { collectDraftFieldPaths } from "./utils";
 
 export function entitiesService(
@@ -84,120 +85,112 @@ export function entitiesService(
   }
 
   function aggregateRoot(name: string) {
-    const entity = entitySchema.getEntityTypeOrThrow(name);
+    const entity = entitySchema.getEntityType(name);
+    if (!entity) return failure("invalid", "Unknown entity.");
     if (entitySchema.isEmbeddedEntity(entity.name))
-      throw new HTTPException(400, { message: "Embedded records must be accessed through their aggregate root." });
-    return entity;
+      return failure("invalid", "Embedded records must be accessed through their aggregate root.");
+    return success(entity);
   }
 
   return {
     async list(name: string, filters: Record<string, string[]> = {}) {
-      const entityType = aggregateRoot(name);
-
-      const columnFilters = Object.entries(filters).map(([field, values]): [string, string[]] => {
+      const entity = aggregateRoot(name);
+      if (!entity.ok) return entity;
+      const entityType = entity.value;
+      const columnFilters: [string, string[]][] = [];
+      for (const [field, values] of Object.entries(filters)) {
         if (field === "key" && entityType.key.length !== 1) {
-          throw new HTTPException(400, { message: "Filter composite keys by their individual columns." });
+          return failure("invalid", "Filter composite keys by their individual columns.");
         }
         const column = field === "key" ? entityType.key[0] : field;
         if (!entityType.columns.some(item => item.name === column)) {
-          throw new HTTPException(400, { message: `Unknown filter column: ${column}.` });
+          return failure("invalid", `Unknown filter column: ${column}.`);
         }
-        return [column, values];
-      });
-      return entityRepository.list(
+        columnFilters.push([column, values]);
+      }
+      return success(await entityRepository.list(
         entityType,
         auth.accessibleBy(ability, "read").ofType(entityType.name),
         permissions(entityType),
         columnFilters,
-      );
+      ));
     },
 
     async get(name: string, key: Row) {
-      const entityType = aggregateRoot(name);
-
+      const entity = aggregateRoot(name);
+      if (!entity.ok) return entity;
+      const entityType = entity.value;
       if (!check("read", entityType)) {
-        throw new HTTPException(403, { message: "Read denied." });
+        return failure("denied", "Read denied.");
       }
 
+      if (!hasRecordKey(entityType, key)) return failure("invalid", "Missing record key.");
       const row = await entityRepository.find(
         entityType,
         key,
         auth.accessibleBy(ability, "read").ofType(entityType.name),
         permissions(entityType),
       );
-      if (!row) throw new HTTPException(403, { message: "Read denied." });
-      return row;
+      if (!row) return failure("denied", "Read denied.");
+      return success(row);
     },
 
     async delete(name: string, key: Row, actorId: string) {
-      const entityType = aggregateRoot(name);
-
+      const entity = aggregateRoot(name);
+      if (!entity.ok) return entity;
+      const entityType = entity.value;
       if (entityType.table === "users" && key.id != null && String(key.id) === actorId) {
-        throw new HTTPException(400, { message: "Cannot delete the acting user." });
+        return failure("invalid", "Cannot delete the acting user.");
       }
 
       if (!check("delete", entityType)) {
-        throw new HTTPException(403, { message: "Delete denied." });
+        return failure("denied", "Delete denied.");
       }
 
+      if (!hasRecordKey(entityType, key)) return failure("invalid", "Missing record key.");
       if (!hasRelationalConditions("delete", entityType)) {
         const row = await entityRepository.find(entityType, key);
-        if (!row) throw new HTTPException(404, { message: "Record not found." });
+        if (!row) return failure("not-found", "Record not found.");
         if (!check("delete", entityType, row))
-          throw new HTTPException(403, { message: "Delete denied." });
+          return failure("denied", "Delete denied.");
       }
 
-      const isRemoved = await entityRepository.remove(entityType, key, auth.accessibleBy(ability, "delete").ofType(entityType.name));
-      if (!isRemoved) {
-        throw new HTTPException(403, { message: "Delete denied." });
+      try {
+        const isRemoved = await entityRepository.remove(
+          entityType,
+          key,
+          auth.accessibleBy(ability, "delete").ofType(entityType.name),
+        );
+        if (!isRemoved) return failure("denied", "Delete denied.");
+        return success(undefined);
+      }
+      catch (error) {
+        return invalidDatabaseInput(error, DATABASE_INPUT_ERRORS.foreignKeyViolation);
       }
     },
 
     async save(name: string, saveInstruction: SaveEntityInstruction) {
-      const entityType = aggregateRoot(name);
-
-      try {
-        switch (saveInstruction.action) {
-          case "create": {
-            if (!check("create", entityType)) {
-              throw new HTTPException(403, { message: "Create denied." });
-            }
-            const { where, fieldPredicates } = savePermissions("create", entityType, saveInstruction);
-            return await entityRepository.createAggregateRoot(
-              entityType,
-              saveInstruction,
-              where,
-              fieldPredicates,
-            );
-          }
-          case "update": {
-            if (!check("update", entityType)) {
-              throw new HTTPException(403, { message: "Update denied." });
-            }
-            const { where, fieldPredicates } = savePermissions("update", entityType, saveInstruction);
-            return await entityRepository.updateAggregateRoot(
-              entityType,
-              saveInstruction,
-              where,
-              fieldPredicates,
-            );
-          }
-          default:
-            throw new Error("Unexpected save action.");
-        }
-      }
-      catch (error) {
-        if (error instanceof AggregateRootUnavailableError) {
-          throw new HTTPException(403, {
-            message: saveInstruction.action === "create" ? "Create denied." : "Update denied.",
-          });
-        }
-        if (error instanceof HTTPException) throw error;
-        throw new HTTPException(400, {
-          message: error instanceof Error ? error.message : String(error),
-        });
-      }
+      const entity = aggregateRoot(name);
+      if (!entity.ok) return entity;
+      const entityType = entity.value;
+      const action = saveInstruction.action;
+      const denied = () => failure("denied", action === "create" ? "Create denied." : "Update denied.");
+      if (!check(action, entityType)) return denied();
+      const { where, fieldPredicates } = savePermissions(action, entityType, saveInstruction);
+      const saved = action === "create"
+        ? await entityRepository.createAggregateRoot(
+            entityType,
+            saveInstruction,
+            where,
+            fieldPredicates,
+          )
+        : await entityRepository.updateAggregateRoot(
+            entityType,
+            saveInstruction,
+            where,
+            fieldPredicates,
+          );
+      return !saved.ok && saved.error.kind === "denied" ? denied() : saved;
     },
-
   };
 }

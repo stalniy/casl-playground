@@ -1,3 +1,4 @@
+import { resultValue } from "./result-value";
 import { describe, expect, it } from "vitest";
 import { defaultSeeds } from "../src/api/services/seeds/default-data";
 import { generateSeeds } from "../src/api/services/seeds/generate-seeds";
@@ -14,16 +15,16 @@ CREATE TABLE assignments ("teamCode" TEXT NOT NULL REFERENCES teams(code), "user
 CREATE TABLE notes (code TEXT PRIMARY KEY, body TEXT NOT NULL);`;
 
   it("introspects composite keys and foreign keys from PostgreSQL", async () => {
-    const db = await createPostgresDb(custom, {
+    const db = resultValue(await createPostgresDb(custom, {
       users: defaultSeeds.users,
       teams: [{ code: "a", name: "Team A" }],
       assignments: [
         { teamCode: "a", userId: "alice", summary: "A related record title that is long" },
       ],
       notes: [{ code: "n", body: "Hello" }],
-    });
+    }));
     try {
-      const model = await findEntitySchema(db);
+      const model = resultValue(await findEntitySchema(db));
       expect(model.getEntityTypes().find(entity => entity.table === "assignments")).toMatchObject({
         key: ["teamCode", "userId"],
         foreignKeys: expect.arrayContaining([
@@ -42,22 +43,32 @@ CREATE TABLE notes (code TEXT PRIMARY KEY, body TEXT NOT NULL);`;
   it("keeps the active database when schema or seeds fail to apply", async () => {
     const sessions = new PostgresSessions();
     await sessions.use("dynamic", async () => undefined);
-    const before = await sessions.use("dynamic", tx => findEntitySchema(tx));
+    const before = resultValue(await sessions.use("dynamic", tx => findEntitySchema(tx)));
     await expect(
       sessions.apply("dynamic", "CREATE TABLE bad (", { users: defaultSeeds.users }),
-    ).rejects.toThrow();
+    ).resolves.toMatchObject({ ok: false });
     await expect(
       sessions.apply("dynamic", custom, {
         users: defaultSeeds.users,
         assignments: [{ teamCode: "missing", userId: "alice" }],
       }),
-    ).rejects.toThrow();
-    expect((await sessions.use("dynamic", tx => findEntitySchema(tx))).toJSON()).toEqual(before.toJSON());
-    const model = await sessions.apply("dynamic", custom, {
+    ).resolves.toMatchObject({ ok: false });
+    await expect(sessions.apply("dynamic", custom.replace(
+      "REFERENCES teams(code)",
+      "REFERENCES teams(code) DEFERRABLE INITIALLY DEFERRED",
+    ), {
+      users: defaultSeeds.users,
+      assignments: [{ teamCode: "missing", userId: "alice" }],
+    }, false)).resolves.toMatchObject({
+      ok: false,
+      error: { kind: "invalid", message: expect.stringContaining("foreign key constraint") },
+    });
+    expect(resultValue(await sessions.use("dynamic", tx => findEntitySchema(tx))).toJSON()).toEqual(before.toJSON());
+    const model = resultValue(await sessions.apply("dynamic", custom, {
       users: defaultSeeds.users,
       teams: [{ code: "a", name: "A" }],
       assignments: [{ teamCode: "a", userId: "alice" }],
-    });
+    }));
     expect(model.getEntityTypes().some(entity => entity.table === "assignments")).toBe(true);
   }, 30000);
 
@@ -80,16 +91,16 @@ CREATE TABLE notes (code TEXT PRIMARY KEY, body TEXT NOT NULL);`;
   }, 30000);
 
   it("generates valid seeds in dependency order", async () => {
-    const db = await createPostgresDb(postgresDefaultSql, defaultSeeds);
+    const db = resultValue(await createPostgresDb(postgresDefaultSql, defaultSeeds));
     try {
-      const model = await findEntitySchema(db);
-      const seeds = await generateSeeds(model);
+      const model = resultValue(await findEntitySchema(db));
+      const seeds = resultValue(await generateSeeds(model));
       expect(Object.keys(seeds).indexOf("projects")).toBeLessThan(
         Object.keys(seeds).indexOf("project_memberships"),
       );
-      const trial = await createPostgresDb(postgresDefaultSql, seeds);
+      const trial = resultValue(await createPostgresDb(postgresDefaultSql, seeds));
       try {
-        expect((await findEntitySchema(trial)).getEntityTypes().length)
+        expect((resultValue(await findEntitySchema(trial))).getEntityTypes().length)
           .toBe(model.getEntityTypes().length);
       }
       finally {
@@ -102,7 +113,7 @@ CREATE TABLE notes (code TEXT PRIMARY KEY, body TEXT NOT NULL);`;
   }, 30000);
 
   it("randomly selects enum labels for users and required, optional, and defaulted columns", async () => {
-    const db = await createPostgresDb(`
+    const db = resultValue(await createPostgresDb(`
       CREATE TYPE choice AS ENUM ('first', 'middle', 'last');
       ALTER TABLE users
         ALTER COLUMN role TYPE choice USING role::choice,
@@ -114,11 +125,11 @@ CREATE TABLE notes (code TEXT PRIMARY KEY, body TEXT NOT NULL);`;
         defaulted choice NOT NULL DEFAULT 'first',
         "userId" TEXT NOT NULL REFERENCES users(id)
       );
-    `, {});
+    `, {}));
     const originalUsers = structuredClone(defaultSeeds.users);
     try {
-      const model = await findEntitySchema(db);
-      const seeds = await generateSeeds(model);
+      const model = resultValue(await findEntitySchema(db));
+      const seeds = resultValue(await generateSeeds(model));
       const labels = ["first", "middle", "last"];
       for (const [index, user] of seeds.users.entries()) {
         expect(user).toMatchObject({
@@ -133,7 +144,7 @@ CREATE TABLE notes (code TEXT PRIMARY KEY, body TEXT NOT NULL);`;
       for (const item of seeds.items)
         expect(seeds.users.some(user => user.id === item.userId)).toBe(true);
       expect(defaultSeeds.users).toEqual(originalUsers);
-      await applySeeds(db, seeds);
+      resultValue(await applySeeds(db, seeds));
       expect((await db.query("SELECT * FROM items")).rows).toHaveLength(seeds.items.length);
     }
     finally {

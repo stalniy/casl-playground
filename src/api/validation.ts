@@ -1,21 +1,24 @@
-import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import type { ApiContext } from "./context";
+import { failure, success } from "./result";
 
 export const identifier = z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/);
 
-export function validate<T>(schema: z.ZodType<T>, value: unknown): T {
+export function validate<T>(schema: z.ZodType<T>, value: unknown) {
   const result = schema.safeParse(value);
-  if (!result.success)
-    throw new HTTPException(400, {
-      message: result.error.issues.map(issue => issue.message).join(", "),
-    });
-  return result.data;
+  return result.success
+    ? success(result.data)
+    : failure("invalid", result.error.issues.map(issue => issue.message).join(", "));
 }
 
 export async function body<T>(c: ApiContext, schema: z.ZodType<T>) {
-  const value = await c.req.json().catch(() => {
-    throw new HTTPException(400, { message: "Expected a JSON body." });
-  });
+  let value: unknown;
+  try {
+    value = await c.req.json();
+  }
+  catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    return failure("invalid", "Expected a JSON body.");
+  }
   return validate(schema, value);
 }

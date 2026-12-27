@@ -1,6 +1,6 @@
 import type { PGlite, Transaction } from "@electric-sql/pglite";
 import { Ability, createMongoAbility } from "@casl/ability";
-import { HTTPException } from "hono/http-exception";
+import { failure, success, type DomainError, type Result } from "./result";
 import type { ApiContext } from "./context";
 import { createDbAdapter } from "./db/createDbAdapter";
 import { entityRepository } from "./repositories/entity-repository";
@@ -21,13 +21,17 @@ async function requestServices(
 ) {
   const trace = c.env.trace;
   const dbAdapter = createDbAdapter(db, trace, database);
-  cache.entitySchema ??= await findEntitySchema(db);
+  if (!cache.entitySchema) {
+    const schema = await findEntitySchema(db);
+    if (!schema.ok) throw new Error(schema.error.message);
+    cache.entitySchema = schema.value;
+  }
   const users = usersService(dbAdapter.query);
   const currentUserId = c.get("identity");
   const user = await users.get(currentUserId);
 
   trace.steps.push({ kind: "identity", requested: currentUserId, user: user ?? null });
-  if (!user && requireUser) throw new HTTPException(400, { message: "Unknown simulated identity." });
+  if (!user && requireUser) return failure("invalid", "Unknown simulated identity.");
   const scenario = c.get("scenario");
   const policy = policyService(dbAdapter.query, cache);
   await policy.load(scenario.id);
@@ -39,7 +43,7 @@ async function requestServices(
       : createMongoAbility();
   const auth = traceAuthorization(scenario.id, trace, cache.entitySchema);
 
-  return {
+  return success({
     dbAdapter,
     entitySchema: cache.entitySchema,
     policy,
@@ -52,16 +56,22 @@ async function requestServices(
       auth,
     ),
     auth,
-  };
+  });
 }
 
-type RequestServices = Awaited<ReturnType<typeof requestServices>>;
+type RequestServices = Extract<Awaited<ReturnType<typeof requestServices>>, { ok: true }>["value"];
 
 export function bindSession(sessions: PostgresSessions) {
   const bind = (requireUser: boolean) =>
-    function use<T>(c: ApiContext, work: (services: RequestServices) => T | Promise<T>) {
-      return sessions.use(c.get("session"), async (db, cache, database) =>
-        work(await requestServices(c, db, database, cache, requireUser)));
+    function use<T>(
+      c: ApiContext,
+      work: (services: RequestServices) => Result<T, DomainError> | Promise<Result<T, DomainError>>,
+    ) {
+      return sessions.useResult(c.get("session"), async (db, cache, database) => {
+        const services = await requestServices(c, db, database, cache, requireUser);
+        if (!services.ok) return services;
+        return work(services.value);
+      });
     };
 
   return { use: bind(false), useAuthorized: bind(true) };

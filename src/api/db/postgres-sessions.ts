@@ -4,6 +4,8 @@ import { initializePostgresDb, postgresDefaultSql } from "./postgres-schema";
 import { replaceModel, validateDraft } from "../services/model";
 import { SessionCache } from "../services/session-cache";
 import { openDatabase } from "./createDbAdapter";
+import type { DomainError, Result } from "../result";
+import { DATABASE_INPUT_ERRORS, invalidDatabaseInput } from "./input-error";
 
 interface Session {
   db: PGlite;
@@ -31,7 +33,10 @@ export class PostgresSessions {
         const { rows } = await tx.query<{ initialized: boolean }>(
           "SELECT to_regclass('public.playground_model') IS NOT NULL AS initialized",
         );
-        if (!rows[0].initialized) await initializePostgresDb(tx, postgresDefaultSql, defaultSeeds);
+        if (!rows[0].initialized) {
+          const initialized = await initializePostgresDb(tx, postgresDefaultSql, defaultSeeds);
+          if (!initialized.ok) throw new Error(initialized.error.message);
+        }
       });
       await db.syncToFs();
       return { db, cache: new SessionCache() };
@@ -64,20 +69,47 @@ export class PostgresSessions {
   ) {
     const current = await this.#get(session);
     try {
+      let rolledBack = false;
       const result = await current.db.transaction(async (tx) => {
         try {
-          return await work(tx, current.cache, current.db);
+          const result = await work(tx, current.cache, current.db);
+          rolledBack = tx.closed;
+          return result;
         }
         catch (error) {
           current.cache.clear();
           throw error;
         }
       });
-      await current.db.syncToFs();
+      if (!rolledBack) await current.db.syncToFs();
       return result;
     }
     catch (error) {
       current.cache.clear();
+      throw error;
+    }
+  }
+
+  async useResult<T>(
+    session: string,
+    work: (tx: Transaction, cache: SessionCache, db: PGlite) => Promise<Result<T, DomainError>>,
+  ): Promise<Result<T, DomainError>> {
+    let readyToCommit = false;
+    try {
+      return await this.use(session, async (tx, cache, database) => {
+        const result = await work(tx, cache, database);
+        if (!result.ok) {
+          cache.clear();
+          await tx.rollback();
+        }
+        readyToCommit = result.ok;
+        return result;
+      });
+    }
+    catch (error) {
+      if (readyToCommit) {
+        return invalidDatabaseInput(error, DATABASE_INPUT_ERRORS.constraintViolation);
+      }
       throw error;
     }
   }
@@ -93,7 +125,7 @@ export class PostgresSessions {
     save = true,
   ) {
     if (!save) return validateDraft(sql, seeds);
-    return this.use(session, async (tx, cache) => {
+    return this.useResult(session, async (tx, cache) => {
       const model = await replaceModel(tx, sql, seeds, true);
       cache.clear();
       return model;
@@ -102,7 +134,8 @@ export class PostgresSessions {
 
   async resetAll(session: string) {
     await this.use(session, async (tx, cache) => {
-      await replaceModel(tx, postgresDefaultSql, defaultSeeds, false);
+      const model = await replaceModel(tx, postgresDefaultSql, defaultSeeds, false);
+      if (!model.ok) throw new Error(model.error.message);
       cache.clear();
     });
   }
