@@ -66,16 +66,45 @@ export default defineConfig(
   },
   {
     files: ['src/**/*.ts'],
-    ignores: ['src/api/**'],
+    ignores: ['src/api/**', 'src/ui/**'],
     rules: {
       'import-x/no-restricted-paths': ['error', {
         basePath: import.meta.dirname,
-        zones: [{
-          target: './src',
-          from: './src/api',
-          except: ['./index.ts'],
-          message: 'Import from src/api/index.ts instead.',
-        }],
+        zones: [
+          {
+            target: './src',
+            from: './src/api',
+            except: ['./index.ts'],
+            message: 'Import from src/api/index.ts instead.',
+          },
+          {
+            target: './src',
+            from: './src/ui',
+            message: 'UI modules may only be imported within src/ui.',
+          },
+        ],
+      }],
+    },
+  },
+  {
+    files: ['src/api/**/*.ts', 'src/ui/**/*.ts'],
+    rules: {
+      'import-x/no-restricted-paths': ['error', {
+        basePath: import.meta.dirname,
+        zones: [
+          {
+            target: './src/api',
+            from: '.',
+            except: ['./src/api', './src/app', './src/utils.ts', './node_modules'],
+            message: 'API modules may only import from src/api, src/app, or src/utils.ts.',
+          },
+          {
+            target: './src/ui',
+            from: '.',
+            except: ['./src/ui', './src/app', './src/utils.ts', './src/api/index.ts', './node_modules'],
+            message: 'UI modules may only import from src/ui, src/app, src/utils.ts, or src/api/index.ts.',
+          },
+        ],
       }],
     },
   },

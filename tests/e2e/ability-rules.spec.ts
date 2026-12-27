@@ -4,6 +4,7 @@ import { test } from "./screenplay/test";
 import { pageDefinesHarden, pageObjectPrototypeIsFrozen } from "./screenplay/browser";
 import { abilityEditor as editor } from "./screenplay/editors.serenity";
 import { playground } from "./screenplay/playground.serenity";
+import { findScenario } from "../../src/app/scenarios";
 
 test("the UI uses worker rules after saves, identity changes, restores, and scenario changes", async ({ actor }) => {
   const source = `
@@ -23,8 +24,13 @@ export function rulesFor(user: User) {
     Ensure.eventually(playground.workerStatus(), isVisible()),
     Ensure.that(playground.records(), includes("Atlas API")),
     Ensure.that(playground.createAction("Project"), not(isEnabled())),
+    Ensure.that(editor.source(), equals(findScenario("abac")!.abilitySource)),
+  );
+  const defaultSource = await actor.answer(editor.source());
+  await actor.attemptsTo(
     editor.setSource(source, true),
     editor.save(),
+    Ensure.that(editor.source(), equals(source)),
     Ensure.eventually(playground.createAction("Project"), isEnabled()),
     Ensure.that(pageDefinesHarden(), equals(false)),
 
@@ -35,10 +41,18 @@ export function rulesFor(user: User) {
     playground.chooseIdentity("alice"),
     Ensure.eventually(playground.createAction("Project"), isEnabled()),
     editor.restoreDefault(),
+    Ensure.that(editor.source(), equals(defaultSource)),
     Ensure.eventually(playground.createAction("Project"), not(isEnabled())),
     playground.chooseScenario("claims"),
+    Ensure.eventually(editor.source(), equals(findScenario("claims")!.abilitySource)),
     playground.chooseEntity("User"),
     Ensure.eventually(playground.createAction("User"), isEnabled()),
+    playground.chooseScenario("actions"),
+    Ensure.eventually(editor.source(), equals(findScenario("actions")!.abilitySource)),
+    playground.chooseScenario("rbac"),
+    Ensure.eventually(editor.source(), equals(findScenario("rbac")!.abilitySource)),
+    playground.chooseScenario("rebac"),
+    Ensure.eventually(editor.source(), equals(findScenario("rebac")!.abilitySource)),
     Ensure.that(pageObjectPrototypeIsFrozen(), equals(false)),
   );
 });

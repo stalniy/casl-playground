@@ -2,7 +2,7 @@ import { resultValue } from "./result-value";
 import { AbilityBuilder, createMongoAbility } from "@casl/ability";
 import { describe, expect, it } from "vitest";
 import type { Action, ResourceType, Scenario, ScenarioId } from "../src/app/domain";
-import { inspectAbility } from "../src/auth/enforcement";
+import { inspectAbility } from "../src/app/inspectAbility";
 import { accessibleBy } from "../src/api/infrastructure/db/accessibleBy";
 import { createPostgresDb, postgresDefaultSql } from "../src/api/infrastructure/db/postgres-schema";
 import { findEntitySchema } from "../src/api/infrastructure/repositories/entity-schema-repository";
@@ -12,7 +12,8 @@ import { entitiesService } from "../src/api/application/entitiesService";
 import { traceAuthorization } from "../src/api/application/authorization";
 import type { ExecutionTrace } from "../src/api/application/trace";
 import { defaultSeeds } from "../src/api/infrastructure/seeds/default-data";
-import { findScenario, scenarios } from "../src/scenarios";
+import { compileAbilitySource } from "../src/api/application/compileAbilitySource";
+import { findScenario, scenarios } from "../src/app/scenarios";
 
 describe("Authorization", () => {
   const projects = defaultSeeds.projects.map(project => ({
@@ -68,7 +69,7 @@ describe("Authorization", () => {
     (_id: ScenarioId, scenario: Scenario) => {
       it.each(expectedGrants[scenario.id])("applies the expected grants to $identity", (grants) => {
         const user = defaultSeeds.users.find(user => user.id === grants.identity)!;
-        const ability = scenario.ability(user);
+        const ability = compileAbilitySource(scenario.abilitySource)(user);
         const accessible = (action: Action, type: ResourceType, records: { id: string }[]) =>
           records
             .filter(record => inspectAbility(ability, scenario.id, action, type, record).allowed)
@@ -88,7 +89,7 @@ describe("Authorization", () => {
         const { db, model } = fixture;
         for (const grants of expectedGrants[scenario.id]) {
           const user = defaultSeeds.users.find(user => user.id === grants.identity)!;
-          const ability = scenario.ability(user);
+          const ability = compileAbilitySource(scenario.abilitySource)(user);
           const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
           const service = entitiesService(
             entityRepository(createDbAdapter(db, trace), model),
@@ -124,7 +125,7 @@ describe("Authorization", () => {
         const { db, model } = fixture;
         for (const grants of expectedGrants[scenario.id]) {
           const user = defaultSeeds.users.find(user => user.id === grants.identity)!;
-          const ability = scenario.ability(user);
+          const ability = compileAbilitySource(scenario.abilitySource)(user);
           const checks: [Action, ResourceType, string[]][] = [
             ["read", "Project", grants.read],
             ["update", "Project", grants.update],
@@ -181,7 +182,7 @@ describe("Authorization", () => {
       await using fixture = await setup();
       const { model } = fixture;
       const alice = defaultSeeds.users[0];
-      const ability = findScenario("rebac")!.ability(alice);
+      const ability = compileAbilitySource(findScenario("rebac")!.abilitySource)(alice);
       const allowed = projects.filter(
         project => inspectAbility(ability, "rebac", "update", "Project", project).allowed,
       );

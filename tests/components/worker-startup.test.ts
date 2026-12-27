@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 describe("Service Worker startup", () => {
   it("starts the playground Service Worker in Vite development mode", async () => {
     const scope = `/playground-worker-test-${crypto.randomUUID()}/`;
-    const registration = await navigator.serviceWorker.register("/src/runtime/worker.ts", {
+    const registration = await navigator.serviceWorker.register("/src/ui/serviceWorker/worker.ts", {
       scope,
       type: "module",
       updateViaCache: "none",

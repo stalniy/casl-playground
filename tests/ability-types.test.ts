@@ -3,13 +3,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import ts from "typescript";
 import { resolve } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
-import { abilityTypes } from "../src/auth/ability-types";
-import { abilitySource } from "../src/components/playground/source";
+import { abilityTypes } from "../src/ui/playground/ability-types";
+import { defaultAbilitySource } from "../src/api/application/defaultAbilitySource";
 import { createPostgresDb, postgresDefaultSql } from "../src/api/infrastructure/db/postgres-schema";
 import { defaultSeeds } from "../src/api/infrastructure/seeds/default-data";
 import { findEntitySchema } from "../src/api/infrastructure/repositories/entity-schema-repository";
 import type { EntitySchema } from "../src/app/domain";
-import { scenarios } from "../src/scenarios";
+import { scenarios } from "../src/app/scenarios";
 
 function check(source: string, declarations: string) {
   const files = new Map([
@@ -46,18 +46,19 @@ describe(abilityTypes.name, () => {
   });
 
   it.each(scenarios)("type checks the $id starter against the current schema", ({ id }) => {
-    expect(check(abilitySource(id), abilityTypes(schema, id))).toEqual([]);
+    expect(check(defaultAbilitySource(id), abilityTypes(schema, id))).toEqual([]);
   });
 
   it("excludes embedded entities as subjects while retaining nested condition types", () => {
-    const source = abilitySource("rebac");
+    const source = defaultAbilitySource("rebac");
     expect(check(source.replace("can(\"read\", \"Project\",", "can(\"read\", \"ProjectMembership\","), abilityTypes(schema, "rebac"))).not.toEqual([]);
-    expect(check(abilitySource("claims").replace("can(\"read:project\");", "can(\"read:projectmembership\");"), abilityTypes(schema, "claims"))).not.toEqual([]);
+    expect(check(defaultAbilitySource("claims").replace("can(\"read:project\");", "can(\"read:projectmembership\");"), abilityTypes(schema, "claims"))).not.toEqual([]);
   });
 
   it("types nested relation conditions and rejects invalid relation fields", () => {
-    const source = abilitySource("rebac");
-    expect(check(source.replace("$elemMatch: { userId:", "$elemMatch: { typo:"), abilityTypes(schema, "rebac"))).not.toEqual([]);
+    const source = defaultAbilitySource("rebac");
+    const edited = source.replace(/\$elemMatch:\s*\{\s*userId:/, "$elemMatch: { typo:");
+    expect(check(edited, abilityTypes(schema, "rebac"))).not.toEqual([]);
   });
 
   it("uses the declared embedded field name for nested record types", () => {
@@ -79,9 +80,9 @@ type ShortName = Project['memberships'];`;
     };
     const entities = schema.entities.map(entity => entity === project ? renamed : entity);
     const declarations = abilityTypes({ ...schema, entities }, "rebac");
-    const source = abilitySource("rebac").replace("members:", "\"team-members\":");
+    const source = defaultAbilitySource("rebac").replace("members:", "\"team-members\":");
     expect(check(source, declarations)).toEqual([]);
-    expect(check(abilitySource("rebac"), declarations)).not.toEqual([]);
+    expect(check(defaultAbilitySource("rebac"), declarations)).not.toEqual([]);
   });
 
   it("represents nullable fields, enums, numbers, booleans and quoted field names", () => {

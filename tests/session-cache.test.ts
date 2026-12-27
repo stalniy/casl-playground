@@ -5,7 +5,8 @@ import { PostgresSessions } from "../src/api/infrastructure/db/postgres-sessions
 import * as schema from "../src/api/infrastructure/repositories/entity-schema-repository";
 import { postgresDefaultSql } from "../src/api/infrastructure/db/postgres-schema";
 import { defaultSeeds } from "../src/api/infrastructure/seeds/default-data";
-import * as compiler from "../src/auth/compile-ability-source";
+import * as compiler from "../src/api/application/compileAbilitySource";
+import { defaultAbilitySource } from "../src/api/application/defaultAbilitySource";
 import type { ExecutionTrace } from "../src/api/application/trace";
 
 describe("Session cache", () => {
@@ -36,7 +37,12 @@ describe("Session cache", () => {
       return trace;
     }
     try {
+      await request("/ability");
+      await request("/ability", "GET", undefined, "noah");
+      expect(evaluate).toHaveBeenCalledExactlyOnceWith(defaultAbilitySource("abac"));
+      evaluate.mockClear();
       await request("/ability", "PUT", { source });
+      expect(evaluate).toHaveBeenCalledExactlyOnceWith(source);
       evaluate.mockClear();
       await request("/entities/Project");
       await request("/entities/Project", "GET", undefined, "noah");
@@ -60,6 +66,7 @@ describe("Session cache", () => {
       await request("/entities/Project");
       expect(evaluate).not.toHaveBeenCalled();
       await request("/ability", "DELETE");
+      expect(evaluate).toHaveBeenCalledExactlyOnceWith(defaultAbilitySource("abac"));
       evaluate.mockClear();
       await request("/entities/Project");
       expect(evaluate).not.toHaveBeenCalled();

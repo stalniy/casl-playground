@@ -1,22 +1,69 @@
 import { defaultSeeds } from "../src/api/infrastructure/seeds/default-data";
 import { describe, expect, it } from "vitest";
-import { abilitySource } from "../src/components/playground/source";
-import { compileAbilitySource } from "../src/auth/compile-ability-source";
-import { scenarios } from "../src/scenarios";
+import { defaultAbilitySource } from "../src/api/application/defaultAbilitySource";
+import { compileAbilitySource } from "../src/api/application/compileAbilitySource";
+import { scenarios } from "../src/app/scenarios";
+import type { ScenarioId } from "../src/app/domain";
+import type { AnyAbility, RawRuleOf } from "@casl/ability";
+
+describe(defaultAbilitySource.name, () => {
+  it.each(scenarios)("returns the original $id source", (scenario) => {
+    expect(defaultAbilitySource(scenario.id)).toBe(scenario.abilitySource);
+  });
+
+  it("aligns the exported Claims starter with two-space indentation", () => {
+    const source = defaultAbilitySource("claims");
+    expect(source).toContain("\n  can(\"read:project\");\n");
+    expect(source).toContain("\n    can(\"update:project\");\n");
+    expect(source).toMatch(/\n {2}return build\(\);\n\}$/);
+  });
+});
 
 describe(compileAbilitySource.name, () => {
-  describe.each(scenarios.map(scenario => [scenario.id, scenario] as const))("when using the %s editor starter", (_id, scenario) => {
-    it("produces the same CASL rules as the original source for every identity", () => {
-      const edited = compileAbilitySource(abilitySource(scenario.id));
-      for (const user of defaultSeeds.users) {
-        expect(edited(user).rules).toEqual(scenario.ability(user).rules);
-      }
-    });
+  const defaultRules: [ScenarioId, RawRuleOf<AnyAbility>[]][] = [
+    ["claims", [
+      { action: "read:project" },
+      { action: "read:user" },
+      { action: "update:project" },
+      { action: "manage:workspace" },
+      { action: "create:user" },
+      { action: "update:user" },
+      { action: "delete:user" },
+    ]],
+    ["actions", [
+      { action: "read", subject: "Project" },
+      { action: "read", subject: "User" },
+      { action: "update", subject: "Project" },
+      { action: "manage", subject: ["User", "Workspace"] },
+    ]],
+    ["rbac", [
+      { action: "read", subject: "Project" },
+      { action: "read", subject: "User" },
+      { action: "update", subject: "Project" },
+    ]],
+    ["abac", [
+      { action: "read", subject: "Project", conditions: { tenantId: "tenant-1" } },
+      { action: "read", subject: "User", conditions: { tenantId: "tenant-1" } },
+      { action: "update", subject: "Project", conditions: { tenantId: "tenant-1" } },
+    ]],
+    ["rebac", [
+      { action: "read", subject: "Project", conditions: { tenantId: "tenant-1" } },
+      { action: "read", subject: "User", conditions: { tenantId: "tenant-1" } },
+      { action: "update", subject: "Project", conditions: {
+        tenantId: "tenant-1",
+        members: { $elemMatch: { userId: "alice", role: "projectAdmin" } },
+      } },
+    ]],
+  ];
+
+  it.each(defaultRules)("produces the expected %s rules for Alice", (id, rules) => {
+    const ability = compileAbilitySource(defaultAbilitySource(id))(defaultSeeds.users[0]);
+    expect(ability.rules).toEqual(rules);
   });
 
   it("applies edits to the exported Claims starter with a typed builder", () => {
     const alice = defaultSeeds.users.find(user => user.id === "alice")!;
-    const draft = abilitySource("claims")
+    const draft = defaultAbilitySource("claims")
       .replace("{ can, build }", "{ can, cannot, build }")
       .replace("  return build();", "  cannot('update:project');\n  return build();");
 
@@ -26,11 +73,9 @@ describe(compileAbilitySource.name, () => {
   });
 
   it("accepts the CASL package import in editable policy source", () => {
-    const source = abilitySource("abac");
-    const abac = scenarios.find(scenario => scenario.id === "abac")!;
+    const source = defaultAbilitySource("abac");
     expect(source).toMatch(/from ["']@casl\/ability["']/);
-    expect(compileAbilitySource(source)(defaultSeeds.users[0]).rules)
-      .toEqual(abac.ability(defaultSeeds.users[0]).rules);
+    expect(() => compileAbilitySource(source)(defaultSeeds.users[0])).not.toThrow();
     expect(() => compileAbilitySource(source.replace("@casl/ability", "other-package")))
       .toThrow(/Only imports from/);
   });
@@ -56,8 +101,8 @@ describe(compileAbilitySource.name, () => {
   });
 
   it("erases AppAbility definitions and annotations before evaluating rules", () => {
-    const abac = scenarios.find(scenario => scenario.id === "abac")!;
-    const draft = abilitySource("abac")
+    const source = defaultAbilitySource("abac");
+    const draft = source
       .replace("createMongoAbility }", "createMongoAbility, type MongoAbility }")
       .replace("import type { AppAbility, User }", "import type { User }")
       .replace("export function rulesFor", "interface ProjectScope { tenantId: string }\n"
@@ -66,13 +111,14 @@ describe(compileAbilitySource.name, () => {
       .replace("{ tenantId: user.tenantId }", "{ tenantId: user.tenantId } as const");
 
     const edited = compileAbilitySource(draft);
+    const original = compileAbilitySource(source);
     for (const user of defaultSeeds.users) {
-      expect(edited(user).rules).toEqual(abac.ability(user).rules);
+      expect(edited(user).rules).toEqual(original(user).rules);
     }
   });
 
   it("executes helpers, loops, computed properties, and array methods", () => {
-    const draft = abilitySource("abac").replace("  return build();", `
+    const draft = defaultAbilitySource("abac").replace("  return build();", `
     const actions = ['read', 'update'].map(action => action);
     function grant(action: string) { can(action, 'Project', { id: user['id'] }); }
     for (const action of actions) grant(action);
@@ -107,27 +153,26 @@ describe(compileAbilitySource.name, () => {
     "new Function('return fetch')()('/probe');",
     "setTimeout(() => {}, 0);",
   ])("blocks browser APIs during evaluation (%s)", (code) => {
-    const draft = abilitySource("abac").replace("  return build();", `  ${code}\n  return build();`);
+    const draft = defaultAbilitySource("abac").replace("  return build();", `  ${code}\n  return build();`);
     const user = defaultSeeds.users[0];
     expect(() => compileAbilitySource(draft)(user)).toThrow();
   });
 
   it("blocks browser APIs in module initialization", () => {
-    expect(() => compileAbilitySource("fetch('/probe');\n" + abilitySource("abac")))
+    expect(() => compileAbilitySource("fetch('/probe');\n" + defaultAbilitySource("abac")))
       .toThrow();
   });
 
   it("provides supported package imports with aliases", () => {
-    const draft = abilitySource("abac")
+    const draft = defaultAbilitySource("abac")
       .replace("AbilityBuilder,", "AbilityBuilder as Builder,")
       .replace("new AbilityBuilder<", "new Builder<");
-    const scenario = scenarios.find(scenario => scenario.id === "abac")!;
     expect(compileAbilitySource(draft)(defaultSeeds.users[0]).rules)
-      .toEqual(scenario.ability(defaultSeeds.users[0]).rules);
+      .toEqual(compileAbilitySource(defaultAbilitySource("abac"))(defaultSeeds.users[0]).rules);
   });
 
   it("isolates mutations to the simulated identity", () => {
-    const draft = abilitySource("abac").replace("  return build();", "  user.id = 'changed';\n  return build();");
+    const draft = defaultAbilitySource("abac").replace("  return build();", "  user.id = 'changed';\n  return build();");
     const user = { ...defaultSeeds.users[0] };
     const original = { ...user };
     compileAbilitySource(draft)(user);

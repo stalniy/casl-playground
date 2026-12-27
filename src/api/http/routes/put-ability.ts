@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { maxAbilitySourceLength } from "../../../auth/compile-ability-source";
+import { maxAbilitySourceLength } from "../../application/compileAbilitySource";
 import { body } from "../validation";
 import { respondWithResult } from "./respond-with-result";
 import type { UseSession } from "../session";

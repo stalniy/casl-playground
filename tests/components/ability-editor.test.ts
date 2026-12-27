@@ -2,7 +2,7 @@ import { html } from "lit";
 import { describe, expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { languages, Range, type editor } from "monaco-editor/editor/editor.api.js";
-import { AbilityEditor } from "../../src/components/playground/ability-editor";
+import { AbilityEditor } from "../../src/ui/playground/ability-editor";
 import { setupEditor } from "./setup-editor";
 import { getTypeScriptWorker } from "monaco-editor/languages/features/typescript/register.js";
 import type { EntityType } from "../../src/app/domain";

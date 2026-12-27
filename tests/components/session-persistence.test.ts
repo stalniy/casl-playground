@@ -2,7 +2,7 @@ import { IdbFs } from "@electric-sql/pglite";
 import { describe, expect, it, vi } from "vitest";
 import { PostgresSessions } from "../../src/api/infrastructure/db/postgres-sessions";
 import { createApi } from "../../src/api/createApi";
-import { persistenceHeader } from "../../src/runtime/protocol";
+import { persistenceHeader } from "../../src/app/protocol";
 
 const name = (sessions: PostgresSessions, session: string) => sessions.use(session, async tx =>
   (await tx.query<{ name: string }>("SELECT name FROM projects WHERE id = 'atlas'")).rows[0].name);

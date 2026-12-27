@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatInspectorSql } from "../src/components/request-inspector/format-sql";
+import { formatInspectorSql } from "../src/ui/request-inspector/format-sql";
 
 describe(formatInspectorSql.name, () => {
   it("keeps clauses compact and indents conditions and subqueries", () => {

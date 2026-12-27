@@ -6,7 +6,7 @@ import { recordKey } from "../src/utils";
 import { PostgresSessions } from "../src/api/infrastructure/db/postgres-sessions";
 import { findEntitySchema } from "../src/api/infrastructure/repositories/entity-schema-repository";
 import { applySeeds, createPostgresDb, postgresDefaultSql } from "../src/api/infrastructure/db/postgres-schema";
-import { recordTitle } from "../src/components/pm-app/record-title";
+import { recordTitle } from "../src/ui/pm-app/record-title";
 
 describe("Dynamic model", () => {
   const custom = `CREATE TABLE teams (code TEXT PRIMARY KEY, name TEXT NOT NULL);

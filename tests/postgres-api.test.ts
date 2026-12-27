@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import { failure, success } from "../src/api/domain/result";
-import { readResponse } from "../src/app/client";
+import { readResponse } from "../src/ui/services/client";
 import { createApi } from "../src/api/createApi";
 import { registerEntities } from "../src/api/http/routes/entities";
 import type { Environment } from "../src/api/http/context";
-import { EntitySchema } from "../src/api/domain/entity-schema";
+import { EntitySchema } from "../src/api/domain/EntitySchema";
 import { PostgresSessions } from "../src/api/infrastructure/db/postgres-sessions";
 import { postgresDefaultSql, readonlyDefaultSql } from "../src/api/infrastructure/db/postgres-schema";
 import type { ExecutionTrace } from "../src/api/application/trace";

@@ -1,13 +1,13 @@
-import type { AnyAbility } from "@casl/ability";
-import type { Identity, Scenario } from "../../app/domain";
-import { compileAbilitySource } from "../../auth/compile-ability-source";
-import { EntitySchema } from "../domain/entity-schema";
+import type { Scenario } from "../../app/domain";
+import { compileAbilitySource, type CreateAppAbility } from "../application/compileAbilitySource";
+import { defaultAbilitySource } from "../application/defaultAbilitySource";
+import { EntitySchema } from "../domain/EntitySchema";
 
 export class SessionCache {
   entitySchema?: EntitySchema;
   readonly #abilityFactories = new Map<Scenario["id"], {
     source: string | null;
-    createAbility: CreateAbility | undefined;
+    createAbility: CreateAppAbility;
   }>();
 
   clear() {
@@ -19,17 +19,15 @@ export class SessionCache {
     return this.#abilityFactories.has(scenarioId);
   }
 
-  abilityFor(scenario: Scenario): CreateAbility {
+  abilityFor(scenario: Scenario): CreateAppAbility {
     const entry = this.#abilityFactories.get(scenario.id);
-    return entry?.createAbility ?? scenario.ability;
+    return entry?.createAbility ?? compileAbilitySource(scenario.abilitySource);
   }
 
   setCreateAbility(scenarioId: Scenario["id"], createAbilitySource: string | null): void {
     this.#abilityFactories.set(scenarioId, {
       source: createAbilitySource,
-      createAbility: createAbilitySource === null
-        ? undefined
-        : compileAbilitySource(createAbilitySource),
+      createAbility: compileAbilitySource(createAbilitySource ?? defaultAbilitySource(scenarioId)),
     });
   }
 
@@ -37,5 +35,3 @@ export class SessionCache {
     return this.#abilityFactories.get(scenarioId)?.source ?? null;
   }
 }
-
-type CreateAbility = (user: Identity) => AnyAbility;

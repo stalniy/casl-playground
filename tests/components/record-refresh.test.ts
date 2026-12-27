@@ -1,12 +1,12 @@
 import { html } from "lit";
 import { describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-lit/pure";
-import { Client } from "../../src/app/client";
+import { Client } from "../../src/ui/services/client";
 import type { EntityType } from "../../src/app/domain";
-import { CaslPlayground } from "../../src/components/playground/casl-playground";
-import type { DynamicApp } from "../../src/components/pm-app/dynamic-app";
+import { CaslPlayground } from "../../src/ui/playground/casl-playground";
+import type { DynamicApp } from "../../src/ui/pm-app/dynamic-app";
 
-vi.mock("../../src/runtime/register", () => ({ connectRuntime: async () => {} }));
+vi.mock("../../src/ui/serviceWorker/register", () => ({ connectRuntime: async () => {} }));
 
 function deferredResponse() {
   let resolve!: (response: Response) => void;
@@ -55,6 +55,7 @@ describe(CaslPlayground.name + " record refresh", () => {
         });
         case "/ability": return Response.json({
           source: "",
+          edited: false,
           rules: [{ action: "manage", subject: "Project" }],
         });
         case "/entities/projects":

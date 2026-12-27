@@ -1,5 +1,5 @@
 import type { Value, Identity, ScenarioId } from "../../app/domain";
-import type { AbilityDecision } from "../../auth/enforcement";
+import type { AbilityDecision } from "../../app/inspectAbility";
 
 export type { AbilityDecision };
 export type AbilityCheck = AbilityDecision & {

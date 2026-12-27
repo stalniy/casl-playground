@@ -11,13 +11,6 @@
   </head>
   <body>
     <casl-playground mode="compact" session="embed-example" scenario="rebac"></casl-playground>
-    <script type="module">
-    const directory = new URL(".", location.href);
-    const demo = document.querySelector("casl-playground");
-    demo.setAttribute("worker-url", import.meta.env.DEV ? "/src/runtime/worker.ts" : new URL("casl-worker.js", directory).pathname);
-    demo.setAttribute("worker-scope", directory.pathname);
-    demo.setAttribute("api-base", directory.pathname + "api/casl-playground");
-    import("/src/components/casl-playground.ts");
-    </script>
+    <script type="module" src="/src/ui/embed.ts"></script>
   </body>
 </html>

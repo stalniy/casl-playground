@@ -6,7 +6,7 @@ import { success } from "../../domain/result";
 import { errorResponse } from "../error-response";
 import { respondWithResult } from "./respond-with-result";
 import type { EmbeddedEntitySaveInstruction, EntityType, SaveEntityInstruction, Row } from "../../../app/domain";
-import type { EntitySchema } from "../../domain/entity-schema";
+import type { EntitySchema } from "../../domain/EntitySchema";
 import type { RowWithPermissions } from "../../infrastructure/repositories/entity-repository";
 import { recordKey } from "../../../utils";
 
