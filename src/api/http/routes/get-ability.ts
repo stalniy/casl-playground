@@ -1,6 +1,5 @@
 import { Ability, type AnyAbility } from "@casl/ability";
 import type { AbilityDefinition } from "../../../app/domain";
-import { defaultAbilitySource } from "../../app/defaultAbilitySource";
 import { success } from "../../domain/result";
 import type { Api } from "../context";
 import type { UseAuthorizedSession } from "../session";
@@ -8,8 +7,7 @@ import { respondWithResult } from "../respond-with-result";
 
 export function registerGetAbility(app: Api, use: UseAuthorizedSession) {
   app.get("/ability", respondWithResult(c => use(c, (di) => {
-    const id = c.get("scenario").id;
-    const source = di.policy.sourceFor(id);
+    const { source, edited } = di.effectivePolicy;
     let rulesEvaluationError: string | undefined;
     let ability: AnyAbility | undefined;
     try {
@@ -20,8 +18,8 @@ export function registerGetAbility(app: Api, use: UseAuthorizedSession) {
       rulesEvaluationError = error instanceof Error ? error.message : String(error);
     }
     return success<AbilityDefinition>({
-      source: source ?? defaultAbilitySource(id),
-      edited: source !== null,
+      source,
+      edited,
       rules: ability.rules,
       rulesEvaluationError,
     });

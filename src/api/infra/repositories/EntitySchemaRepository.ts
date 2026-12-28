@@ -67,6 +67,14 @@ export class EntitySchemaRepository {
     return this.#db.transaction(tx => initializeSchema(tx, sql, seeds));
   }
 
+  initializeAndFindEntitySchema(sql: string, seeds: EntitySchemaSeeds) {
+    return this.#db.transaction(async (tx) => {
+      const initialized = await initializeSchema(tx, sql, seeds);
+      if (!initialized.ok) return initialized;
+      return this.fork(tx).findEntitySchema();
+    });
+  }
+
   applySeeds(seeds: EntitySchemaSeeds) {
     return this.#db.transaction(tx => insertSeeds(tx, seeds));
   }

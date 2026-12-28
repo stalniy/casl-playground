@@ -1,4 +1,7 @@
-import { applyEntitySchemaToSession, validateDraft } from "../src/api/app/services/entitySchemaService";
+import { EntitySchemaService } from "../src/api/app/services/EntitySchemaService";
+import { SessionStore } from "../src/api/app/SessionStore";
+import type { PolicyStoreValues } from "../src/api/app/services/PolicyService";
+import { openTemporaryDatabase } from "../src/api/infra/db/createDbAdapter";
 import type { SessionService } from "../src/api/app/services/SessionService";
 import { resultValue } from "./result-value";
 import { describe, expect, it } from "vitest";
@@ -87,16 +90,20 @@ describe("PostgreSQL schema", () => {
   });
 
   it("applies and generates seeds with text user fields when enum conversion is omitted", async () => {
+    await using db = await openTemporaryDatabase();
+    const service = new EntitySchemaService(db, new SessionStore<PolicyStoreValues>({
+      policySources: 5,
+      abilityFactories: 32,
+    }));
     const sql = "CREATE TABLE teams (code text primary key);";
-    const entitySchema = resultValue(await validateDraft(sql, {
+    const entitySchema = resultValue(await service.validateDraft(sql, {
       users: [{ id: "alice", name: "Alice", role: "custom", tenantId: "anywhere" }],
     }));
     for (const field of ["role", "tenantId"]) {
       expect(entitySchema.getEntityTypes().find(entity => entity.table === "users")?.columns
         .find(column => column.name === field)).toMatchObject({ type: "text" });
     }
-    const { generateEntitySchemaSeeds } = await import("../src/api/app/services/entitySchemaService");
-    const seeds = resultValue(await generateEntitySchemaSeeds(sql));
+    const seeds = resultValue(await service.generateSeeds(sql));
     expect(seeds.users).toEqual(defaultSeeds.users.map(({ id, role, tenantId }) => ({
       id,
       name: expect.any(String),
@@ -106,17 +113,21 @@ describe("PostgreSQL schema", () => {
   }, 30000);
 
   it("returns generated seeds for editing and validates them when applied", async () => {
+    await using db = await openTemporaryDatabase();
+    const service = new EntitySchemaService(db, new SessionStore<PolicyStoreValues>({
+      policySources: 5,
+      abilityFactories: 32,
+    }));
     const sql = `CREATE TABLE scores (
       id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
       score INTEGER NOT NULL CHECK (score < 0)
     );`;
-    const { generateEntitySchemaSeeds } = await import("../src/api/app/services/entitySchemaService");
-    const seeds = resultValue(await generateEntitySchemaSeeds(sql));
+    const seeds = resultValue(await service.generateSeeds(sql));
     expect(seeds.scores.length).toBeGreaterThan(0);
-    await expect(validateDraft(sql, seeds))
+    await expect(service.validateDraft(sql, seeds))
       .resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("check constraint") } });
     for (const row of seeds.scores) row.score = -1;
-    const entitySchema = resultValue(await validateDraft(sql, seeds));
+    const entitySchema = resultValue(await service.validateDraft(sql, seeds));
     expect(entitySchema.getEntityTypes().some(entity => entity.table === "scores")).toBe(true);
   });
 
@@ -191,8 +202,8 @@ describe("PostgreSQL schema", () => {
     await sessions.use("enum-test", async () => undefined);
     const before = resultValue(await sessions.use("enum-test", ({ entitySchemaRepository }) => entitySchemaRepository.findEntitySchema()));
     await expect(
-      sessions.useResult("enum-test", services =>
-        applyEntitySchemaToSession(services, "CREATE TYPE role AS ENUM ('viewer', );", {
+      sessions.useResult("enum-test", ({ entitySchemaService }) =>
+        entitySchemaService.applySchema("CREATE TYPE role AS ENUM ('viewer', );", {
           users: defaultSeeds.users,
         })),
     ).resolves.toMatchObject({ ok: false });
@@ -215,14 +226,14 @@ describe("PostgreSQL schema", () => {
     expect(initial).toBe("Alice Morgan");
     const snapshot = resultValue(await sessions.use("test", ({ entitySchemaRepository }) => entitySchemaRepository.findEntitySchema()));
     await expect(
-      sessions.useResult("test", services =>
-        applyEntitySchemaToSession(services, "CREATE TABLE bad (id TEXT PRIMARY KEY);", {
+      sessions.useResult("test", ({ entitySchemaService }) =>
+        entitySchemaService.applySchema("CREATE TABLE bad (id TEXT PRIMARY KEY);", {
           users: defaultSeeds.users,
         })),
     ).resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("UUID-generating default") } });
     await expect(
-      sessions.useResult("test", services =>
-        applyEntitySchemaToSession(services, "CREATE TYPE role AS ENUM ('viewer', );", {
+      sessions.useResult("test", ({ entitySchemaService }) =>
+        entitySchemaService.applySchema("CREATE TYPE role AS ENUM ('viewer', );", {
           users: defaultSeeds.users,
         })),
     ).resolves.toMatchObject({ ok: false });

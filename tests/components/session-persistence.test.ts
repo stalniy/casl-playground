@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from "vitest";
 import { openDatabase } from "../../src/api/infra/db/createDbAdapter";
 import { SessionService } from "../../src/api/app/services/SessionService";
 import { createApi } from "../../src/api/createApi";
-import { applyEntitySchemaToSession } from "../../src/api/app/services/entitySchemaService";
 import { defaultSeeds } from "../../src/api/infra/seeds/defaultSeeds";
 import { DEFAULT_SCHEMA_SQL } from "../../src/api/infra/seeds/defaultEntitySchema";
 import { resultValue } from "../result-value";
@@ -28,8 +27,8 @@ describe("PGlite IndexedDB sessions", () => {
       sessions = open();
       expect(await name(sessions, session)).toBe("Native edit");
       expect(await name(sessions, otherSession)).toBe("Atlas API");
-      resultValue(await sessions.useResult(session, services =>
-        applyEntitySchemaToSession(services, DEFAULT_SCHEMA_SQL, defaultSeeds, false)));
+      resultValue(await sessions.useResult(session, ({ entitySchemaService }) =>
+        entitySchemaService.applySchema(DEFAULT_SCHEMA_SQL, defaultSeeds, false)));
       await sessions.close();
       sessions = open();
       expect(await name(sessions, session)).toBe("Atlas API");
@@ -86,8 +85,8 @@ describe("PGlite IndexedDB sessions", () => {
         ...defaultSeeds,
         projects: defaultSeeds.projects.map(row => ({ ...row, name: "Applied entity schema" })),
       };
-      resultValue(await sessions.useResult(session, services =>
-        applyEntitySchemaToSession(services, DEFAULT_SCHEMA_SQL, seeds)));
+      resultValue(await sessions.useResult(session, ({ entitySchemaService }) =>
+        entitySchemaService.applySchema(DEFAULT_SCHEMA_SQL, seeds)));
       expect(await name(sessions, session)).toBe("Applied entity schema");
       expect(openDb).toHaveBeenCalledTimes(1);
       expect(sessions.persistenceFailed(session)).toBe(true);

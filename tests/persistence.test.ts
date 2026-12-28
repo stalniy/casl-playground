@@ -1,4 +1,3 @@
-import { applyEntitySchemaToSession, validateDraft } from "../src/api/app/services/entitySchemaService";
 import { resultValue } from "./result-value";
 import { describe, expect, it, vi } from "vitest";
 import { openTemporaryDatabase } from "../src/api/infra/db/createDbAdapter";
@@ -103,8 +102,8 @@ describe("Session persistence", () => {
         ...defaultSeeds,
         projects: defaultSeeds.projects.map(row => ({ ...row, name: "Applied" })),
       };
-      const applied = sessions.useResult("test", services =>
-        applyEntitySchemaToSession(services, DEFAULT_SCHEMA_SQL, seeds));
+      const applied = sessions.useResult("test", ({ entitySchemaService }) =>
+        entitySchemaService.applySchema(DEFAULT_SCHEMA_SQL, seeds));
       const read = name(sessions);
       release();
       await previous;
@@ -115,8 +114,8 @@ describe("Session persistence", () => {
         .toEqual([{ source: "saved before application" }]);
       expect((await sessions.use("test", ({ db }) => db.query("SELECT to_regnamespace('obsolete') AS schema"))).rows)
         .toEqual([{ schema: null }]);
-      resultValue(await sessions.useResult("test", services =>
-        applyEntitySchemaToSession(services, DEFAULT_SCHEMA_SQL, defaultSeeds, false)));
+      resultValue(await sessions.useResult("test", ({ entitySchemaService }) =>
+        entitySchemaService.applySchema(DEFAULT_SCHEMA_SQL, defaultSeeds, false)));
       expect(open).toHaveBeenCalledTimes(1);
       expect(await name(sessions)).toBe("Atlas API");
       expect((await sessions.use("test", ({ db }) => db.query("SELECT source FROM playground_policy"))).rows)
@@ -148,11 +147,11 @@ describe("Session persistence", () => {
         ...defaultSeeds,
         projects: defaultSeeds.projects.map(row => ({ ...row, name: "Applied" })),
       };
-      resultValue(await sessions.useResult("test", services =>
-        applyEntitySchemaToSession(services, DEFAULT_SCHEMA_SQL, seeds)));
+      resultValue(await sessions.useResult("test", ({ entitySchemaService }) =>
+        entitySchemaService.applySchema(DEFAULT_SCHEMA_SQL, seeds)));
       expect(await name(await storage.reload())).toBe("Applied");
-      resultValue(await storage.sessions.useResult("test", services =>
-        applyEntitySchemaToSession(services, DEFAULT_SCHEMA_SQL, defaultSeeds, false)));
+      resultValue(await storage.sessions.useResult("test", ({ entitySchemaService }) =>
+        entitySchemaService.applySchema(DEFAULT_SCHEMA_SQL, defaultSeeds, false)));
       expect(await name(await storage.reload())).toBe("Atlas API");
     }
     finally {
@@ -167,8 +166,8 @@ describe("Session persistence", () => {
       projects: defaultSeeds.projects.map(row => ({ ...row, name: "Applied" })),
     };
     const sql = `${DEFAULT_SCHEMA_SQL}\nCREATE TABLE notes (code text primary key);`;
-    resultValue(await storage.sessions.useResult("test", services =>
-      applyEntitySchemaToSession(services, sql, seeds)));
+    resultValue(await storage.sessions.useResult("test", ({ entitySchemaService }) =>
+      entitySchemaService.applySchema(sql, seeds)));
     await storage.sessions.use("test", ({ db }) => db.exec(`
       INSERT INTO notes VALUES ('saved');
       INSERT INTO playground_policy VALUES ('abac', 'saved policy');
@@ -197,21 +196,22 @@ describe("Session persistence", () => {
         ...defaultSeeds,
         projects: defaultSeeds.projects.map(row => ({ ...row, name: "Applied" })),
       };
-      resultValue(await validateDraft(DEFAULT_SCHEMA_SQL, seeds));
+      resultValue(await sessions.use("test", ({ entitySchemaService }) =>
+        entitySchemaService.validateDraft(DEFAULT_SCHEMA_SQL, seeds)));
       expect(await name(sessions)).toBe("Atlas API");
-      resultValue(await sessions.useResult("test", services =>
-        applyEntitySchemaToSession(services, DEFAULT_SCHEMA_SQL, seeds)));
+      resultValue(await sessions.useResult("test", ({ entitySchemaService }) =>
+        entitySchemaService.applySchema(DEFAULT_SCHEMA_SQL, seeds)));
       expect(await name(sessions)).toBe("Applied");
-      await expect(sessions.useResult("test", services =>
-        applyEntitySchemaToSession(services, "COMMIT; CREATE TABLE example (code text primary key)", seeds)))
+      await expect(sessions.useResult("test", ({ entitySchemaService }) =>
+        entitySchemaService.applySchema("COMMIT; CREATE TABLE example (code text primary key)", seeds)))
         .resolves.toMatchObject({ ok: false });
       expect(await name(sessions)).toBe("Applied");
       const restarted = await storage.reload();
       expect(await name(restarted)).toBe("Applied");
-      resultValue(await restarted.useResult("unrelated", services =>
-        applyEntitySchemaToSession(services, DEFAULT_SCHEMA_SQL, seeds)));
-      resultValue(await restarted.useResult("test", services =>
-        applyEntitySchemaToSession(services, DEFAULT_SCHEMA_SQL, defaultSeeds, false)));
+      resultValue(await restarted.useResult("unrelated", ({ entitySchemaService }) =>
+        entitySchemaService.applySchema(DEFAULT_SCHEMA_SQL, seeds)));
+      resultValue(await restarted.useResult("test", ({ entitySchemaService }) =>
+        entitySchemaService.applySchema(DEFAULT_SCHEMA_SQL, defaultSeeds, false)));
       expect(await name(restarted)).toBe("Atlas API");
       expect(await name(restarted, "unrelated")).toBe("Applied");
       expect(await name(await storage.reload())).toBe("Atlas API");

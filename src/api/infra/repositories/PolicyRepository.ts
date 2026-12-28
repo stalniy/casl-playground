@@ -10,7 +10,7 @@ export class PolicyRepository {
     this.#db = db;
   }
 
-  async findSource(scenarioId: ScenarioId) {
+  async findSource(scenarioId: ScenarioId): Promise<string | null> {
     const { rows } = await this.#db.query<{ source: string }>(
       "SELECT source FROM playground_policy WHERE scenario_id = $1",
       [scenarioId],
