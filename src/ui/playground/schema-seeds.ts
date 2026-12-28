@@ -38,8 +38,8 @@ export class SchemaSeeds extends LitElement {
     update: () => this.requestUpdate(),
   });
 
-  load(scope: string, model: { sql: string; readonlySql: string; seeds: string }) {
-    this.#drafts.load(scope, model);
+  load(scope: string, entitySchema: { sql: string; readonlySql: string; seeds: string }) {
+    this.#drafts.load(scope, entitySchema);
     this.requestUpdate();
   }
 

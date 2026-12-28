@@ -5,7 +5,7 @@ import {
   attemptToDeleteUser,
   deletionStatus,
   entityReads,
-  generateModelSeeds,
+  generateEntitySchemaSeeds,
   saveAbility,
   sessionHeaders,
 } from "./screenplay/api";
@@ -44,7 +44,7 @@ test("generates realistic seeds inside the service worker", async ({ actor }) =>
   await actor.attemptsTo(
     playground.open(),
     Ensure.that(
-      generateModelSeeds(`
+      generateEntitySchemaSeeds(`
         ALTER TABLE users ADD COLUMN email TEXT NOT NULL;
         CREATE TABLE teams (
           code TEXT PRIMARY KEY,

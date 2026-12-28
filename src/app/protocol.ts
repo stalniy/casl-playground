@@ -2,7 +2,7 @@ import type { ExecutionTrace } from "../api";
 
 export const persistenceHeader = "x-playground-persistence";
 export const traceMessage = "casl-playground:trace";
-export const protocolVersion = 3;
+export const protocolVersion = 4;
 export const defaultApiBase = "/api/casl-playground";
 
 export function normalizeApiBase(value: string) {

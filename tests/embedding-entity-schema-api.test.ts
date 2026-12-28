@@ -8,7 +8,7 @@ import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
 import { EntitySchemaRepository } from "../src/api/infra/repositories/EntitySchemaRepository";
 import type { EntitySchema } from "../src/app/domain";
 
-describe("Embedding model API", () => {
+describe("Embedding entity schema API", () => {
   it("validates declarations without replacing data and preserves comments through reload, export, and reset", async () => {
     await using storage = persistentSessions();
     let api = createApi("/api", storage.sessions);
@@ -22,13 +22,13 @@ describe("Embedding model API", () => {
       },
       ...(data ? { body: JSON.stringify(data) } : {}),
     }), { trace: { sql: [], steps: [], authorization: [] } });
-    const model = async () => await (await request("/model")).json() as EntitySchema;
-    const initialModel = await model();
-    expect(initialModel.rootEntityTypes.map(entity => entity.name)).not.toContain("ProjectMembership");
-    expect(initialModel.entities.flatMap(entity => entity.embeddings ?? [])).toHaveLength(1);
-    expect(initialModel.entities.find(entity => entity.table === "users")?.embeddings).toEqual([]);
-    const before = await model();
-    for (const [path, method] of [["/model/validate", "POST"], ["/model", "PUT"]]) {
+    const getEntitySchema = async () => await (await request("/entity-schema")).json() as EntitySchema;
+    const initialEntitySchema = await getEntitySchema();
+    expect(initialEntitySchema.rootEntityTypes.map(entity => entity.name)).not.toContain("ProjectMembership");
+    expect(initialEntitySchema.entities.flatMap(entity => entity.embeddings ?? [])).toHaveLength(1);
+    expect(initialEntitySchema.entities.find(entity => entity.table === "users")?.embeddings).toEqual([]);
+    const before = await getEntitySchema();
+    for (const [path, method] of [["/entity-schema/validate", "POST"], ["/entity-schema", "PUT"]]) {
       const result = await request(path, method, {
         sql: `${DEFAULT_SCHEMA_SQL}\nCOMMENT ON TABLE projects IS '@embed(missing as members)';`,
         seeds: defaultSeeds,
@@ -37,14 +37,14 @@ describe("Embedding model API", () => {
       const error = await result.text();
       expect(error).toContain("projects");
       expect(error).toContain("missing");
-      expect(await model()).toEqual(before);
+      expect(await getEntitySchema()).toEqual(before);
     }
     const sql = `${DEFAULT_SCHEMA_SQL}
     CREATE TABLE notes (code text primary key, project text references projects(id));
     COMMENT ON TABLE projects IS 'Description @embed(project_memberships as members, notes as notes)';`;
-    expect((await request("/model", "PUT", { sql, seeds: defaultSeeds })).status).toBe(200);
+    expect((await request("/entity-schema", "PUT", { sql, seeds: defaultSeeds })).status).toBe(200);
     api = createApi("/api", await storage.reload());
-    expect((await model()).entities.find(entity => entity.table === "projects")?.embeddings?.map(item => item.field))
+    expect((await getEntitySchema()).entities.find(entity => entity.table === "projects")?.embeddings?.map(item => item.field))
       .toEqual(["members", "notes"]);
     const exported = await (await request("/database")).text();
     await using restored = await openTemporaryDatabase();
@@ -52,14 +52,14 @@ describe("Embedding model API", () => {
     expect((resultValue(await new EntitySchemaRepository(restored).findEntitySchema())).getEntityTypes().find(entity => entity.table === "projects")?.comment)
       .toBe("Description @embed(project_memberships as members, notes as notes)");
     const unannotated = DEFAULT_SCHEMA_SQL.replace(/^COMMENT ON TABLE .*;$/gm, "");
-    expect((await request("/model", "PUT", { sql: unannotated, seeds: defaultSeeds })).status).toBe(200);
+    expect((await request("/entity-schema", "PUT", { sql: unannotated, seeds: defaultSeeds })).status).toBe(200);
     api = createApi("/api", await storage.reload());
-    const unannotatedModel = await model();
-    expect(unannotatedModel.entities.flatMap(entity => entity.embeddings ?? [])).toEqual([]);
-    expect(unannotatedModel.rootEntityTypes).toEqual(unannotatedModel.entities);
+    const unannotatedEntitySchema = await getEntitySchema();
+    expect(unannotatedEntitySchema.entities.flatMap(entity => entity.embeddings ?? [])).toEqual([]);
+    expect(unannotatedEntitySchema.rootEntityTypes).toEqual(unannotatedEntitySchema.entities);
     expect((await request("/reset-all", "POST")).status).toBe(204);
-    const resetModel = await model();
-    expect(resetModel.entities.flatMap(entity => entity.embeddings ?? [])).toHaveLength(1);
-    expect(resetModel.entities.find(entity => entity.table === "users")?.embeddings).toEqual([]);
+    const resetEntitySchema = await getEntitySchema();
+    expect(resetEntitySchema.entities.flatMap(entity => entity.embeddings ?? [])).toHaveLength(1);
+    expect(resetEntitySchema.entities.find(entity => entity.table === "users")?.embeddings).toEqual([]);
   }, 30000);
 });

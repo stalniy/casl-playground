@@ -40,7 +40,7 @@ CREATE TABLE children (id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text, name
   async function setup() {
     const db = resultValue(await createPostgresDb(schema, seeds));
     try {
-      const model = resultValue(await new EntitySchemaRepository(db).findEntitySchema());
+      const entitySchema = resultValue(await new EntitySchemaRepository(db).findEntitySchema());
       const trace: ExecutionTrace = { steps: [], sql: [], authorization: [] };
       const adapter = db.withTrace(trace);
       const use = () => {
@@ -49,10 +49,10 @@ CREATE TABLE children (id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text, name
         can("update", "Child");
         can("create", "Child");
         return entitiesService(
-          new EntityRepository(adapter, model),
-          model,
+          new EntityRepository(adapter, entitySchema),
+          entitySchema,
           build(),
-          traceAuthorization("abac", trace, model),
+          traceAuthorization("abac", trace, entitySchema),
         );
       };
       return {

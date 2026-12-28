@@ -12,7 +12,7 @@ import { registerPutAbility } from "./http/routes/put-ability";
 import { registerDeleteAbility } from "./http/routes/delete-ability";
 import { registerListUsers } from "./http/routes/list-users";
 import { registerEntities } from "./http/routes/entities";
-import { registerGetSchema, registerApplySchema, registerGenerateSeeds, registerResetEverything } from "./http/routes/model";
+import { registerGetSchema, registerApplySchema, registerGenerateSeeds, registerResetEverything } from "./http/routes/entity-schema";
 import { registerGetDatabase } from "./http/routes/get-database";
 
 export function createApi(basePath: string, sessions: SessionService) {

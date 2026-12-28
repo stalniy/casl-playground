@@ -46,8 +46,8 @@ describe(SchemaDrafts.name, () => {
     });
     await state.view().apply();
     expect(state.request.mock.calls.map(call => call[0])).toEqual([
-      { method: "POST", path: "/model/validate", body: "{\n  \"sql\": \"CREATE TABLE notes (id TEXT)\",\n  \"seeds\": {}\n}" },
-      { method: "PUT", path: "/model", body: "{\n  \"sql\": \"CREATE TABLE notes (id TEXT)\",\n  \"seeds\": {}\n}" },
+      { method: "POST", path: "/entity-schema/validate", body: "{\n  \"sql\": \"CREATE TABLE notes (id TEXT)\",\n  \"seeds\": {}\n}" },
+      { method: "PUT", path: "/entity-schema", body: "{\n  \"sql\": \"CREATE TABLE notes (id TEXT)\",\n  \"seeds\": {}\n}" },
     ]);
     expect(state.applied).toHaveBeenCalledOnce();
     expect(state.view().status).toBe("Schema and seeds applied.");

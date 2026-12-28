@@ -31,7 +31,9 @@ export class SessionService {
     try {
       const initialized = await db.transaction(async (tx) => {
         const repository = new EntitySchemaRepository(tx);
-        if (await repository.schemaExists()) return success(undefined);
+        if (await repository.schemaExists() || await repository.migrateLegacySchemaMetadata()) {
+          return success(undefined);
+        }
         return repository.initializeEntitySchema(DEFAULT_SCHEMA_SQL, defaultSeeds);
       });
       if (!initialized.ok) throw new Error(initialized.error.message);

@@ -24,7 +24,7 @@ export const DATABASE_INPUT_ERRORS = {
     sqlState.withCheckOptionViolation,
     sqlState.raiseException,
   ],
-  modelSql: [
+  entitySchemaSql: [
     sqlState.featureNotSupported,
     sqlState.dataException,
     sqlState.integrityConstraintViolation,
@@ -42,7 +42,10 @@ export const DATABASE_INPUT_ERRORS = {
     sqlState.syntaxOrAccessRuleViolation,
     sqlState.raiseException,
   ],
-  modelMetadata: [sqlState.syntaxOrAccessRuleViolation, sqlState.integrityConstraintViolation],
+  entitySchemaMetadata: [
+    sqlState.syntaxOrAccessRuleViolation,
+    sqlState.integrityConstraintViolation,
+  ],
   seedInsert: [
     sqlState.featureNotSupported,
     sqlState.dataException,

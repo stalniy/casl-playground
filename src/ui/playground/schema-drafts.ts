@@ -25,13 +25,13 @@ export class SchemaDrafts {
 
   constructor(private readonly host: Host) {}
 
-  load(scope: string, model: { sql: string; readonlySql: string; seeds: string }) {
+  load(scope: string, entitySchema: { sql: string; readonlySql: string; seeds: string }) {
     const draft = this.#drafts.get(scope);
-    if (draft) draft.readonlySql = model.readonlySql;
+    if (draft) draft.readonlySql = entitySchema.readonlySql;
     else this.#drafts.set(scope, {
-      sql: model.sql,
-      readonlySql: model.readonlySql,
-      seeds: json(JSON.parse(model.seeds)),
+      sql: entitySchema.sql,
+      readonlySql: entitySchema.readonlySql,
+      seeds: json(JSON.parse(entitySchema.seeds)),
       busy: false,
       error: "",
       status: "",
@@ -80,7 +80,7 @@ export class SchemaDrafts {
       const sql = draft.sql;
       if (!apply) {
         const response = await this.host.request(
-          { method: "POST", path: "/model/generate-seeds", body: json({ sql }) },
+          { method: "POST", path: "/entity-schema/generate-seeds", body: json({ sql }) },
           "generate-seeds",
         );
         draft.seeds = json(await readResponse(response));
@@ -92,15 +92,15 @@ export class SchemaDrafts {
         throw new Error("Seeds must be JSON collections by table.");
       const body = json({ sql, seeds });
       await readResponse(await this.host.request(
-        { method: "POST", path: "/model/validate", body },
-        "validate-model",
+        { method: "POST", path: "/entity-schema/validate", body },
+        "validate-entity-schema",
       ));
       if (!current() || !window.confirm(
         "Replace the shared schema and records for all scenarios in this session with the current SQL and seeds?",
       )) return;
       const response = await this.host.request(
-        { method: "PUT", path: "/model", body },
-        "apply-model",
+        { method: "PUT", path: "/entity-schema", body },
+        "apply-entity-schema",
       );
       await readResponse(response);
       saved = true;

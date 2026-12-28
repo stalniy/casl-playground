@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { openDatabase } from "../../src/api/infra/db/createDbAdapter";
 import { SessionService } from "../../src/api/app/services/sessionService";
 import { createApi } from "../../src/api/createApi";
-import { applyModelToSession } from "../../src/api/app/services/entitySchemaService";
+import { applyEntitySchemaToSession } from "../../src/api/app/services/entitySchemaService";
 import { defaultSeeds } from "../../src/api/infra/seeds/defaultSeeds";
 import { DEFAULT_SCHEMA_SQL } from "../../src/api/infra/seeds/defaultEntitySchema";
 import { resultValue } from "../result-value";
@@ -29,7 +29,7 @@ describe("PGlite IndexedDB sessions", () => {
       expect(await name(sessions, session)).toBe("Native edit");
       expect(await name(sessions, otherSession)).toBe("Atlas API");
       resultValue(await sessions.useResult(session, services =>
-        applyModelToSession(services, DEFAULT_SCHEMA_SQL, defaultSeeds, false)));
+        applyEntitySchemaToSession(services, DEFAULT_SCHEMA_SQL, defaultSeeds, false)));
       await sessions.close();
       sessions = open();
       expect(await name(sessions, session)).toBe("Atlas API");
@@ -44,7 +44,7 @@ describe("PGlite IndexedDB sessions", () => {
     const open = () => new SessionService();
     let sessions = open();
     const sync = vi.spyOn(IdbFs.prototype, "syncToFs");
-    const request = () => createApi("/api", sessions).fetch(new Request(`${location.origin}/api/model`, {
+    const request = () => createApi("/api", sessions).fetch(new Request(`${location.origin}/api/entity-schema`, {
       headers: {
         "x-playground-session": session,
         "x-playground-scenario": "abac",
@@ -74,7 +74,7 @@ describe("PGlite IndexedDB sessions", () => {
     }
   });
 
-  it("persists an applied model after persistence recovers", async () => {
+  it("persists an applied entity schema after persistence recovers", async () => {
     const session = crypto.randomUUID();
     const openDb = vi.fn(openDatabase);
     let sessions = new SessionService(openDb);
@@ -84,19 +84,19 @@ describe("PGlite IndexedDB sessions", () => {
       sync.mockRejectedValue(new Error("Storage quota"));
       const seeds = {
         ...defaultSeeds,
-        projects: defaultSeeds.projects.map(row => ({ ...row, name: "Applied model" })),
+        projects: defaultSeeds.projects.map(row => ({ ...row, name: "Applied entity schema" })),
       };
       resultValue(await sessions.useResult(session, services =>
-        applyModelToSession(services, DEFAULT_SCHEMA_SQL, seeds)));
-      expect(await name(sessions, session)).toBe("Applied model");
+        applyEntitySchemaToSession(services, DEFAULT_SCHEMA_SQL, seeds)));
+      expect(await name(sessions, session)).toBe("Applied entity schema");
       expect(openDb).toHaveBeenCalledTimes(1);
       expect(sessions.persistenceFailed(session)).toBe(true);
       sync.mockRestore();
-      expect(await name(sessions, session)).toBe("Applied model");
+      expect(await name(sessions, session)).toBe("Applied entity schema");
       expect(sessions.persistenceFailed(session)).toBe(false);
       await sessions.close();
       sessions = new SessionService();
-      expect(await name(sessions, session)).toBe("Applied model");
+      expect(await name(sessions, session)).toBe("Applied entity schema");
     }
     finally {
       sync.mockRestore();

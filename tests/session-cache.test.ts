@@ -1,4 +1,4 @@
-import { applyModelToSession } from "../src/api/app/services/entitySchemaService";
+import { applyEntitySchemaToSession } from "../src/api/app/services/entitySchemaService";
 import { resultValue } from "./result-value";
 import { describe, expect, it, vi } from "vitest";
 import { createApi } from "../src/api/createApi";
@@ -70,7 +70,7 @@ describe("Session cache", () => {
       await request("/ability", "PUT", { source });
       evaluate.mockClear();
       resultValue(await sessions.useResult("cache", services =>
-        applyModelToSession(services, DEFAULT_SCHEMA_SQL, defaultSeeds)));
+        applyEntitySchemaToSession(services, DEFAULT_SCHEMA_SQL, defaultSeeds)));
       await request("/ability");
       expect(evaluate).toHaveBeenCalledExactlyOnceWith(source);
       evaluate.mockClear();

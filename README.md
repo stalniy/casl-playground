@@ -26,7 +26,7 @@ Create the Pages project with `main` as its production branch. In the GitHub `cl
 - **Settings → Schema / Seeds** shows the read-only built-in `users` statement, editable SQL for other tables, and editable JSON seed collections. Generate sample seeds from draft SQL, or provide your own. Apply validates both drafts, asks for confirmation, then replaces the shared schema and records for all scenarios in the session. It preserves and validates every saved policy. Restore default in the ability editor resets only the selected scenario’s policy; Reset session restores the default schema, seeds, and all policies.
 - **Request inspector** shows the actual API request, authorization decisions, and SQL statements. Compose and replay requests to compare acting identities and policies.
 
-The default model includes Project, Workspace, User, and WorkspaceMembership as top-level entities, with ProjectMembership embedded in Project. The built-in User table has `id`, `name`, `role`, and `tenantId`. The built-in table starts with text columns for `role` and `tenantId`. The default editable SQL defines `role` and `tenant` enums and uses `ALTER TABLE users` to restrict these columns to their labels. You can change or remove these statements to choose your own constraints. Each table needs a primary key. A table with a single `id` primary key must declare a text UUID-generating default, for example `id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text`. Composite primary keys are supplied by the author. Seeds may use explicit IDs.
+The default entity schema includes Project, Workspace, User, and WorkspaceMembership as top-level entities, with ProjectMembership embedded in Project. The built-in User table has `id`, `name`, `role`, and `tenantId`. The built-in table starts with text columns for `role` and `tenantId`. The default editable SQL defines `role` and `tenant` enums and uses `ALTER TABLE users` to restrict these columns to their labels. You can change or remove these statements to choose your own constraints. Each table needs a primary key. A table with a single `id` primary key must declare a text UUID-generating default, for example `id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text`. Composite primary keys are supplied by the author. Seeds may use explicit IDs.
 
 Foreign-key columns show links to readable related records. Restricted targets show “Restricted record.” Record forms offer selects for readable foreign-key targets. Declare embedded child collections on a parent table with a PostgreSQL comment, for example:
 
@@ -52,10 +52,10 @@ The default API base is `/api/casl-playground`. Requests carry `x-playground-ses
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET | `/model` | Active entity metadata, SQL, and seeds |
-| POST | `/model/validate` | Validate a draft without replacing data |
-| PUT | `/model` | Apply SQL and seeds |
-| POST | `/model/generate-seeds` | Generate deterministic draft seeds |
+| GET | `/entity-schema` | Active entity metadata, SQL, and seeds |
+| POST | `/entity-schema/validate` | Validate a draft without replacing data |
+| PUT | `/entity-schema` | Apply SQL and seeds |
+| POST | `/entity-schema/generate-seeds` | Generate deterministic draft seeds |
 | GET | `/entities/:entity` | Authorized list with a SQL ability predicate |
 | GET, DELETE | `/entities/:entity/:key` | Read or delete one record |
 | PUT | `/entities/:entity` | Atomically save a parent and explicit embedded operations |
@@ -67,7 +67,7 @@ The default API base is `/api/casl-playground`. Requests carry `x-playground-ses
 
 A record key is a URL-encoded JSON object, such as `%7B%22id%22%3A%22atlas%22%7D`. Composite keys include every primary-key field.
 
-The atomic save body uses `action` (`create` or `update`), an existing record `key` for updates, optional changed scalar `data`, and optional `children`. Each child section supplies the declared `field` alias, a `foreignKey` ID from model metadata, and explicit `operations` with `action` (`create`, `update`, or `delete`), `key`, `data`, and further `children`. Omitted children are preserved. Authorization uses the database state at the beginning of the save, including effective defaults and bound parent keys.
+The atomic save body uses `action` (`create` or `update`), an existing record `key` for updates, optional changed scalar `data`, and optional `children`. Each child section supplies the declared `field` alias, a `foreignKey` ID from entity schema metadata, and explicit `operations` with `action` (`create`, `update`, or `delete`), `key`, `data`, and further `children`. Omitted children are preserved. Authorization uses the database state at the beginning of the save, including effective defaults and bound parent keys.
 
 ## Architecture
 
@@ -75,7 +75,7 @@ The atomic save body uses `action` (`create` or `update`), an existing record `k
 - `src/ui/playground/` owns scenario selection, Settings, Monaco editors, and browser state.
 - `src/ui/request-inspector/` renders captured requests and trace details.
 - `src/api/infrastructure/` owns PostgreSQL database mechanics, repositories, seed generation, and predicates.
-- `src/api/application/` owns session lifecycle, model workflows, authorization, policies, and entity operations.
+- `src/api/application/` owns session lifecycle, entity schema workflows, authorization, policies, and entity operations.
 - `src/runtime/` registers and runs the Service Worker.
 
-Each session database has one active Service Worker owner. Use distinct session IDs for separate Service Worker registrations on the same origin. PGlite serializes request transactions and persists its filesystem directly to IndexedDB. Model replacement and session reset rebuild the schema and seed data in a single transaction on the session database. Draft validation uses a temporary in-memory database. If IndexedDB fails, the playground continues in memory and displays a persistence warning.
+Each session database has one active Service Worker owner. Use distinct session IDs for separate Service Worker registrations on the same origin. PGlite serializes request transactions and persists its filesystem directly to IndexedDB. Entity schema replacement and session reset rebuild the schema and seed data in a single transaction on the session database. Draft validation uses a temporary in-memory database. If IndexedDB fails, the playground continues in memory and displays a persistence warning.
