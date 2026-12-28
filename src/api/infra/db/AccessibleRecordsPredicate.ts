@@ -1,45 +1,41 @@
 import type { AnyAbility } from "@casl/ability";
-import type { Action, ResourceType, ScenarioId } from "../../../app/domain";
+import type { Action, ScenarioId } from "../../../app/domain";
 import type { ExecutionTrace, PredicateTrace } from "../../app/trace";
-import { EntitySchema } from "../../domain/EntitySchema";
+import type { EntityType } from "../../domain/EntitySchema";
 import { accessibleBy } from "./accessibleBy";
 
 export class AccessibleRecordsPredicate {
   readonly #ability: AnyAbility;
   readonly #action: Action;
   readonly #scenarioId: ScenarioId;
-  readonly #entitySchema: EntitySchema;
   readonly #trace: ExecutionTrace;
 
   constructor(
     ability: AnyAbility,
     action: Action,
     scenarioId: ScenarioId,
-    entitySchema: EntitySchema,
     trace: ExecutionTrace,
   ) {
     this.#ability = ability;
     this.#action = action;
     this.#scenarioId = scenarioId;
-    this.#entitySchema = entitySchema;
     this.#trace = trace;
   }
 
-  ofType(type: ResourceType, options: { field?: string; defaultFieldOnly?: boolean } = {}) {
+  ofType(entityType: EntityType, options: { field?: string; defaultFieldOnly?: boolean } = {}) {
     return (alias: string, offset = 0) => {
       const { sql, params, rules } = accessibleBy(
         this.#ability,
         this.#scenarioId,
         this.#action,
-        type,
-        this.#entitySchema,
+        entityType,
         { alias, offset, ...options },
       );
       const filter: PredicateTrace = {
         stage: "sql-filter",
         scenario: this.#scenarioId,
         action: this.#action,
-        subject: type,
+        subject: entityType.metadata.name,
         predicate: sql,
         params,
         relevantRules: rules.map(rule => rule.origin),

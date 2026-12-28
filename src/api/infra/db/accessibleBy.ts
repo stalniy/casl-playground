@@ -3,9 +3,9 @@ import { rulesToCondition } from "@casl/ability/extra";
 import { buildAnd, buildOr, CompoundCondition, type Condition } from "@ucast/core";
 import type { RelationMetadata } from "@ucast/sql";
 import { allInterpreters, createSqlInterpreter, pg } from "@ucast/sql";
-import type { Action, ResourceType, ScenarioId, Value } from "../../../app/domain";
+import type { Action, ScenarioId, Value } from "../../../app/domain";
 import { ruleTarget } from "../../../app/inspectAbility";
-import type { EntitySchema, EntityType } from "../../domain/EntitySchema";
+import type { EntityType } from "../../domain/EntitySchema";
 import { quote } from "./createDbAdapter";
 
 const toSQLWhere = createSqlInterpreter({
@@ -17,14 +17,11 @@ export function accessibleBy(
   ability: AnyAbility,
   scenario: ScenarioId,
   action: Action,
-  type: ResourceType,
-  entitySchema: EntitySchema,
+  entityType: EntityType,
   options: { alias?: string; offset?: number; field?: string; defaultFieldOnly?: boolean } = {},
 ) {
-  const entity = entitySchema.getEntityType(type);
-  if (!entity) throw new Error(`Unknown entity type "${type}".`);
-
-  const target = ruleTarget(scenario, action, type);
+  const { name, table } = entityType.metadata;
+  const target = ruleTarget(scenario, action, name);
   const applicableRules = ability.rulesFor(target.action, target.type, options.field);
   const rules = options.defaultFieldOnly
     ? applicableRules.filter(rule => !rule.fields)
@@ -43,14 +40,14 @@ export function accessibleBy(
   }
   const [sql, params] = toSQLWhere(ast, {
     ...pg,
-    alias: options.alias ?? entity.metadata.table,
+    alias: options.alias ?? table,
     escapeIdentifier: quote,
     paramPlaceholder: index => `$${index + (options.offset ?? 0)}`,
     metadata: {
-      resolveRelation(name) {
-        const relation = relationsFor(entitySchema, type)[name];
+      resolveRelation(relationName) {
+        const relation = relationsFor(entityType)[relationName];
         if (relation) return relation;
-        throw new Error(`Unsupported relation predicate "${name}" on "${type}".`);
+        throw new Error(`Unsupported relation predicate "${relationName}" on "${name}".`);
       },
     },
   });
@@ -58,32 +55,29 @@ export function accessibleBy(
 }
 
 const RELATIONS_PER_TYPE = new WeakMap<EntityType, Record<string, RelationMetadata>>();
-function relationsFor(entitySchema: EntitySchema, type: string): Record<string, RelationMetadata> {
-  const entityType = entitySchema.getEntityTypeOrThrow(type);
+function relationsFor(entityType: EntityType): Record<string, RelationMetadata> {
   let relations = RELATIONS_PER_TYPE.get(entityType);
   if (relations) return relations;
 
   const { table, embeddings } = entityType.metadata;
   relations = {};
   const embeddedRelations: Record<string, RelationMetadata> = {};
-  for (const child of entitySchema.listEntityTypeMetadata()) {
-    for (const fk of child.foreignKeys) {
-      if (fk.target !== table) continue;
-      const relation: RelationMetadata = {
-        relatedTable: child.table,
-        ownField: fk.targetColumns,
-        relatedField: fk.columns,
-        metadata: { resolveRelation: name => relationsFor(entitySchema, child.name)[name] },
-      };
-      relations[child.table] = relation;
-      const short = child.table.startsWith(`${table.replace(/s$/, "")}_`)
-        ? child.table.slice(table.replace(/s$/, "").length + 1)
-        : "";
-      if (short) relations[short] = relation;
-      const embedding = embeddings?.find(item =>
-        item.table === child.table && item.foreignKeys.includes(fk.id));
-      if (embedding) embeddedRelations[embedding.field] = relation;
-    }
+  for (const { source, foreignKey } of entityType.incomingForeignKeys()) {
+    const childTable = source.metadata.table;
+    const relation: RelationMetadata = {
+      relatedTable: childTable,
+      ownField: foreignKey.targetColumns,
+      relatedField: foreignKey.columns,
+      metadata: { resolveRelation: name => relationsFor(source)[name] },
+    };
+    relations[childTable] = relation;
+    const short = childTable.startsWith(`${table.replace(/s$/, "")}_`)
+      ? childTable.slice(table.replace(/s$/, "").length + 1)
+      : "";
+    if (short) relations[short] = relation;
+    const embedding = embeddings?.find(item =>
+      item.table === childTable && item.foreignKeys.includes(foreignKey.id));
+    if (embedding) embeddedRelations[embedding.field] = relation;
   }
 
   Object.assign(relations, embeddedRelations);

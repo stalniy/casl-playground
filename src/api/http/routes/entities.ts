@@ -6,7 +6,7 @@ import { success } from "../../domain/result";
 import { errorResponse } from "../error-response";
 import { respondWithResult } from "../respond-with-result";
 import type { EmbeddedEntitySaveInstruction, SaveEntityInstruction, Row } from "../../../app/domain";
-import type { EntityType } from "../../domain/EntitySchema";
+import type { Entity, EntityType } from "../../domain/EntitySchema";
 import type { RowWithPermissions } from "../../infra/repositories/EntityRepository";
 import { recordKey } from "../../../utils";
 
@@ -50,11 +50,10 @@ export function registerEntities(app: Api, useAuthorized: UseAuthorizedSession) 
       }
       const saved = await entities.save(actor, name, draft);
       if (!saved.ok) return saved;
-      const key = recordKey(saved.value.entityType, saved.value.row) as Row;
+      const key = recordKey(saved.value.type.metadata, saved.value.props) as Row;
       const readBack = await entities.get(actor, name, key);
       if (!readBack.ok) return readBack;
-      const { row, entityType } = readBack.value;
-      return success(readableRecord(row, entityType));
+      return success(readableRecord(readBack.value));
     });
   }));
   app.get("/entities/:entity", respondWithResult((c: ApiContext<"/entities/:entity">) => {
@@ -65,8 +64,7 @@ export function registerEntities(app: Api, useAuthorized: UseAuthorizedSession) 
       const name = c.req.param("entity");
       const result = await entities.list(actor, name, filters);
       if (!result.ok) return result;
-      const { rows, entityType } = result.value;
-      return success(rows.map(row => readableRecord(row, entityType)));
+      return success(result.value.map(readableRecord));
     });
   }));
   app.get("/entities/:entity/:key", respondWithResult((c: ApiContext<"/entities/:entity/:key">) =>
@@ -76,8 +74,7 @@ export function registerEntities(app: Api, useAuthorized: UseAuthorizedSession) 
       if (!key.ok) return key;
       const result = await entities.get(actor, name, key.value);
       if (!result.ok) return result;
-      const { row, entityType } = result.value;
-      return success(readableRecord(row, entityType));
+      return success(readableRecord(result.value));
     })));
   app.delete("/entities/:entity/:key", async (c) => {
     const result = await useAuthorized(c, async ({ entities, actor }) => {
@@ -89,8 +86,8 @@ export function registerEntities(app: Api, useAuthorized: UseAuthorizedSession) 
   });
 }
 
-function readableRecord(row: RowWithPermissions, entityType: EntityType) {
-  const permissions = row.$permissions;
+function readableRecord({ type: entityType, props }: Entity<RowWithPermissions>) {
+  const permissions = props.$permissions;
   const read = permissions?.read;
   const canReadField = (field: string) => !!read?.allowed && (Object.hasOwn(read.fields, field)
     ? read.fields[field]
@@ -114,7 +111,7 @@ function readableRecord(row: RowWithPermissions, entityType: EntityType) {
     return result;
   }
 
-  const entityResponse: RowWithPermissions = project(row, entityType);
+  const entityResponse: RowWithPermissions = project(props, entityType);
   entityResponse.$permissions = permissions;
 
   return entityResponse;

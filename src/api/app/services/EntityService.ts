@@ -42,13 +42,13 @@ export class EntityService {
   #fieldPermissions(
     auth: EntityAuthorization,
     action: Action,
-    entity: EntityTypeMetadata,
+    entityType: EntityType,
     paths: string[],
   ) {
     const { scenarioId, ability } = auth;
     const predicate = auth.accessibleBy(action);
-    const allowed = predicate.ofType(entity.name);
-    const target = ruleTarget(scenarioId, action, entity.name);
+    const allowed = predicate.ofType(entityType);
+    const target = ruleTarget(scenarioId, action, entityType.metadata.name);
     const fieldRules = scenarioId === "claims"
       ? []
       : ability.possibleRulesFor(target.action, target.type).filter(rule => rule.fields);
@@ -65,31 +65,31 @@ export class EntityService {
     return {
       allowed,
       defaultFieldAllowed: fieldRules.some(rule => !rule.inverted)
-        ? predicate.ofType(entity.name, { defaultFieldOnly: true })
+        ? predicate.ofType(entityType, { defaultFieldOnly: true })
         : allowed,
       fieldGroups: [...groups.values()].map(fields => ({
         fields,
-        predicate: predicate.ofType(entity.name, { field: fields[0] }),
+        predicate: predicate.ofType(entityType, { field: fields[0] }),
       })),
     };
   }
 
   #savePermissions(
     auth: EntityAuthorization,
-    entity: EntityTypeMetadata,
+    entityType: EntityType,
     draft: SaveEntityInstruction,
   ) {
     const { scenarioId, ability } = auth;
     const action = draft.action;
-    const target = ruleTarget(scenarioId, action, entity.name);
+    const target = ruleTarget(scenarioId, action, entityType.metadata.name);
     const hasFieldRestrictions = scenarioId !== "claims"
       && ability.possibleRulesFor(target.action, target.type).some(rule => rule.fields);
     if (!hasFieldRestrictions) {
-      return { where: auth.accessibleBy(action).ofType(entity.name), fieldPredicates: [] };
+      return { where: auth.accessibleBy(action).ofType(entityType), fieldPredicates: [] };
     }
     const paths = collectSaveEntityInstructionPaths(draft);
     const { allowed, defaultFieldAllowed, fieldGroups }
-      = this.#fieldPermissions(auth, action, entity, paths);
+      = this.#fieldPermissions(auth, action, entityType, paths);
     const fieldPredicates = fieldGroups.map(group => group.predicate);
     const scopedPaths = new Set(fieldGroups.flatMap(group => group.fields));
     if (defaultFieldAllowed !== allowed
@@ -103,11 +103,10 @@ export class EntityService {
     auth: EntityAuthorization,
     entityType: EntityType,
   ) {
-    const entity = entityType.metadata;
     return {
-      read: this.#fieldPermissions(auth, "read", entity, entityType.fieldPaths()),
-      update: this.#fieldPermissions(auth, "update", entity, entityType.fieldPaths(true)),
-      delete: { allowed: auth.accessibleBy("delete").ofType(entity.name) },
+      read: this.#fieldPermissions(auth, "read", entityType, entityType.fieldPaths()),
+      update: this.#fieldPermissions(auth, "update", entityType, entityType.fieldPaths(true)),
+      delete: { allowed: auth.accessibleBy("delete").ofType(entityType) },
     };
   }
 
@@ -123,7 +122,7 @@ export class EntityService {
     return success({
       entityType,
       auth: {
-        ...traceAuthorization(scenarioId, this.#trace, entitySchema, ability),
+        ...traceAuthorization(scenarioId, this.#trace, ability),
         scenarioId,
         ability,
       },
@@ -146,13 +145,13 @@ export class EntityService {
       }
       columnFilters.push([column, values]);
     }
-    const rows = await this.#entityRepository.list(
+    const records = await this.#entityRepository.list(
       entityType,
-      auth.accessibleBy("read").ofType(metadata.name),
+      auth.accessibleBy("read").ofType(entityType),
       this.#permissions(auth, entityType),
       columnFilters,
     );
-    return success({ rows, entityType });
+    return success(records);
   }
 
   async get(actor: EntityActor, name: string, key: Row) {
@@ -165,14 +164,14 @@ export class EntityService {
     }
 
     if (!hasRecordKey(metadata, key)) return failure("invalid", "Missing record key.");
-    const row = await this.#entityRepository.find(
+    const record = await this.#entityRepository.find(
       entityType,
       key,
-      auth.accessibleBy("read").ofType(metadata.name),
+      auth.accessibleBy("read").ofType(entityType),
       this.#permissions(auth, entityType),
     );
-    if (!row) return failure("denied", "Read denied.");
-    return success({ row, entityType });
+    if (!record) return failure("denied", "Read denied.");
+    return success(record);
   }
 
   async delete(actor: EntityActor, name: string, key: Row) {
@@ -190,9 +189,9 @@ export class EntityService {
 
     if (!hasRecordKey(metadata, key)) return failure("invalid", "Missing record key.");
     if (!this.#hasRelationalConditions(auth, "delete", metadata)) {
-      const row = await this.#entityRepository.find(entityType, key);
-      if (!row) return failure("not-found", "Record not found.");
-      if (!auth.check("delete", metadata.name, row))
+      const record = await this.#entityRepository.find(entityType, key);
+      if (!record) return failure("not-found", "Record not found.");
+      if (!auth.check("delete", record))
         return failure("denied", "Delete denied.");
     }
 
@@ -200,7 +199,7 @@ export class EntityService {
       const isRemoved = await this.#entityRepository.remove(
         entityType,
         key,
-        auth.accessibleBy("delete").ofType(metadata.name),
+        auth.accessibleBy("delete").ofType(entityType),
       );
       if (!isRemoved) return failure("denied", "Delete denied.");
       return success(undefined);
@@ -218,7 +217,7 @@ export class EntityService {
     const action = saveInstruction.action;
     const denied = () => failure("denied", action === "create" ? "Create denied." : "Update denied.");
     if (!auth.check(action, metadata.name)) return denied();
-    const { where, fieldPredicates } = this.#savePermissions(auth, metadata, saveInstruction);
+    const { where, fieldPredicates } = this.#savePermissions(auth, entityType, saveInstruction);
     const saved = action === "create"
       ? await this.#entityRepository.createAggregateRoot(
           entityType,
@@ -234,7 +233,6 @@ export class EntityService {
           where,
           fieldPredicates,
         );
-    if (!saved.ok) return saved.error.kind === "denied" ? denied() : saved;
-    return success({ row: saved.value, entityType: metadata });
+    return !saved.ok && saved.error.kind === "denied" ? denied() : saved;
   }
 }

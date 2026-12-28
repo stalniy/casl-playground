@@ -69,21 +69,21 @@ describe("Field bindings", () => {
         action: "create",
         data: { title: "Bound" },
       }, user));
-      expect(saved).toMatchObject({ tenantId: "tenant-2", owner: "noah" });
+      expect(saved.props).toMatchObject({ tenantId: "tenant-2", owner: "noah" });
       await expect(repo.createAggregateRoot(document, {
         action: "create",
         data: { title: "Spoofed", owner: "alice" },
       }, user)).resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("Bound field \"owner\"") } });
       await expect(repo.updateAggregateRoot(document, {
         action: "update",
-        key: { id: saved.id },
+        key: { id: saved.props.id },
         data: { owner: "alice" },
       }, user)).resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("Bound field \"owner\"") } });
       await expect(repo.updateAggregateRoot(document, {
         action: "update",
-        key: { id: saved.id },
+        key: { id: saved.props.id },
         data: { title: "Edited" },
-      }, user)).resolves.toMatchObject({ ok: true, value: { title: "Edited", tenantId: "tenant-2", owner: "noah" } });
+      }, user)).resolves.toMatchObject({ ok: true, value: { props: { title: "Edited", tenantId: "tenant-2", owner: "noah" } } });
       await expect(repo.createAggregateRoot(document, {
         action: "create",
         data: { title: "Anonymous" },

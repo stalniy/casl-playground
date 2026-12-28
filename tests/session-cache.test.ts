@@ -408,7 +408,7 @@ describe("Session entity schema caching", () => {
         ability: createMongoAbility([{ action: "manage", subject: "all" }]),
       };
       expect(loadActiveSchema).not.toHaveBeenCalled();
-      expect(resultValue(await entities.list(actor, "Project")).rows).not.toHaveLength(0);
+      expect(resultValue(await entities.list(actor, "Project"))).not.toHaveLength(0);
 
       resultValue(await entitySchemaService.applySchema(sql, {
         ...seeds,
@@ -417,7 +417,7 @@ describe("Session entity schema caching", () => {
       findSchema.mockClear();
       await expect(entities.list(actor, "Project"))
         .resolves.toEqual(failure("invalid", "Unknown entity."));
-      expect(resultValue(await entities.list(actor, "Note")).rows)
+      expect(resultValue(await entities.list(actor, "Note")).map(({ props }) => props))
         .toEqual([expect.objectContaining({ id: "new", title: "Replacement schema" })]);
       expect(findSchema).toHaveBeenCalledOnce();
     });
