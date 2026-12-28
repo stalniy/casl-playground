@@ -574,7 +574,9 @@ describe("PostgreSQL API", () => {
     const { PGlite } = await import("@electric-sql/pglite");
     const db = await PGlite.create();
     try {
-      await db.exec(await dump.text());
+      const sql = await dump.text();
+      expect(dump.headers.get("content-length")).toBe(String(new TextEncoder().encode(sql).byteLength));
+      await db.exec(sql);
       expect((await db.query("SELECT * FROM workspaces")).rows).toHaveLength(5);
     }
     finally {

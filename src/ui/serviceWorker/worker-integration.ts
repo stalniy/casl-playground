@@ -15,9 +15,9 @@ async function observedResponse(
   const [requestBody, responseBody] = await Promise.all([
     request.body ? request.text() : null,
     binary
-      ? response.arrayBuffer().then(data => `PostgreSQL SQL dump (${data.byteLength} bytes)`)
+      ? `PostgreSQL SQL dump (${response.headers.get("content-length")} bytes)`
       : response.body
-        ? response.text()
+        ? response.clone().text()
         : null,
   ]);
   return {
@@ -69,7 +69,7 @@ export function createPlaygroundFetchHandler(
       request.headers.get("x-request-id") ?? crypto.randomUUID(),
     );
     if (original && new URL(request.url).pathname !== `${base}/health`) {
-      const observed = observedResponse(original, response.clone(), actual, started);
+      const observed = observedResponse(original, response, actual, started);
 
       event.waitUntil(
         Promise.all([worker.clients.get(event.clientId), observed])
