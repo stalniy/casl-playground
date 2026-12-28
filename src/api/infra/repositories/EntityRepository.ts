@@ -1,9 +1,10 @@
-import type { SaveEntityInstruction, EmbeddedEntitySaveInstruction, EntityTypeMetadata, Identity, Row, CreateEntityInstruction } from "../../../app/domain";
+import type { SaveEntityInstruction, EmbeddedEntitySaveInstruction, EntityTypeMetadata, Identity, Row, CreateEntityInstruction, UpdateEntityInstruction } from "../../../app/domain";
 import { quote, type DbAdapter } from "../db/createDbAdapter";
 import {
   hasRecordKey,
   validateUnchangedBindings,
   validateUnchangedKeys,
+  type Entity,
   type EntityType,
 } from "../../domain/EntitySchema";
 import { failure, success, type DomainError, type Result } from "../../domain/result";
@@ -40,7 +41,7 @@ export class EntityRepository {
     key: Row,
     where?: RecordPredicate,
     permissionsField?: PermissionPredicates,
-  ): Promise<RowWithPermissions | undefined> {
+  ): Promise<Entity<RowWithPermissions> | undefined> {
     const metadata = entityType.metadata;
     const keyFilter = keyWhere(metadata, key);
     const filter = where?.(metadata.table, keyFilter.params.length);
@@ -50,7 +51,7 @@ export class EntityRepository {
       `SELECT ${fields} FROM ${quote(metadata.table)} WHERE ${keyFilter.sql}${filter ? ` AND (${filter.sql})` : ""}`,
       params,
     );
-    return rows[0];
+    return firstEntity(entityType, rows);
   }
 
   async list(
@@ -58,7 +59,7 @@ export class EntityRepository {
     where: RecordPredicate,
     permissionsField?: PermissionPredicates,
     columnFilters: [string, string[]][] = [],
-  ): Promise<RowWithPermissions[]> {
+  ): Promise<Entity<RowWithPermissions>[]> {
     const metadata = entityType.metadata;
     const filter = where(metadata.table, 0);
     const params = [...filter.params];
@@ -76,10 +77,14 @@ export class EntityRepository {
       + `ORDER BY ${metadata.key.map(quote).join(", ")}`,
       params,
     );
-    return rows;
+    return rows.map(props => ({ type: entityType, props }));
   }
 
-  async create(entityType: EntityType, data: Row, where?: RecordPredicate) {
+  async create(
+    entityType: EntityType,
+    data: Row,
+    where?: RecordPredicate,
+  ): Promise<Entity | undefined> {
     const metadata = entityType.metadata;
     const fields = entityType.pickEntityFields(data);
 
@@ -101,7 +106,7 @@ export class EntityRepository {
         + `RETURNING *`,
         [recordJson(metadata, data), ...filter.params],
       );
-      return rows[0];
+      return firstEntity(entityType, rows);
     }
 
     const { rows } = await this.#db.query<Row>(
@@ -109,13 +114,18 @@ export class EntityRepository {
       fields.map(field => data[field]),
     );
 
-    return rows[0];
+    return firstEntity(entityType, rows);
   }
 
-  async update(entityType: EntityType, current: Row, data: Row, predicate?: RecordPredicate) {
+  async update(
+    entityType: EntityType,
+    current: Row,
+    data: Row,
+    predicate?: RecordPredicate,
+  ): Promise<Entity | undefined> {
     const metadata = entityType.metadata;
     const fields = entityType.pickEntityFields(data);
-    if (!fields.length) return current;
+    if (!fields.length) return { type: entityType, props: current };
 
     const initialParamOffset = predicate ? 1 : fields.length;
     const key = keyWhere(metadata, current, metadata.table, initialParamOffset);
@@ -132,7 +142,7 @@ export class EntityRepository {
         proposed.params,
       );
 
-      return rows[0];
+      return firstEntity(entityType, rows);
     }
 
     const { rows } = await this.#db.query<Row>(
@@ -140,10 +150,14 @@ export class EntityRepository {
       [...fields.map(field => data[field]), ...key.params],
     );
 
-    return rows[0];
+    return firstEntity(entityType, rows);
   }
 
-  async remove(entityType: EntityType, row: Row, where?: RecordPredicate) {
+  async remove(
+    entityType: EntityType,
+    row: Row,
+    where?: RecordPredicate,
+  ): Promise<Entity | undefined> {
     const entity = entityType.metadata;
     const key = keyWhere(entity, row);
     const filter = where?.(entity.table, key.params.length);
@@ -151,7 +165,7 @@ export class EntityRepository {
       `DELETE FROM ${quote(entity.table)} WHERE ${key.sql}${filter ? ` AND (${filter.sql})` : ""} RETURNING *`,
       [...key.params, ...filter?.params ?? []],
     );
-    return rows[0];
+    return firstEntity(entityType, rows);
   }
 
   async createAggregateRoot(
@@ -160,7 +174,7 @@ export class EntityRepository {
     user?: Identity,
     where?: RecordPredicate,
     fieldPredicates: RecordPredicate[] = [],
-  ): Promise<Result<Row, DomainError>> {
+  ): Promise<Result<Entity, DomainError>> {
     return this.#db.transaction(async (dbInTx) => {
       const metadata = entityType.metadata;
       const validation = validateSaveEntityInstruction(entityType, createInstruction);
@@ -170,15 +184,15 @@ export class EntityRepository {
       if (!supplied.ok) return supplied;
       const insertWhere = combinePredicates(where, fieldPredicates);
       const created = await records.create(entityType, supplied.value, insertWhere);
-      const root = created && await records.find(entityType, created, where);
+      const root = created && await records.find(created.type, created.props, where);
       if (!root) return failure("denied", `${metadata.name}: Record unavailable.`);
-      const bindings = validateUnchangedBindings(metadata, supplied.value, root);
+      const bindings = validateUnchangedBindings(metadata, supplied.value, root.props);
       if (!bindings.ok) return bindings;
-      const children = await saveChildren(records, entityType, root, createInstruction, user);
+      const children = await saveChildren(records, root, createInstruction, user);
       if (!children.ok) return children;
-      const saved = await records.find(entityType, root);
+      const saved = await records.find(root.type, root.props);
       if (!saved) return failure("invalid", `${metadata.name}: Record unavailable.`);
-      const finalBindings = validateUnchangedBindings(metadata, supplied.value, saved);
+      const finalBindings = validateUnchangedBindings(metadata, supplied.value, saved.props);
       if (!finalBindings.ok) return finalBindings;
       return success(saved);
     }).catch(error => invalidDatabaseInput(error, DATABASE_INPUT_ERRORS.dataChange));
@@ -186,43 +200,46 @@ export class EntityRepository {
 
   async updateAggregateRoot(
     entityType: EntityType,
-    draft: SaveEntityInstruction,
+    updateInstruction: UpdateEntityInstruction,
     user?: Identity,
     where?: RecordPredicate,
     fieldPredicates: RecordPredicate[] = [],
-  ): Promise<Result<Row, DomainError>> {
+  ): Promise<Result<Entity, DomainError>> {
     return await this.#db.transaction(async (dbInTx) => {
-      if (draft.action !== "update") return failure("invalid", "Expected an update draft.");
       const metadata = entityType.metadata;
-      const validation = validateSaveEntityInstruction(entityType, draft);
+      const validation = validateSaveEntityInstruction(entityType, updateInstruction);
       if (!validation.ok) return validation;
       const records = new EntityRepository(dbInTx);
       const updateWhere = combinePredicates(where, fieldPredicates);
-      const current = await records.find(entityType, draft.key, updateWhere);
+      const current = await records.find(entityType, updateInstruction.key, updateWhere);
       if (!current) return failure("denied", `${metadata.name}: Record unavailable.`);
-      const keys = validateUnchangedKeys(metadata, current, draft.data ?? {}, false);
+      const keys = validateUnchangedKeys(metadata, current.props, updateInstruction.data ?? {}, false);
       if (!keys.ok) return keys;
-      const bindings = validateUnchangedBindings(metadata, current, draft.data ?? {});
+      const bindings = validateUnchangedBindings(metadata, current.props, updateInstruction.data ?? {});
       if (!bindings.ok) return bindings;
-      const data = entityType.getUpdateSchema(false).parse(draft.data ?? {}) as Row;
-      const updated = await records.update(entityType, current, data, updateWhere);
+      const data = entityType.getUpdateSchema(false).parse(updateInstruction.data ?? {}) as Row;
+      const updated = await records.update(current.type, current.props, data, updateWhere);
       const root = Object.keys(data).length && updated
-        ? await records.find(entityType, updated, where)
+        ? await records.find(updated.type, updated.props, where)
         : updated;
       if (!root) return failure("denied", `${metadata.name}: Record unavailable.`);
-      const updatedKeys = validateUnchangedKeys(metadata, current, root, false);
+      const updatedKeys = validateUnchangedKeys(metadata, current.props, root.props, false);
       if (!updatedKeys.ok) return updatedKeys;
-      const updatedBindings = validateUnchangedBindings(metadata, current, root);
+      const updatedBindings = validateUnchangedBindings(metadata, current.props, root.props);
       if (!updatedBindings.ok) return updatedBindings;
-      const children = await saveChildren(records, entityType, root, draft, user);
+      const children = await saveChildren(records, root, updateInstruction, user);
       if (!children.ok) return children;
-      const saved = await records.find(entityType, root);
+      const saved = await records.find(root.type, root.props);
       if (!saved) return failure("invalid", `${metadata.name}: Record unavailable.`);
-      const finalBindings = validateUnchangedBindings(metadata, current, saved);
+      const finalBindings = validateUnchangedBindings(metadata, current.props, saved.props);
       if (!finalBindings.ok) return finalBindings;
       return success(saved);
     }).catch(error => invalidDatabaseInput(error, DATABASE_INPUT_ERRORS.dataChange));
   }
+}
+
+function firstEntity<T extends Row>(type: EntityType, [props]: T[]): Entity<T> | undefined {
+  return props === undefined ? undefined : { type, props };
 }
 
 function combinePredicates(
@@ -379,16 +396,15 @@ function validateSaveEntityInstruction(
 
 async function saveChildren(
   repo: Pick<EntityRepository, "create" | "find" | "update" | "remove">,
-  entityType: EntityType,
-  parent: Row,
+  parent: Entity,
   draft: SaveEntityInstruction,
   user?: Identity,
 ): Promise<Result<void, DomainError>> {
-  const children = resolveEmbeddedOperations(entityType, draft);
+  const children = resolveEmbeddedOperations(parent.type, draft);
   if (!children.ok) return children;
   for (const { child, fk, operations } of children.value) {
     const childMetadata = child.metadata;
-    const values = fk.targetColumns.map(column => parent[column]);
+    const values = fk.targetColumns.map(column => parent.props[column]);
     const link: RecordPredicate = (alias, offset) => ({
       sql: fk.columns.map((column, i) =>
         `${quote(alias)}.${quote(column)} = $${offset + i + 1}`).join(" AND "),
@@ -401,8 +417,8 @@ async function saveChildren(
         if (!await repo.remove(child, operation.key, link)) return unavailable();
         continue;
       }
-      let row: Row | undefined;
-      let current: Row | undefined;
+      let saved: Entity | undefined;
+      let current: Entity | undefined;
       let expected: Row;
       if (operation.action === "create") {
         const supplied = child.withBoundValues(operation.data ?? {}, user);
@@ -412,29 +428,30 @@ async function saveChildren(
         if (!bindings.ok) return bindings;
         const data = { ...supplied.value, ...parentValues };
         expected = data;
-        row = await repo.create(child, data, link);
+        saved = await repo.create(child, data, link);
       }
       else {
         current = await repo.find(child, operation.key, link);
         if (!current) return unavailable();
-        expected = current;
-        const keys = validateUnchangedKeys(childMetadata, current, operation.data ?? {}, true);
+        const { type, props } = current;
+        expected = props;
+        const keys = validateUnchangedKeys(childMetadata, props, operation.data ?? {}, true);
         if (!keys.ok) return keys;
-        const bindings = validateUnchangedBindings(childMetadata, current, operation.data ?? {});
+        const bindings = validateUnchangedBindings(childMetadata, props, operation.data ?? {});
         if (!bindings.ok) return bindings;
         const data = child.getUpdateSchema(true).parse(operation.data ?? {}) as Row;
-        row = await repo.update(child, current, data, link);
+        saved = await repo.update(type, props, data, link);
       }
-      if (!row) return unavailable();
-      const linked = await repo.find(child, row, link);
+      if (!saved) return unavailable();
+      const linked = await repo.find(saved.type, saved.props, link);
       if (!linked) return unavailable();
       if (current) {
-        const keys = validateUnchangedKeys(childMetadata, current, linked, true);
+        const keys = validateUnchangedKeys(childMetadata, current.props, linked.props, true);
         if (!keys.ok) return keys;
       }
-      const bindings = validateUnchangedBindings(childMetadata, expected, linked);
+      const bindings = validateUnchangedBindings(childMetadata, expected, linked.props);
       if (!bindings.ok) return bindings;
-      const nested = await saveChildren(repo, child, linked, operation, user);
+      const nested = await saveChildren(repo, linked, operation, user);
       if (!nested.ok) return nested;
     }
   }

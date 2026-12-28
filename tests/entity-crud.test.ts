@@ -28,9 +28,9 @@ CREATE TABLE children (id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text, name
   it("returns a database-generated id on create and accepts an explicit id", async () => {
     await using fixture = await setup();
     const { service, actor } = fixture;
-    const { row: generated } = resultValue(await service.save(actor, "children", { action: "create", data: { name: "Generated" } }));
+    const { props: generated } = resultValue(await service.save(actor, "children", { action: "create", data: { name: "Generated" } }));
     expect(generated.id).toMatch(/^[a-f0-9-]{36}$/);
-    expect(resultValue(await service.save(actor, "children", { action: "create", data: { id: "named", name: "Named" } })).row)
+    expect(resultValue(await service.save(actor, "children", { action: "create", data: { id: "named", name: "Named" } })).props)
       .toMatchObject({ id: "named" });
     await expect(service.save(actor, "children", { action: "create", data: { id: "named", name: "Duplicate" } }))
       .resolves.toMatchObject({ ok: false, error: { kind: "invalid" } });

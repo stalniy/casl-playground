@@ -26,7 +26,7 @@ describe("Embedded save", () => {
       children: [section("projects", [
         { action: "create", data: { userId: "maya" } },
       ])],
-    })).row;
+    })).props;
     expect(created).toMatchObject({
       tenantId: "tenant-1",
       members: [{ projectId: created.id, userId: "maya", tenantId: "tenant-1" }],
@@ -70,7 +70,7 @@ describe("Embedded save", () => {
       children: [fixture.section("projects", [{ action: "create", data: { userId } }])],
     });
     resultValue(await service.save(alice, "Project", draft("alice-project", "platform", "alice")));
-    const { row } = resultValue(await service.save(noah, "Project", draft("noah-project", "orbit", "noah")));
+    const { props: row } = resultValue(await service.save(noah, "Project", draft("noah-project", "orbit", "noah")));
     expect(row).toMatchObject({
       tenantId: "tenant-2",
       members: [{ projectId: "noah-project", userId: "noah", tenantId: "tenant-2" }],
@@ -78,7 +78,7 @@ describe("Embedded save", () => {
     await expect(service.get(noah, "Project", { id: "alice-project" }))
       .resolves.toMatchObject({ ok: false, error: { kind: "denied" } });
     await expect(service.get(alice, "Project", { id: "alice-project" }))
-      .resolves.toMatchObject({ ok: true, value: { row: { tenantId: "tenant-1" } } });
+      .resolves.toMatchObject({ ok: true, value: { props: { tenantId: "tenant-1" } } });
     await expect(service.delete(noah, "User", { id: "noah" }))
       .resolves.toEqual({ ok: false, error: { kind: "invalid", message: "Cannot delete the acting user." } });
   });
@@ -95,7 +95,7 @@ describe("Embedded save", () => {
         { action: "create", data: { tenantId: "tenant-1", userId: "alice" } },
         { action: "create", data: { tenantId: "tenant-1", userId: "maya" } },
       ])],
-    })).row;
+    })).props;
     expect(row.id).toMatch(/^[a-f0-9-]{36}$/);
     expect((await db.query("SELECT * FROM project_memberships WHERE \"projectId\" = $1", [row.id])).rows)
       .toEqual(expect.arrayContaining([
@@ -134,7 +134,7 @@ describe("Embedded save", () => {
       can(["update", "delete"], "ProjectMembership");
     });
     const key = { projectId: "atlas", userId: "alice" };
-    expect(resultValue(await service.list(actor, "Project")).rows).toEqual([expect.objectContaining({
+    expect(resultValue(await service.list(actor, "Project")).map(({ props }) => props)).toEqual([expect.objectContaining({
       id: "atlas",
       members: expect.arrayContaining([expect.objectContaining(key)]),
       $permissions: expect.objectContaining({
@@ -142,7 +142,7 @@ describe("Embedded save", () => {
         delete: false,
       }),
     })]);
-    expect(resultValue(await service.get(actor, "User", { id: "maya" })).row).toMatchObject({
+    expect(resultValue(await service.get(actor, "User", { id: "maya" })).props).toMatchObject({
       memberships: expect.arrayContaining([expect.objectContaining({ userId: "maya" })]),
     });
     await expect(service.list(actor, "ProjectMembership")).resolves.toMatchObject({ ok: false, error: { kind: "invalid" } });
@@ -163,7 +163,7 @@ describe("Embedded save", () => {
     `);
     const { service, actor } = fixture.context(({ can }) => can("manage", "Project"));
     await expect(service.list(actor, "Note")).resolves.toMatchObject({ ok: false, error: { kind: "invalid" } });
-    expect(resultValue(await service.get(actor, "Project", { id: "atlas" })).row).toMatchObject({ notes: [] });
+    expect(resultValue(await service.get(actor, "Project", { id: "atlas" })).props).toMatchObject({ notes: [] });
     await expect(service.save(actor, "Project", {
       action: "update",
       key: { id: "atlas" },
@@ -225,7 +225,7 @@ describe("Embedded save", () => {
         { action: "create", data: { tenantId: "tenant-1", userId: "alice" } },
         { action: "create", data: { tenantId: "tenant-1", userId: "maya" } },
       ])],
-    })).row;
+    })).props;
     expect((await db.query("SELECT role FROM project_memberships WHERE \"projectId\" = $1 ORDER BY role", [saved.id])).rows)
       .toEqual([{ role: "viewer" }, { role: "projectAdmin" }]);
     expect(trace.sql.filter(item => item.sql.startsWith("INSERT"))).toHaveLength(3);
@@ -370,7 +370,7 @@ describe("Embedded save", () => {
             { action: "create", data: { tenantId: "tenant-1", userId: "eli", role: "viewer" } },
           ] }],
         }] }],
-      })).row;
+      })).props;
       const projects = (await recursive.query<{ id: string }>("SELECT id FROM projects WHERE \"workspaceId\" = $1", [row.id])).rows;
       expect(projects).toHaveLength(1);
       expect((await recursive.query("SELECT * FROM project_memberships WHERE \"projectId\" = $1", [projects[0].id])).rows)

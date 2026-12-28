@@ -1,13 +1,29 @@
 import { failure, success, type DomainError, type Result } from "./result";
 import { z } from "zod";
-import type { Column, Embedding, EntityTypeMetadata, Identity, Row, Value } from "../../app/domain";
+import type {
+  Column,
+  Embedding,
+  EntityTypeMetadata,
+  ForeignKey,
+  Identity,
+  Row,
+  Value,
+} from "../../app/domain";
 
 export type { EntityType };
+
+export interface Entity<T extends Row = Row> {
+  type: EntityType;
+  props: T;
+}
+
+type IncomingForeignKey = { source: EntityType; foreignKey: ForeignKey };
 
 export class EntitySchema {
   readonly #metadata: EntityTypeMetadata[];
   readonly #embeddedEntityTypes: Set<string>;
   readonly #entityTypes = new WeakMap<EntityTypeMetadata, EntityType>();
+  #incomingForeignKeysByTable?: Map<string, IncomingForeignKey[]>;
 
   constructor(metadata: EntityTypeMetadata[]) {
     this.#metadata = metadata;
@@ -20,8 +36,10 @@ export class EntitySchema {
   getEntityType(name: string): EntityType | null {
     const metadata = this.#metadata.find(entity => entity.name === name)
       ?? this.#metadata.find(entity => entity.table === name);
-    if (!metadata) return null;
+    return metadata ? this.#getOrCreateType(metadata) : null;
+  }
 
+  #getOrCreateType(metadata: EntityTypeMetadata): EntityType {
     let entityType = this.#entityTypes.get(metadata);
     if (!entityType) {
       entityType = new EntityType(metadata, this);
@@ -34,6 +52,26 @@ export class EntitySchema {
     const entityType = this.getEntityType(name);
     if (!entityType) throw new Error("Unknown entity.");
     return entityType;
+  }
+
+  incomingForeignKeysFor(table: string): readonly IncomingForeignKey[] {
+    this.#incomingForeignKeysByTable ??= this.#indexIncomingForeignKeys();
+    return this.#incomingForeignKeysByTable.get(table) ?? [];
+  }
+
+  #indexIncomingForeignKeys() {
+    const byTable = new Map<string, IncomingForeignKey[]>();
+    for (const metadata of this.#metadata) {
+      if (!metadata.foreignKeys.length) continue;
+      const source = this.#getOrCreateType(metadata);
+      for (const foreignKey of metadata.foreignKeys) {
+        const incoming = { source, foreignKey };
+        const keys = byTable.get(foreignKey.target);
+        if (keys) keys.push(incoming);
+        else byTable.set(foreignKey.target, [incoming]);
+      }
+    }
+    return byTable;
   }
 
   isEmbeddedEntity(name: string): boolean {
@@ -66,6 +104,10 @@ class EntityType {
 
   resolveEmbeddedType(embedding: Embedding): EntityType {
     return this.#schema.getEntityTypeOrThrow(embedding.entityTypeName);
+  }
+
+  incomingForeignKeys() {
+    return this.#schema.incomingForeignKeysFor(this.metadata.table);
   }
 
   fieldPaths(includeEmbeddedRootField = false): string[] {

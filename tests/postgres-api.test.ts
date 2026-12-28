@@ -389,11 +389,9 @@ describe("PostgreSQL API", () => {
       { id: "c", owner, $permissions: permissions(false) },
     ];
     const api = new Hono<Environment>();
+    const type = entitySchema.getEntityTypeOrThrow("Project");
     registerEntities(api, async (_, work) => work({
-      entities: { list: async () => success({
-        rows,
-        entityType: entitySchema.getEntityTypeOrThrow("Project"),
-      }) },
+      entities: { list: async () => success(rows.map(props => ({ type, props }))) },
     } as unknown as Parameters<typeof work>[0]));
     const response = await api.request("/entities/Project");
     expect(response.status).toBe(200);

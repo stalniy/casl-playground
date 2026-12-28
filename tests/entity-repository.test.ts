@@ -15,15 +15,18 @@ describe(EntityRepository.name, () => {
     params: [tenant],
   });
 
-  it("returns the current row for an empty update or one containing no columns", async () => {
+  it("wraps the current row for an empty update or one containing no columns", async () => {
     await using fixture = await setup();
     const { entity, repository, trace } = fixture;
     const current = { id: "one", title: "Original" };
     const predicate = vi.fn(() => ({ sql: "false", params: [] }));
 
-    expect(await repository.update(entity, current, {})).toBe(current);
-    expect(await repository.update(entity, current, {}, predicate)).toBe(current);
-    expect(await repository.update(entity, current, { children: [] }, predicate)).toBe(current);
+    const updated = await repository.update(entity, current, {});
+    expect(updated?.type).toBe(entity);
+    expect(updated?.props).toBe(current);
+    expect((await repository.update(entity, current, {}, predicate))?.props).toBe(current);
+    const unchanged = await repository.update(entity, current, { children: [] }, predicate);
+    expect(unchanged?.props).toBe(current);
     expect(predicate).not.toHaveBeenCalled();
     expect(trace.sql).toEqual([]);
   });
@@ -32,12 +35,14 @@ describe(EntityRepository.name, () => {
     await using fixture = await setup();
     const { entity, repository } = fixture;
 
-    expect(await repository.update(entity, { id: "one" }, {
+    const updated = await repository.update(entity, { id: "one" }, {
       children: [],
       title: "Changed",
       tenant: "b",
-    })).toEqual({ id: "one", title: "Changed", tenant: "b", notes: null, payload: {} });
-    expect(await repository.find(entity, { id: "two" })).toMatchObject({ title: "Original", tenant: "b" });
+    });
+    expect(updated?.type).toBe(entity);
+    expect(updated?.props).toEqual({ id: "one", title: "Changed", tenant: "b", notes: null, payload: {} });
+    expect((await repository.find(entity, { id: "two" }))?.props).toMatchObject({ title: "Original", tenant: "b" });
   });
 
   it("writes authorized proposed values and checks both current and proposed rows", async () => {
@@ -51,27 +56,44 @@ describe(EntityRepository.name, () => {
       payload: "{\"updated\":true}",
       children: [],
     }, predicate);
-    expect(updated).toEqual({ id: "one", title: "Changed", tenant: "a", notes: null, payload: { updated: true } });
+    expect(updated?.type).toBe(entity);
+    expect(updated?.props).toEqual({ id: "one", title: "Changed", tenant: "a", notes: null, payload: { updated: true } });
     expect(await repository.update(entity, current, { tenant: "b" }, predicate)).toBeUndefined();
     expect(await repository.update(entity, { id: "two" }, { tenant: "a" }, predicate)).toBeUndefined();
     expect(await repository.find(entity, current)).toEqual(updated);
-    expect(await repository.find(entity, { id: "two" })).toMatchObject({ tenant: "b" });
+    expect((await repository.find(entity, { id: "two" }))?.props).toMatchObject({ tenant: "b" });
   });
 
   it("inserts only physical columns and applies an optional predicate", async () => {
     await using fixture = await setup();
     const { entity, repository } = fixture;
 
-    expect(await repository.create(entity, { title: "New", children: [] }))
+    const created = await repository.create(entity, { title: "New", children: [] });
+    expect(created?.type).toBe(entity);
+    expect(created?.props)
       .toEqual({ id: expect.any(String), title: "New", tenant: "a", notes: null, payload: {} });
-    expect(await repository.create(entity, {
+    const allowed = await repository.create(entity, {
       id: "allowed",
       tenant: "a",
       payload: "{\"created\":true}",
       children: [],
-    }, tenantIs("a"))).toMatchObject({ id: "allowed", tenant: "a", payload: { created: true } });
+    }, tenantIs("a"));
+    expect(allowed?.type).toBe(entity);
+    expect(allowed?.props).toMatchObject({ id: "allowed", tenant: "a", payload: { created: true } });
     expect(await repository.create(entity, { id: "denied", tenant: "b" }, tenantIs("a"))).toBeUndefined();
     expect(await repository.find(entity, { id: "denied" })).toBeUndefined();
+  });
+
+  it("returns the deleted entity only when a row is removed", async () => {
+    await using fixture = await setup();
+    const { entity, repository } = fixture;
+    const key = { id: "one" };
+
+    expect(await repository.remove(entity, key, tenantIs("b"))).toBeUndefined();
+    const removed = await repository.remove(entity, key, tenantIs("a"));
+    expect(removed?.type).toBe(entity);
+    expect(removed?.props).toEqual({ id: "one", title: "Original", tenant: "a", notes: null, payload: {} });
+    expect(await repository.remove(entity, key)).toBeUndefined();
   });
 
   it("finds records with optional filters and selects permission flags with the correct parameters", async () => {
@@ -86,11 +108,15 @@ describe(EntityRepository.name, () => {
       delete: { allowed: remove },
     };
 
-    expect(await repository.find(entity, { id: "one" })).toMatchObject({ id: "one" });
+    const found = await repository.find(entity, { id: "one" });
+    expect(found?.type).toBe(entity);
+    expect(found?.props).toMatchObject({ id: "one" });
     expect(await repository.find(entity, { id: "one" }, tenantIs("b"))).toBeUndefined();
-    expect(await repository.find(entity, { id: "one" }, tenantIs("a"), permissions))
+    expect((await repository.find(entity, { id: "one" }, tenantIs("a"), permissions))?.props)
       .toMatchObject({ id: "one", $permissions: { read: { allowed: true, defaultFieldAllowed: true, fields: {} }, update: { allowed: true, defaultFieldAllowed: false, fields: { title: true } }, delete: false } });
-    expect(await repository.list(entity, tenantIs("b"), permissions))
+    const records = await repository.list(entity, tenantIs("b"), permissions);
+    expect(records[0]?.type).toBe(entity);
+    expect(records.map(({ props }) => props))
       .toEqual([expect.objectContaining({ id: "two", $permissions: { read: { allowed: true, defaultFieldAllowed: true, fields: {} }, update: { allowed: false, defaultFieldAllowed: false, fields: { title: false } }, delete: true } })]);
   });
 
@@ -137,8 +163,11 @@ describe(EntityRepository.name, () => {
           data: { id: "created", tenant: "b", parent_code: "other", owner_id: "one" },
         }] }],
       }, undefined, tenantIs("a")));
-      expect(saved.payload).toBe("default");
-      expect(await repository.find(child, { id: "created" })).toEqual({
+      expect(saved.type).toBe(parent);
+      expect(saved.props.payload).toBe("default");
+      const created = await repository.find(child, { id: "created" });
+      expect(created?.type).toBe(child);
+      expect(created?.props).toEqual({
         id: "created",
         tenant: "a",
         parent_code: "new",
@@ -154,7 +183,7 @@ describe(EntityRepository.name, () => {
           { action: "update", key: { id: "created" }, data: { owner_id: "two" } },
         ] }],
       }, undefined, tenantIs("a"))).resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("keys cannot be changed") } });
-      expect(await repository.find(child, { id: "created" })).toMatchObject({
+      expect((await repository.find(child, { id: "created" }))?.props).toMatchObject({
         owner_id: "one",
         title: "New",
       });
@@ -166,9 +195,9 @@ describe(EntityRepository.name, () => {
           { action: "delete", key: { id: "other" } },
         ] }],
       }, undefined, tenantIs("a"))).resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("Record unavailable") } });
-      expect(await repository.find(child, { id: "other" })).toMatchObject({ tenant: "b" });
+      expect((await repository.find(child, { id: "other" }))?.props).toMatchObject({ tenant: "b" });
 
-      resultValue(await repository.updateAggregateRoot(parent, {
+      const updated = resultValue(await repository.updateAggregateRoot(parent, {
         action: "update",
         key,
         children: [{ field: "children", foreignKey, operations: [
@@ -176,7 +205,9 @@ describe(EntityRepository.name, () => {
           { action: "create", data: { id: "created", owner_id: "two" } },
         ] }],
       }, undefined, tenantIs("a")));
-      expect(await repository.find(child, { id: "created" })).toMatchObject({
+      expect(updated.type).toBe(parent);
+      expect(updated.props.children).toEqual([expect.objectContaining({ id: "created", owner_id: "two" })]);
+      expect((await repository.find(child, { id: "created" }))?.props).toMatchObject({
         tenant: "a",
         parent_code: "new",
         owner_id: "two",
@@ -204,9 +235,9 @@ describe(EntityRepository.name, () => {
       ok: false,
       error: { kind: "denied", message: "Document: Record unavailable." },
     });
-    expect(saved).toMatchObject({ ok: true, value: { id: "concurrent" } });
+    expect(resultValue(saved).props).toMatchObject({ id: "concurrent" });
     expect(await repository.find(entity, { id: "duplicate" })).toBeUndefined();
-    expect(await repository.find(entity, { id: "concurrent" })).toMatchObject({ tenant: "a" });
+    expect((await repository.find(entity, { id: "concurrent" }))?.props).toMatchObject({ tenant: "a" });
   });
 
   async function setup() {

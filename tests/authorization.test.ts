@@ -92,7 +92,7 @@ describe("Authorization", () => {
           const service = new EntityService(adapter, entitySchemaService, trace);
           const actor = { identity: user, scenarioId: scenario.id, ability };
           const expected = projects.filter(project => grants.read.includes(project.id));
-          const { rows: actual } = resultValue(await service.list(actor, "Project"));
+          const actual = resultValue(await service.list(actor, "Project")).map(({ props }) => props);
           expect(actual).toHaveLength(expected.length);
           expect(actual).toEqual(expect.arrayContaining(expected.map(project =>
             expect.objectContaining({
@@ -129,9 +129,10 @@ describe("Authorization", () => {
             ...actions.map((action): [Action, ResourceType, string[]] => [action, "Workspace", grants.workspaces]),
           ];
           for (const [action, type, expected] of checks) {
-            const { sql, params } = accessibleBy(ability, scenario.id, action, type, entitySchema);
+            const entityType = entitySchema.getEntityTypeOrThrow(type);
+            const { sql, params } = accessibleBy(ability, scenario.id, action, entityType);
             const actual = (await db.query<{ id: string }>(
-              `SELECT id FROM ${entitySchema.listEntityTypeMetadata().find(entity => entity.name === type)!.table} WHERE (${sql}) ORDER BY id`,
+              `SELECT id FROM ${entityType.metadata.table} WHERE (${sql}) ORDER BY id`,
               params,
             )).rows;
             expect(actual.map(row => row.id), `${user.id} ${action} ${type}`).toEqual([...expected].sort());
@@ -156,7 +157,7 @@ describe("Authorization", () => {
     await expect(service.get({ identity, scenarioId: "abac", ability }, "Project", key))
       .resolves.toMatchObject({ ok: false, error: { kind: "denied" } });
     await expect(service.get({ identity, scenarioId: "claims", ability }, "Project", key))
-      .resolves.toMatchObject({ ok: true, value: { row: key } });
+      .resolves.toMatchObject({ ok: true, value: { props: key } });
     await expect(service.get({ identity, scenarioId: "abac", ability }, "Project", key))
       .resolves.toMatchObject({ ok: false, error: { kind: "denied" } });
   });
@@ -164,6 +165,7 @@ describe("Authorization", () => {
   it("preserves ordered allow and deny rules, including a higher-priority exception", async () => {
     await using fixture = await setup();
     const { db, entitySchema } = fixture;
+    const entityType = entitySchema.getEntityTypeOrThrow("Project");
     const { can, cannot, build } = new AbilityBuilder(createMongoAbility);
     can("read", "Project");
     cannot("read", "Project", { tenantId: "tenant-1" });
@@ -175,14 +177,14 @@ describe("Authorization", () => {
       allowed: false,
       matchingRule: { inverted: true },
     });
-    const { sql, params } = accessibleBy(ability, "abac", "read", "Project", entitySchema);
+    const { sql, params } = accessibleBy(ability, "abac", "read", entityType);
     expect(
       (await db.query<{ id: string }>(`SELECT id FROM projects WHERE ${sql} ORDER BY id`, params))
         .rows.map(row => row.id),
     ).toEqual(["atlas", "orbit-launch"]);
     cannot("read", "Project");
     can("read", "Project", { id: "studio" });
-    const exception = accessibleBy(build(), "abac", "read", "Project", entitySchema);
+    const exception = accessibleBy(build(), "abac", "read", entityType);
     expect(
       (await db.query(
         `SELECT id FROM projects WHERE ${exception.sql}`,
@@ -195,13 +197,14 @@ describe("Authorization", () => {
     it("uses tenant and project administrator membership", async () => {
       await using fixture = await setup();
       const { entitySchema } = fixture;
+      const entityType = entitySchema.getEntityTypeOrThrow("Project");
       const alice = defaultSeeds.users[0];
       const ability = compileAbilitySource(findScenario("rebac")!.abilitySource)(alice);
       const allowed = projects.filter(
         project => inspectAbility(ability, "rebac", "update", "Project", project).allowed,
       );
       expect(allowed.map(project => project.id)).toEqual(["atlas", "studio"]);
-      const { sql, params } = accessibleBy(ability, "rebac", "update", "Project", entitySchema);
+      const { sql, params } = accessibleBy(ability, "rebac", "update", entityType);
       expect(sql).toContain("EXISTS");
       expect(params).toEqual(["tenant-1", "alice", "projectAdmin"]);
     });

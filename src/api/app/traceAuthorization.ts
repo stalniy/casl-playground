@@ -3,23 +3,24 @@ import type { Action, ResourceType, ScenarioId } from "../../app/domain";
 import { inspectAbility } from "../../app/inspectAbility";
 import { AccessibleRecordsPredicate } from "../infra/db/AccessibleRecordsPredicate";
 import type { AbilityCheck, ExecutionTrace } from "./trace";
-import { EntitySchema } from "../domain/EntitySchema";
+import type { Entity } from "../domain/EntitySchema";
 
 export function traceAuthorization(
   scenario: ScenarioId,
   trace: ExecutionTrace,
-  entitySchema: EntitySchema,
   ability: AnyAbility,
 ) {
   return {
     check(
       action: Action,
-      type: ResourceType,
-      resource?: object,
+      resource: ResourceType | Entity,
       traceResource?: Record<string, unknown>,
       purpose?: AbilityCheck["purpose"],
     ) {
-      const result = inspectAbility(ability, scenario, action, type, resource);
+      const [type, props] = typeof resource === "string"
+        ? [resource, undefined]
+        : [resource.type.metadata.name, resource.props];
+      const result = inspectAbility(ability, scenario, action, type, props);
       const decision: AbilityCheck = {
         stage: result.call.attributes ? "object" : "type",
         ...result,
@@ -31,7 +32,7 @@ export function traceAuthorization(
       return result.allowed;
     },
     accessibleBy(action: Action) {
-      return new AccessibleRecordsPredicate(ability, action, scenario, entitySchema, trace);
+      return new AccessibleRecordsPredicate(ability, action, scenario, trace);
     },
   };
 }
