@@ -80,7 +80,7 @@ describe(CaslPlayground.name + " record refresh", () => {
       await expect.poll(() => root.querySelector("dialog")?.open).toBe(true);
       root.querySelector<HTMLButtonElement>("dialog button.danger")!.click();
 
-      await expect.poll(() => app.shadowRoot!.querySelector("tbody tr")?.textContent).toContain("atlas");
+      await expect.poll(() => app.shadowRoot!.querySelector("casl-records-table")?.shadowRoot?.querySelector("tbody tr")?.textContent).toContain("atlas");
       expect(authorization.source).toBe(defaultSource);
       expect(root.querySelector("[role=alert]")).toBeNull();
       expect(app.view?.ability.can("read", "Project")).toBe(true);
@@ -150,7 +150,8 @@ describe(CaslPlayground.name + " record refresh", () => {
       expect(playground).toBeInstanceOf(CaslPlayground);
       await playground.updateComplete;
       const app = playground.shadowRoot!.querySelector<DynamicApp>("casl-dynamic-app")!;
-      const root = app.shadowRoot!;
+      const root = app.shadowRoot!.querySelector("casl-records-table")!.shadowRoot!;
+      const identity = app.shadowRoot!.querySelector("casl-identity-selector")!.shadowRoot!;
       const row = () => root.querySelector("tbody tr");
       await expect.poll(() => row()?.textContent).toContain("Atlas API");
       const initialRow = row();
@@ -169,10 +170,10 @@ describe(CaslPlayground.name + " record refresh", () => {
       await app.view!.request({ method: "PUT", path: "/entities/projects" }, "save-Project");
       await expect.poll(() => projectReads).toBe(3);
       const switchStart = requests.length;
-      const picker = root.querySelector<HTMLSelectElement>("[aria-label='Current user']")!;
+      const picker = identity.querySelector<HTMLSelectElement>("[aria-label='Current user']")!;
       picker.value = "eli";
       picker.dispatchEvent(new Event("change"));
-      await expect.poll(() => root.querySelector("#actor-tenant code")?.textContent).toBe("tenant-2");
+      await expect.poll(() => identity.querySelector("#actor-tenant code")?.textContent).toBe("tenant-2");
       expect(root.querySelector("table")).toBe(table);
       expect(root.querySelector("tbody")?.textContent).not.toContain("Atlas revised");
       expect(root.querySelectorAll(".record-placeholder")).toHaveLength(1);

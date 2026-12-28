@@ -1,0 +1,52 @@
+import { html, nothing } from "lit";
+import type { EntityType, ForeignKey, Row } from "../../app/domain";
+import { recordTitle } from "./record-title";
+import { matchesReference } from "./references";
+import { routeKey } from "./record-route";
+import type { Can } from "./permissions";
+
+interface RecordCellView {
+  entities: EntityType[];
+  records: Record<string, Row[]>;
+  can: Can;
+  busy: boolean;
+  inspect: (entity: EntityType, row: Row, navigate?: boolean) => void;
+}
+
+function related(view: RecordCellView, fk: ForeignKey, row: Row) {
+  if (fk.columns.some(column => row[column] == null)) return nothing;
+  const target = view.entities.find(entity => entity.table === fk.target);
+  if (!target) return "Restricted record";
+  const related = view.records[target.table]?.find(candidate =>
+    matchesReference(fk, row, target, candidate));
+  if (!related) return "Restricted record";
+  const canRead = (field: string) => view.can("read", target, related, field);
+  if (fk.targetColumns.some(field => !canRead(field))) return "Restricted record";
+  const title = recordTitle(target, related, canRead);
+  if (target.key.some(field => related[field] == null || !canRead(field))) return title;
+  return html`<a
+      class="relation-link"
+      href=${`#${target.table}/${routeKey(target, related)}`}
+      aria-disabled=${view.busy ? "true" : nothing}
+      tabindex=${view.busy ? "-1" : nothing}
+      @click=${(event: Event) => {
+        event.preventDefault();
+        if (view.busy) return;
+        view.inspect(target, related, true);
+      }}
+    >${title}</a
+    >`;
+}
+
+export function recordCell(view: RecordCellView, entity: EntityType, column: string, row: Row) {
+  if (!view.can("read", entity, row, column)) return "Restricted";
+  const fk = entity.foreignKeys.find(fk => fk.columns.includes(column));
+  if (fk && fk.columns.some(field => !view.can("read", entity, row, field))) {
+    return String(row[column] ?? "");
+  }
+  return fk
+    ? fk.columns[0] === column
+      ? related(view, fk, row)
+      : nothing
+    : String(row[column] ?? "");
+}
