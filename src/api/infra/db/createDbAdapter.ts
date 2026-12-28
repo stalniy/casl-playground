@@ -17,7 +17,7 @@ export interface DbAdapter {
   transaction<T>(work: (adapter: DbAdapter) => Promise<Result<T, DomainError>>):
     Promise<Result<T, DomainError>>;
   withTrace(trace: ExecutionTrace): DbAdapter;
-  dump(): Promise<string>;
+  dump(): Promise<Blob>;
 }
 
 export interface DbConnection extends DbAdapter, AsyncDisposable {
@@ -105,31 +105,18 @@ function adapterFor(database: PGlite, db: PGlite | Transaction, trace?: Executio
     },
     async dump() {
       const path = (await query<{ search_path: string }>("SHOW search_path")).rows[0].search_path;
-      const inTransaction = "rollback" in db;
-      const settings = inTransaction
-        ? []
-        : (await query<{ name: string; setting: string }>(
-            "SELECT name, setting FROM pg_settings WHERE source = 'session'",
-          )).rows;
-      const copy = inTransaction && await PGlite.create({
-        loadDataDir: await database.dumpDataDir("none", false),
+      const copy = await PGlite.create({
+        loadDataDir: await database.dumpDataDir("none"),
       });
-      const target = copy || database;
       try {
-        const dumpFile = await pgDump({ pg: target });
-        const sql = await dumpFile.text();
-        return `${sql}\nSELECT pg_catalog.set_config('search_path', '${path.replaceAll("'", "''")}', false);\n`;
+        const dumpFile = await pgDump({ pg: copy });
+        return new Blob([
+          dumpFile,
+          `\nSELECT pg_catalog.set_config('search_path', '${path.replaceAll("'", "''")}', false);\n`,
+        ]);
       }
       finally {
-        if (copy) {
-          await copy.close();
-        }
-        else {
-          if (target.isInTransaction()) await target.exec("ROLLBACK");
-          await target.exec("RESET ALL");
-          for (const { name, setting } of settings)
-            await target.query("SELECT pg_catalog.set_config($1, $2, false)", [name, setting]);
-        }
+        await copy.close();
       }
     },
   };
