@@ -2,10 +2,11 @@ import type { AnyAbility } from "@casl/ability";
 import type { Identity } from "../../app/domain";
 import { traceAuthorization } from "../app/authorization";
 import { entitiesService as createEntitiesService } from "../app/services/entitiesService";
-import { policyService } from "../app/services/policyService";
+import { PolicyService } from "../app/services/PolicyService";
 import type { SessionService, SessionServices } from "../app/services/sessionService";
 import { failure, success, type DomainError, type Result } from "../domain/result";
 import { EntityRepository } from "../infra/repositories/EntityRepository";
+import { PolicyRepository } from "../infra/repositories/PolicyRepository";
 import { UserRepository } from "../infra/repositories/UserRepository";
 import type { ApiContext } from "./context";
 
@@ -54,7 +55,7 @@ async function requestServices(
     db: dbAdapter,
     entitySchema: entitySchemaResult.value,
     usersRepo: new UserRepository(dbAdapter),
-    policy: policyService(dbAdapter.query, cache),
+    policy: new PolicyService(new PolicyRepository(dbAdapter), cache),
   };
 }
 

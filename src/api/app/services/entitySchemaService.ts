@@ -2,11 +2,11 @@ import type { Identity } from "../../../app/domain";
 import { failure, success, type DomainError, type Result } from "../../domain/result";
 import { openTemporaryDatabase, type DbAdapter } from "../../infra/db/createDbAdapter";
 import { EntitySchemaRepository, type EntitySchemaSeeds } from "../../infra/repositories/EntitySchemaRepository";
+import { PolicyRepository } from "../../infra/repositories/PolicyRepository";
 import { DEFAULT_READONLY_SCHEMA_SQL } from "../../infra/seeds/defaultEntitySchema";
 import { generateSeeds } from "../../infra/seeds/generateSeeds";
 import type { EntitySchema } from "../../domain/EntitySchema";
 import type { SessionServices } from "./sessionService";
-import { getSavedPolicies, restoreSavedPolicies } from "./policyService";
 
 export async function getEntitySchema(db: DbAdapter, entitySchema: EntitySchema) {
   return success({
@@ -67,11 +67,12 @@ export async function applyEntitySchemaToSession(
   seeds: EntitySchemaSeeds,
   preservePolicies = true,
 ) {
-  const policies = preservePolicies ? await getSavedPolicies(db.query) : [];
+  const policyRepository = new PolicyRepository(db);
+  const policies = preservePolicies ? await policyRepository.list() : [];
   await entitySchemaRepository.resetSchema();
   const entitySchema = await initializeEntitySchema(db, sql, seeds);
   if (!entitySchema.ok) return entitySchema;
-  await restoreSavedPolicies(db.query, policies);
+  await policyRepository.restore(policies);
   cache.clear();
   return entitySchema;
 }
