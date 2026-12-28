@@ -41,8 +41,8 @@ export function registerGenerateSeeds(app: Api, sessions: SessionService) {
 }
 
 export function registerGetSchema(app: Api, use: UseSession) {
-  app.get("/entity-schema", respondWithResult(c => use(c, ({ entitySchemaService, entitySchema }) =>
-    entitySchemaService.get(entitySchema))));
+  app.get("/entity-schema", respondWithResult(c => use(c, async ({ entitySchemaService }) =>
+    entitySchemaService.get())));
 }
 
 export function registerResetEverything(app: Api, use: UseSession) {

@@ -1,6 +1,6 @@
 import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
 import { describe, expect, it } from "vitest";
-import { defaultAbilitySource } from "../src/api/app/defaultAbilitySource";
+import { getDefaultAbilitySource as defaultAbilitySource } from "../src/api/app/services/PolicyService";
 import { compileAbilitySource } from "../src/api/app/compileAbilitySource";
 import { scenarios } from "../src/app/scenarios";
 import type { ScenarioId } from "../src/app/domain";

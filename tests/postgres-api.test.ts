@@ -8,7 +8,7 @@ import type { Environment } from "../src/api/http/context";
 import { EntitySchema } from "../src/api/domain/EntitySchema";
 import { SessionService } from "../src/api/app/services/SessionService";
 import { DEFAULT_SCHEMA_SQL, DEFAULT_READONLY_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
-import { defaultAbilitySource } from "../src/api/app/defaultAbilitySource";
+import { getDefaultAbilitySource as defaultAbilitySource } from "../src/api/app/services/PolicyService";
 import type { ExecutionTrace } from "../src/api/app/trace";
 import type { EmbeddedEntitySaveInstruction, EntityType } from "../src/app/domain";
 
@@ -390,8 +390,10 @@ describe("PostgreSQL API", () => {
     ];
     const api = new Hono<Environment>();
     registerEntities(api, async (_, work) => work({
-      entitySchema,
-      entities: { list: async () => success(rows) },
+      loadEntities: async () => ({
+        entitySchema,
+        entities: { list: async () => success(rows) },
+      }),
     } as unknown as Parameters<typeof work>[0]));
     const response = await api.request("/entities/Project");
     expect(response.status).toBe(200);

@@ -42,7 +42,8 @@ export function registerEntities(app: Api, useAuthorized: UseAuthorizedSession) 
     const input = await body(c, recordDraft);
     if (!input.ok) return input;
     const draft = input.value;
-    return useAuthorized(c, async ({ entities, entitySchema }) => {
+    return useAuthorized(c, async ({ loadEntities }) => {
+      const { entities, entitySchema } = await loadEntities();
       const name = c.req.param("entity");
       if (draft.action === "update") {
         const current = await entities.get(name, draft.key);
@@ -60,7 +61,8 @@ export function registerEntities(app: Api, useAuthorized: UseAuthorizedSession) 
     const filters = Object.fromEntries(Object.entries(c.req.queries())
       .filter(([name]) => name.startsWith("filters."))
       .map(([name, values]) => [name.slice("filters.".length), values.flatMap(value => value.split(","))]));
-    return useAuthorized(c, async ({ entities, entitySchema }) => {
+    return useAuthorized(c, async ({ loadEntities }) => {
+      const { entities, entitySchema } = await loadEntities();
       const name = c.req.param("entity");
       const rows = await entities.list(name, filters);
       if (!rows.ok) return rows;
@@ -69,10 +71,11 @@ export function registerEntities(app: Api, useAuthorized: UseAuthorizedSession) 
     });
   }));
   app.get("/entities/:entity/:key", respondWithResult((c: ApiContext<"/entities/:entity/:key">) =>
-    useAuthorized(c, async ({ entities, entitySchema }) => {
+    useAuthorized(c, async ({ loadEntities }) => {
       const name = c.req.param("entity");
       const key = validate(keySchema, c.req.param("key"));
       if (!key.ok) return key;
+      const { entities, entitySchema } = await loadEntities();
       const row = await entities.get(name, key.value);
       if (!row.ok) return row;
       return success(readableRecord(
@@ -82,9 +85,10 @@ export function registerEntities(app: Api, useAuthorized: UseAuthorizedSession) 
       ));
     })));
   app.delete("/entities/:entity/:key", async (c) => {
-    const result = await useAuthorized(c, ({ entities }) => {
+    const result = await useAuthorized(c, async ({ loadEntities }) => {
       const key = validate(keySchema, c.req.param("key"));
       if (!key.ok) return key;
+      const { entities } = await loadEntities();
       return entities.delete(c.req.param("entity"), key.value, c.get("identity"));
     });
     return result.ok ? c.body(null, 204) : errorResponse(c, result.error);

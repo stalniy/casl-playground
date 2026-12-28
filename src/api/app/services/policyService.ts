@@ -2,13 +2,10 @@ import type { ScenarioId } from "../../../app/domain";
 import { findScenario } from "../../../app/scenarios";
 import { failure, success } from "../../domain/result";
 import type { PolicyRepository } from "../../infra/repositories/PolicyRepository";
-import { compileAbilitySource, type CreateAppAbility } from "../compileAbilitySource";
-import type { SessionStore } from "../SessionStore";
+import { compileAbilitySource } from "../compileAbilitySource";
+import type { SessionStore, SessionStoreValues } from "../SessionStore";
 
-export type PolicyStoreValues = {
-  policySources: string | null;
-  abilityFactories: CreateAppAbility;
-};
+export type PolicyStoreValues = Pick<SessionStoreValues, "policySources" | "abilityFactories">;
 
 export class PolicyService {
   readonly #repository: PolicyRepository;
@@ -61,7 +58,7 @@ export class PolicyService {
   }
 }
 
-function getDefaultAbilitySource(id: ScenarioId): string {
+export function getDefaultAbilitySource(id: ScenarioId): string {
   const scenario = findScenario(id);
   if (!scenario) throw new Error(`Unknown scenario "${id}".`);
 
