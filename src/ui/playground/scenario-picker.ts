@@ -1,4 +1,5 @@
 import { LitElement, html, css, nothing } from "lit";
+import { map } from "lit/directives/map.js";
 import { sharedStyles } from "../shared/styles";
 import type { ScenarioId, Scenario } from "../../app/domain";
 import { scenarios } from "../../app/scenarios";
@@ -49,6 +50,17 @@ export class ScenarioPicker extends LitElement {
     }
   `];
 
+  #selectScenario(event: Event) {
+    const select = event.target as HTMLSelectElement;
+    const change = new CustomEvent<ScenarioId>("scenario-select", {
+      detail: select.value as ScenarioId,
+      bubbles: true,
+      composed: true,
+      cancelable: true,
+    });
+    if (!this.dispatchEvent(change)) select.value = this.scenario.id;
+  }
+
   render() {
     const scenario = this.scenario;
     if (!scenario) return nothing;
@@ -57,17 +69,8 @@ export class ScenarioPicker extends LitElement {
       <section class="scenario" aria-label="Authorization scenarios">
         <label class="scenario-select">
           <select aria-label="Scenario"
-            @change=${(event: Event) => {
-              const select = event.target as HTMLSelectElement;
-              const change = new CustomEvent<ScenarioId>("scenario-select", {
-                detail: select.value as ScenarioId,
-                bubbles: true,
-                composed: true,
-                cancelable: true,
-              });
-              if (!this.dispatchEvent(change)) select.value = this.scenario.id;
-            }}>
-            ${scenarios.map(item => html`
+            @change=${this.#selectScenario}>
+            ${map(scenarios, item => html`
               <option value=${item.id} ?selected=${item.id === scenario.id}>${item.label}</option>
             `)}
           </select>

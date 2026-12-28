@@ -313,6 +313,8 @@ async function setup() {
     screen,
     client,
     element,
-    [Symbol.dispose]() { screen.unmount(); },
+    [Symbol.dispose]() {
+      screen.unmount();
+    },
   };
 }

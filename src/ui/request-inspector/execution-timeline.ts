@@ -1,4 +1,5 @@
 import { html, nothing } from "lit";
+import { map } from "lit/directives/map.js";
 import type { ExecutionStep } from "../../api";
 import type { HttpTrace } from "../../app/protocol";
 import { highlighted } from "../shared/code";
@@ -108,7 +109,7 @@ export function executionTimeline(trace: HttpTrace) {
   }
   return html`
     <ol class="execution-trace" aria-label="Request execution trace">
-      ${groups.map((steps) => {
+      ${map(groups, (steps) => {
         const step = steps[0];
         const uiPermission = step.kind === "check" && step.decision.purpose === "ui-permission";
         return html`
@@ -118,7 +119,7 @@ export function executionTimeline(trace: HttpTrace) {
           >${uiPermission
             ? html`<details class="ui-permissions">
                 <summary>UI permissions · ${steps.filter(item => item.kind === "check").length} checks</summary>
-                ${steps.map(item => html`<div class="ui-permission-step">${traceStep(item, trace)}</div>`)}
+                ${map(steps, item => html`<div class="ui-permission-step">${traceStep(item, trace)}</div>`)}
               </details>`
             : traceStep(step, trace)}
           </li>

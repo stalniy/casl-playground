@@ -7,7 +7,10 @@ const contentSecurityPolicy = "connect-src 'self'; script-src 'self' 'unsafe-eva
 export default defineConfig({
   base: "./",
   optimizeDeps: {
-    exclude: ["monaco-editor/languages/features/typescript/lib/typescriptServices.js"],
+    exclude: [
+      "monaco-editor/languages/features/typescript/lib/typescriptServices.js",
+      "@electric-sql/pglite",
+    ],
   },
   plugins: [{
     name: "typescript-compiler-dev",

@@ -84,13 +84,21 @@ export class Authorization extends LitElement {
     update: () => this.#changed(),
   });
 
-  get source() { return this.#drafts.source; }
+  get source() {
+    return this.#drafts.source;
+  }
 
-  get dirty() { return this.#drafts.dirty; }
+  get dirty() {
+    return this.#drafts.dirty;
+  }
 
-  get busy() { return this.#drafts.busy; }
+  get busy() {
+    return this.#drafts.busy;
+  }
 
-  get restoreState() { return this.#drafts.restoreState; }
+  get restoreState() {
+    return this.#drafts.restoreState;
+  }
 
   load(scope: string, policy: Pick<AbilityDefinition, "source" | "edited" | "rulesEvaluationError">) {
     this.#drafts.load(scope, policy);
@@ -107,9 +115,13 @@ export class Authorization extends LitElement {
     this.closeRestore();
   }
 
-  closeRestore() { this._restoreOpen = false; }
+  closeRestore() {
+    this._restoreOpen = false;
+  }
 
-  restore() { return this.#drafts.restore(); }
+  restore() {
+    return this.#drafts.restore();
+  }
 
   disconnectedCallback() {
     this.cancel();
@@ -124,6 +136,8 @@ export class Authorization extends LitElement {
   #notify(type: string, detail?: unknown) {
     this.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true }));
   }
+
+  #inspectRules = () => this.#notify("authorization-inspect", "rules");
 
   #validationFor(source: string): TypeScriptValidation {
     const editor = this.renderRoot.querySelector("casl-permission-source");
@@ -156,7 +170,7 @@ export class Authorization extends LitElement {
         this.#notify("authorization-restore");
         this._restoreOpen = true;
       },
-      inspect: detail => this.#notify("authorization-inspect", detail),
+      inspect: this.#inspectRules,
     });
     return html`
       <section
@@ -172,7 +186,7 @@ export class Authorization extends LitElement {
             <casl-permission-source .view=${view}
               .editorDeferred=${this.view.editorDeferred ?? false}></casl-permission-source>
             <casl-resolved-rules .rules=${view.ability.rules}
-              .inspect=${() => view.inspect("rules")}></casl-resolved-rules>
+              .inspect=${this.#inspectRules}></casl-resolved-rules>
           </div>
         </div>
       </section>

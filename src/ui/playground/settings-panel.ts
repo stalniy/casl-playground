@@ -33,13 +33,17 @@ export class SettingsPanel extends LitElement {
 
   private _tab: SettingsTab = "Authorization";
 
+  #changeTab(event: CustomEvent<SettingsTab>) {
+    this._tab = event.detail;
+  }
+
   render() {
     return html`<div class="panel">
         <casl-tabs
           .items=${["Authorization", "Schema & Seeds"]}
           .selected=${this._tab}
           label="Settings"
-          @tab-change=${(event: CustomEvent<SettingsTab>) => { this._tab = event.detail; }}
+          @tab-change=${this.#changeTab}
         >
           <div data-active=${this._tab === "Authorization"}><slot name="authorization"></slot></div>
           <div data-active=${this._tab === "Schema & Seeds"}><slot name="schema"></slot></div>

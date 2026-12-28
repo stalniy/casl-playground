@@ -210,8 +210,12 @@ function setupColorCompletion() {
     },
   });
   return {
-    [Symbol.dispose]() { provider.dispose(); },
-    async showDetails() { await userEvent.keyboard("{Control>}{Space}{/Control}"); },
+    [Symbol.dispose]() {
+      provider.dispose();
+    },
+    async showDetails() {
+      await userEvent.keyboard("{Control>}{Space}{/Control}");
+    },
   };
 }
 

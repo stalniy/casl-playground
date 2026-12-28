@@ -24,16 +24,17 @@ function related(view: RecordCellView, fk: ForeignKey, row: Row) {
   if (fk.targetColumns.some(field => !canRead(field))) return "Restricted record";
   const title = recordTitle(target, related, canRead);
   if (target.key.some(field => related[field] == null || !canRead(field))) return title;
+  const inspect = (event: Event) => {
+    event.preventDefault();
+    if (view.busy) return;
+    view.inspect(target, related, true);
+  };
   return html`<a
       class="relation-link"
       href=${`#${target.table}/${routeKey(target, related)}`}
       aria-disabled=${view.busy ? "true" : nothing}
       tabindex=${view.busy ? "-1" : nothing}
-      @click=${(event: Event) => {
-        event.preventDefault();
-        if (view.busy) return;
-        view.inspect(target, related, true);
-      }}
+      @click=${inspect}
     >${title}</a
     >`;
 }

@@ -65,11 +65,12 @@ export function deleteRecordDialog(
   submit: (data: FormData) => void,
   close: () => void,
 ) {
+  const submitForm = (event: SubmitEvent) => {
+    event.preventDefault();
+    submit(new FormData(event.target as HTMLFormElement));
+  };
   return html`<form
-      @submit=${(event: SubmitEvent) => {
-        event.preventDefault();
-        submit(new FormData(event.target as HTMLFormElement));
-      }}
+      @submit=${submitForm}
       aria-describedby=${error ? "form-error" : nothing}
     >
       <p>Delete this record?</p>

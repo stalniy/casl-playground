@@ -267,6 +267,8 @@ CREATE TABLE group_labels (group_id text references groups(id), category text, c
 function setup(sessions: SessionService) {
   return {
     sessions,
-    async [Symbol.asyncDispose]() { await sessions.close(); },
+    async [Symbol.asyncDispose]() {
+      await sessions.close();
+    },
   };
 }

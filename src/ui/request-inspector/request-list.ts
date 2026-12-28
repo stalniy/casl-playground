@@ -1,4 +1,5 @@
 import { html } from "lit";
+import { map } from "lit/directives/map.js";
 import type { HttpTrace } from "../../app/protocol";
 
 export function requestList(
@@ -9,15 +10,16 @@ export function requestList(
 ) {
   return html`<div class="request-list" aria-label="Captured requests">
       ${traces.length
-        ? traces.map((trace) => {
+        ? map(traces, (trace) => {
             const url = new URL(trace.url);
             const endpoint = url.pathname.slice(apiBase.length) + url.search;
+            const selectTrace = () => select(trace);
             return html`
               <button
                 class="btn request-row"
                 aria-pressed=${trace.id === selected?.id}
                 title=${trace.url}
-                @click=${() => select(trace)}
+                @click=${selectTrace}
               >
                 <span>${trace.method}</span><span>${endpoint}</span>
                 <span class=${trace.status < 400 ? "ok" : "failed"}>${trace.status}</span>

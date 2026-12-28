@@ -21,10 +21,12 @@ export class ResolvedRules extends LitElement {
   rules: unknown = [];
   inspect?: () => void;
 
+  #toggle(event: Event) {
+    if ((event.currentTarget as HTMLDetailsElement).open) this.inspect?.();
+  }
+
   render() {
-    return html`<details class="code-details" @toggle=${(event: Event) => {
-      if ((event.currentTarget as HTMLDetailsElement).open) this.inspect?.();
-    }}>
+    return html`<details class="code-details" @toggle=${this.#toggle}>
         <summary>
           <span>Resolved CASL rules</span>
           <span style="float: right">

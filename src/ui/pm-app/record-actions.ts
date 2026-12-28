@@ -14,12 +14,15 @@ interface Actions {
 
 export function recordActions(view: Actions, entity: EntityType, row: Row) {
   const keyRestricted = !readableKey(view.can, entity, row);
+  const inspect = () => view.inspect(entity, row);
+  const edit = () => view.edit(entity, row);
+  const remove = () => view.remove(entity, row);
   return html`<div class="dynamic-actions">
       <button
         aria-label="Inspect ${entity.name}"
         title="Resource attributes"
         ?disabled=${view.busy}
-        @click=${() => view.inspect(entity, row)}
+        @click=${inspect}
       >
         ${icon("eye")}
       </button>
@@ -28,7 +31,7 @@ export function recordActions(view: Actions, entity: EntityType, row: Row) {
         title=${keyRestricted ? "Primary key is restricted." : nothing}
         ?disabled=${view.busy || !view.can("update", entity, row)
         || keyRestricted}
-        @click=${() => view.edit(entity, row)}
+        @click=${edit}
       >
         ${icon("edit")}
       </button>
@@ -39,7 +42,7 @@ export function recordActions(view: Actions, entity: EntityType, row: Row) {
         ?disabled=${view.busy || (entity.table === "users" && row.id === view.userId)
         || !view.can("delete", entity, row)
         || keyRestricted}
-        @click=${() => view.remove(entity, row)}
+        @click=${remove}
       >
         ${icon("delete")}
       </button>

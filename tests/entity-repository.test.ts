@@ -227,7 +227,9 @@ describe(EntityRepository.name, () => {
         entity: schema.getEntityTypeOrThrow("Document"),
         repository: new EntityRepository(db.withTrace(trace), schema),
         trace,
-        async [Symbol.asyncDispose]() { await db.close(); },
+        async [Symbol.asyncDispose]() {
+          await db.close();
+        },
       };
     }
     catch (error) {

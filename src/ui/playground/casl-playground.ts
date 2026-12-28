@@ -472,14 +472,18 @@ export class CaslPlayground extends LitElement {
       recordScope: json([this.#abilityKey, this.identity]),
       blocked: this.#rulesEvaluationError !== undefined,
       hasError: !!this._error,
-      clearError: () => { this._error = ""; },
+      clearError: () => {
+        this._error = "";
+      },
       listRecords: this.#recordList(),
       users: this.#users,
       user: this.#user,
       ability: this.#ability,
       scenario: this.#scenario.id,
       busy: !this.#ready || this._loading,
-      selectIdentity: (id) => { this.identity = id; },
+      selectIdentity: (id) => {
+        this.identity = id;
+      },
       request: (draft, operation) => this.#entityRequest(draft, operation),
     };
   }
@@ -495,29 +499,66 @@ export class CaslPlayground extends LitElement {
     this.scenario = id;
   }
 
+  #retry = () => this.#start();
+
+  #changeTheme(event: CustomEvent<Theme>) {
+    this.theme = event.detail;
+  }
+
+  #changeArea(event: CustomEvent<Area>) {
+    this.#emit("inspector", { interaction: "area", area: event.detail });
+  }
+
+  #updateView() {
+    this.requestUpdate();
+  }
+
+  #requestAuthorization(event: AuthorizationRequestEvent) {
+    const { draft, operation } = event.detail;
+    event.response = this.#saveScenario(draft, operation);
+  }
+
+  #applyAuthorization(event: AuthorizationAppliedEvent) {
+    event.completion = this.#authorizationApplied(event.detail);
+  }
+
+  #closeComposer() {
+    this.#inspector?.closeComposer();
+  }
+
+  #requestInspector(event: InspectorRequestEvent) {
+    const { draft, operation, selection } = event.detail;
+    event.response = this.#request(draft, operation, undefined, selection);
+  }
+
+  #refreshInspector(event: InspectorRefreshEvent) {
+    event.completion = this.#refresh();
+  }
+
+  #captureRequest(event: CustomEvent<HttpTrace>) {
+    this.#emit("request", { trace: event.detail });
+  }
+
+  #inspectorInteraction(event: CustomEvent<Record<string, unknown>>) {
+    this.#emit("inspector", event.detail);
+  }
+
   render() {
     return html`
       <div class="shell">
         <casl-playground-layout .mode=${this.mode} .theme=${this.theme} .runtime=${this._runtime}
           .error=${this._error || this.#application?.error || ""} .rulesError=${this.#rulesEvaluationError}
-          .persistenceWarning=${this._persistenceWarning} .retry=${() => this.#start()}
-          @theme-change=${(event: CustomEvent<Theme>) => { this.theme = event.detail; }}
-          @area-change=${(event: CustomEvent<Area>) => {
-            this.#emit("inspector", { interaction: "area", area: event.detail });
-          }}>
+          .persistenceWarning=${this._persistenceWarning} .retry=${this.#retry}
+          @theme-change=${this.#changeTheme}
+          @area-change=${this.#changeArea}>
           <casl-dynamic-application slot="application" .view=${this.#applicationView()}
-            @records-error-change=${() => this.requestUpdate()}></casl-dynamic-application>
+            @records-error-change=${this.#updateView}></casl-dynamic-application>
           <casl-settings-panel slot="settings">
             <casl-authorization slot="authorization"
-              @authorization-state-change=${() => this.requestUpdate()}
-              @authorization-request=${(event: AuthorizationRequestEvent) => {
-                const { draft, operation } = event.detail;
-                event.response = this.#saveScenario(draft, operation);
-              }}
-              @authorization-applied=${(event: AuthorizationAppliedEvent) => {
-                event.completion = this.#authorizationApplied(event.detail);
-              }}
-              @authorization-restore=${() => this.#inspector?.closeComposer()}
+              @authorization-state-change=${this.#updateView}
+              @authorization-request=${this.#requestAuthorization}
+              @authorization-applied=${this.#applyAuthorization}
+              @authorization-restore=${this.#closeComposer}
               @scenario-select=${this.#selectScenario}
               .view=${{
                 active: true,
@@ -544,15 +585,12 @@ export class CaslPlayground extends LitElement {
           <casl-request-inspector slot="inspector" .apiBase=${this.apiBase}
             .runtimeKey=${this.#connectionKey} .selection=${this.#selection} .ready=${this.#ready}
             .users=${this.#users}
-            @inspector-request=${(event: InspectorRequestEvent) => {
-              const { draft, operation, selection } = event.detail;
-              event.response = this.#request(draft, operation, undefined, selection);
-            }}
-            @inspector-refresh=${(event: InspectorRefreshEvent) => { event.completion = this.#refresh(); }}
-            @inspector-capture=${(event: CustomEvent<HttpTrace>) => this.#emit("request", { trace: event.detail })}
-            @inspector-interaction=${(event: CustomEvent<Record<string, unknown>>) => this.#emit("inspector", event.detail)}
+            @inspector-request=${this.#requestInspector}
+            @inspector-refresh=${this.#refreshInspector}
+            @inspector-capture=${this.#captureRequest}
+            @inspector-interaction=${this.#inspectorInteraction}
           ></casl-request-inspector>
-          <casl-session-actions slot="tools" @session-actions-change=${() => this.requestUpdate()}
+          <casl-session-actions slot="tools" @session-actions-change=${this.#updateView}
             .view=${{
               ready: this.#ready,
               blocked: !!this.#authorization?.busy,
@@ -562,7 +600,9 @@ export class CaslPlayground extends LitElement {
                 this.#schema?.reset();
                 await this.#refresh();
               },
-              reportError: (message: string) => { this._error = message; },
+              reportError: (message: string) => {
+                this._error = message;
+              },
               beforeOpen: () => this.#inspector?.closeComposer(),
             } satisfies SessionActionsView}></casl-session-actions>
         </casl-playground-layout>

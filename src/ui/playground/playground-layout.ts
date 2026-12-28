@@ -1,4 +1,5 @@
 import { LitElement, html, css } from "lit";
+import { map } from "lit/directives/map.js";
 import { sharedStyles } from "../shared/styles";
 import type { RuntimeState, Theme } from "./chrome";
 import "./header";
@@ -48,13 +49,20 @@ export class PlaygroundLayout extends LitElement {
     });
   }
 
+  #changeTheme(event: CustomEvent<Theme>) {
+    this.dispatchEvent(new CustomEvent("theme-change", { detail: event.detail }));
+  }
+
+  #changeArea(event: CustomEvent<Area>) {
+    this._area = event.detail;
+    this.dispatchEvent(new CustomEvent("area-change", { detail: event.detail }));
+  }
+
   render() {
     return html`
       <div class="shell">
         <casl-playground-header sw-state=${this.runtime} theme=${this.theme}
-          @theme-change=${(event: CustomEvent<Theme>) => {
-            this.dispatchEvent(new CustomEvent("theme-change", { detail: event.detail }));
-          }}></casl-playground-header>
+          @theme-change=${this.#changeTheme}></casl-playground-header>
         <main class="main" @focusin=${this.#keepFocusVisible}>
           <div class="intro">
             <div>
@@ -66,12 +74,9 @@ export class PlaygroundLayout extends LitElement {
             .rulesError=${this.rulesError} .persistenceWarning=${this.persistenceWarning}
             .retry=${this.retry}></casl-playground-notifications>
           <casl-tabs class="mobile-tabs" .items=${["Application", "Settings", "Inspector"]}
-            .selected=${this._area} label="Playground area" @tab-change=${(event: CustomEvent<Area>) => {
-              this._area = event.detail;
-              this.dispatchEvent(new CustomEvent("area-change", { detail: event.detail }));
-            }}></casl-tabs>
+            .selected=${this._area} label="Playground area" @tab-change=${this.#changeArea}></casl-tabs>
           <div class="layout">
-            ${(["Application", "Settings", "Inspector"] as const).map(area => html`
+            ${map(["Application", "Settings", "Inspector"] as const, area => html`
               <div class="area" data-active=${this._area === area}>
                 <slot name=${area.toLowerCase()}></slot>
               </div>`)}

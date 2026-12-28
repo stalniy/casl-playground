@@ -1,4 +1,5 @@
 import { LitElement, html, css } from "lit";
+import { map } from "lit/directives/map.js";
 import { icon } from "../shared/icon";
 import { sharedStyles } from "../shared/styles";
 import type { RuntimeState, Theme } from "./chrome";
@@ -180,7 +181,8 @@ export class CaslPlaygroundHeader extends LitElement {
               aria-label="Theme"
               @change=${this.#setTheme}
             >
-              ${THEMES.map(
+              ${map(
+                THEMES,
                 item => html`
                   <option value=${item} ?selected=${this.theme === item}>
                     ${item === "auto" ? "System" : item[0].toUpperCase() + item.slice(1)}

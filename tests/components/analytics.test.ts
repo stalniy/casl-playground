@@ -7,7 +7,9 @@ import { AuthorizationRequestEvent } from "../../src/ui/playground/authorization
 import { InspectorRequestEvent } from "../../src/ui/request-inspector/request-inspector";
 
 vi.mock("../../src/runtime/register", () => ({
-  connectRuntime: async () => { throw new Error("Runtime unavailable in this test"); },
+  connectRuntime: async () => {
+    throw new Error("Runtime unavailable in this test");
+  },
 }));
 
 describe(CaslPlayground.name + " analytics", () => {

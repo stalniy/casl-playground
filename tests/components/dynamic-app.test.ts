@@ -386,7 +386,9 @@ function setup(extraMembershipFields: EntityType["columns"] = []) {
   return {
     screen,
     request,
-    [Symbol.dispose]() { screen.unmount(); },
+    [Symbol.dispose]() {
+      screen.unmount();
+    },
   };
 }
 

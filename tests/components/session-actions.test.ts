@@ -80,6 +80,8 @@ async function setup() {
     reset,
     reportError,
     beforeOpen,
-    [Symbol.dispose]() { screen.unmount(); },
+    [Symbol.dispose]() {
+      screen.unmount();
+    },
   };
 }

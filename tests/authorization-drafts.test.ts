@@ -156,7 +156,9 @@ describe(AuthorizationDrafts.name, () => {
       applied,
       view,
       defaults,
-      select(next: string) { scope = next; },
+      select(next: string) {
+        scope = next;
+      },
     };
   }
 });

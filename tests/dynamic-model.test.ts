@@ -168,6 +168,8 @@ CREATE TABLE notes (code TEXT PRIMARY KEY, body TEXT NOT NULL);`;
 function setup(sessions: SessionService) {
   return {
     sessions,
-    async [Symbol.asyncDispose]() { await sessions.close(); },
+    async [Symbol.asyncDispose]() {
+      await sessions.close();
+    },
   };
 }
