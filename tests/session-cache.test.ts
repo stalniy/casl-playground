@@ -2,14 +2,16 @@ import { resultValue } from "./result-value";
 import { describe, expect, it, vi } from "vitest";
 import { createApi } from "../src/api/createApi";
 import { SessionService } from "../src/api/app/services/SessionService";
-import { PolicyService } from "../src/api/app/services/PolicyService";
+import { EntitySchemaService } from "../src/api/app/services/EntitySchemaService";
+import { PolicyService, getDefaultAbilitySource as defaultAbilitySource } from "../src/api/app/services/PolicyService";
+import { EntitySchemaRepository } from "../src/api/infra/repositories/EntitySchemaRepository";
 import { PolicyRepository } from "../src/api/infra/repositories/PolicyRepository";
 import { openTemporaryDatabase } from "../src/api/infra/db/createDbAdapter";
-import { failure } from "../src/api/domain/result";
+import { EntitySchema } from "../src/api/domain/EntitySchema";
+import { failure, success } from "../src/api/domain/result";
 import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
 import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
 import * as compiler from "../src/api/app/compileAbilitySource";
-import { defaultAbilitySource } from "../src/api/app/defaultAbilitySource";
 import type { ExecutionTrace } from "../src/api/app/trace";
 
 const source = `import { AbilityBuilder, createMongoAbility } from '@casl/ability';
@@ -141,24 +143,296 @@ describe("Session policy caching", () => {
   });
 });
 
+describe("Session entity schema caching", () => {
+  const sql = "CREATE TABLE notes (id text primary key default gen_random_uuid()::text, title text not null);";
+  const seeds = { users: [{ id: "alice", name: "Alice", role: "viewer", tenantId: "tenant-1" }] };
+
+  it("loads the active schema only for requests that need it", async () => {
+    await using fixture = setup();
+    const { request, loadActiveSchema, findSchema } = fixture;
+
+    await request("/users");
+    await request("/ability");
+    await request("/ability", { method: "PUT", data: { source } });
+    await request("/ability", { method: "DELETE" });
+    await request("/database");
+    expect(loadActiveSchema).not.toHaveBeenCalled();
+    expect(findSchema).not.toHaveBeenCalled();
+
+    await request("/entity-schema", { method: "PUT", data: { sql, seeds } });
+    const reset = await request("/reset-all", { method: "POST" });
+    expect(reset.trace.sql).toEqual([]);
+    expect(loadActiveSchema).not.toHaveBeenCalled();
+    expect(findSchema).toHaveBeenCalledTimes(2);
+    findSchema.mockClear();
+
+    const entities = await request("/entities/Project");
+    expect(entities.trace.sql.some(statement => statement.sql.includes("FROM pg_class"))).toBe(false);
+    expect(loadActiveSchema).toHaveBeenCalledOnce();
+    expect(findSchema).toHaveBeenCalledOnce();
+    const schema = await request("/entity-schema");
+    expect(schema.trace.sql).toEqual([]);
+    expect(loadActiveSchema).toHaveBeenCalledTimes(2);
+    expect(findSchema).toHaveBeenCalledOnce();
+
+    await request("/users");
+    await request("/ability");
+    expect(loadActiveSchema).toHaveBeenCalledTimes(2);
+    expect(findSchema).toHaveBeenCalledOnce();
+  });
+
+  it("shares an in-flight load across services in the same session", async () => {
+    await using fixture = setup();
+    const { sessions, findSchema } = fixture;
+    const schema = new EntitySchema([]);
+    findSchema.mockResolvedValueOnce(success(schema));
+
+    await sessions.use("cache", async ({ db, store, entitySchemaService }) => {
+      const first = entitySchemaService.load();
+      const second = entitySchemaService.load();
+      const third = entitySchemaService.fork(db).load();
+      expect(findSchema).toHaveBeenCalledOnce();
+
+      await expect(first).resolves.toBe(schema);
+      await expect(second).resolves.toBe(schema);
+      await expect(third).resolves.toBe(schema);
+      expect(store.get("entitySchemas", "active")).toBe(schema);
+    });
+  });
+
+  it("retries a failed shared load", async () => {
+    await using fixture = setup();
+    const { sessions, findSchema } = fixture;
+    const schema = new EntitySchema([]);
+    findSchema.mockResolvedValueOnce(failure("invalid", "Invalid schema"));
+    findSchema.mockResolvedValueOnce(success(schema));
+
+    await sessions.use("cache", async ({ store, entitySchemaService }) => {
+      const first = entitySchemaService.load();
+      const second = entitySchemaService.load();
+      expect(await Promise.allSettled([first, second])).toEqual([
+        { status: "rejected", reason: new Error("Cannot load entitySchema") },
+        { status: "rejected", reason: new Error("Cannot load entitySchema") },
+      ]);
+      expect(findSchema).toHaveBeenCalledOnce();
+      expect(store.get("entitySchemas", "active")).toBeUndefined();
+
+      expect(await entitySchemaService.load()).toBe(schema);
+      expect(findSchema).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it("ignores completion of a load invalidated while pending", async () => {
+    await using fixture = setup();
+    const { sessions, findSchema } = fixture;
+    const stale = new EntitySchema([]);
+    const current = new EntitySchema([]);
+    let finish!: () => void;
+    findSchema.mockReturnValueOnce(new Promise((resolve) => {
+      finish = () => resolve(success(stale));
+    }));
+    findSchema.mockResolvedValueOnce(success(current));
+
+    await sessions.use("cache", async ({ store, entitySchemaService }) => {
+      const pending = entitySchemaService.load();
+      store.delete("entitySchemas", "active");
+      expect(await entitySchemaService.load()).toBe(current);
+
+      finish();
+      await expect(pending).resolves.toBe(stale);
+      expect(store.get("entitySchemas", "active")).toBe(current);
+      expect(await entitySchemaService.load()).toBe(current);
+      expect(findSchema).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it("keeps the replacement schema when an invalidated load fails", async () => {
+    await using fixture = setup();
+    const { sessions, findSchema } = fixture;
+    const current = new EntitySchema([]);
+    let fail!: () => void;
+    findSchema.mockReturnValueOnce(new Promise((_, reject) => {
+      fail = () => reject(new Error("Load failed"));
+    }));
+    findSchema.mockResolvedValueOnce(success(current));
+
+    await sessions.use("cache", async ({ store, entitySchemaService }) => {
+      const pending = entitySchemaService.load();
+      store.clear("entitySchemas");
+      expect(await entitySchemaService.load()).toBe(current);
+
+      fail();
+      await expect(pending).rejects.toThrow("Load failed");
+      expect(store.get("entitySchemas", "active")).toBe(current);
+      expect(findSchema).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it("reuses the schema across requests, scenarios, identities, record mutations and policy changes", async () => {
+    await using fixture = setup();
+    const { request, loadSchema, findSchema } = fixture;
+    await request("/entity-schema");
+    const schema = await loadSchema();
+    const project = schema.getEntityTypeOrThrow("Project");
+    const paths = schema.getFieldPaths(project);
+    const validator = schema.getValidationSchema(project);
+
+    await request("/ability", { identity: "noah", scenario: "rbac" });
+    await request("/ability", { method: "PUT", data: { source } });
+    await request("/entities/User", { method: "PUT", data: {
+      action: "update",
+      key: { id: "alice" },
+      data: { name: "Changed" },
+    } });
+    await request("/entities/Project");
+    await request("/ability", { method: "DELETE" });
+
+    const reused = await loadSchema();
+    expect(reused).toBe(schema);
+    expect(reused.getFieldPaths(reused.getEntityTypeOrThrow("Project"))).toBe(paths);
+    expect(reused.getValidationSchema(reused.getEntityTypeOrThrow("Project"))).toBe(validator);
+    expect(findSchema).toHaveBeenCalledOnce();
+  });
+
+  it("keeps independent session schemas and loads them again after close", async () => {
+    await using fixture = setup();
+    const { sessions, request, loadSchema, findSchema } = fixture;
+    const first = await loadSchema();
+    const other = await loadSchema("other");
+    expect(other).not.toBe(first);
+    expect(findSchema).toHaveBeenCalledTimes(2);
+
+    await request("/entity-schema", { method: "PUT", data: { sql, seeds } });
+    const changed = await loadSchema();
+    expect(changed.getEntityType("Note")).not.toBeNull();
+    expect(await loadSchema("other")).toBe(other);
+    expect(other.getEntityType("Note")).toBeNull();
+
+    findSchema.mockClear();
+    await sessions.close();
+    expect(await loadSchema()).not.toBe(changed);
+    expect(findSchema).toHaveBeenCalledOnce();
+  });
+
+  it("loads updated metadata after application and reset", async () => {
+    await using fixture = setup();
+    const { request, loadSchema, findSchema } = fixture;
+    const initial = await loadSchema();
+    await request("/entity-schema", { method: "PUT", data: { sql, seeds } });
+
+    findSchema.mockClear();
+    const applied = await request("/entity-schema");
+    expect(await applied.response.json()).toMatchObject({
+      sql,
+      entities: expect.arrayContaining([expect.objectContaining({ name: "Note" })]),
+    });
+    const changed = await loadSchema();
+    expect(changed).not.toBe(initial);
+    expect(changed.getEntityType("Project")).toBeNull();
+    expect(findSchema).toHaveBeenCalledOnce();
+
+    await request("/reset-all", { method: "POST" });
+    findSchema.mockClear();
+    const reset = await request("/entity-schema");
+    expect(await reset.response.json()).toMatchObject({
+      sql: DEFAULT_SCHEMA_SQL,
+      entities: expect.arrayContaining([expect.objectContaining({ name: "Project" })]),
+    });
+    const restored = await loadSchema();
+    expect(restored).not.toBe(changed);
+    expect(restored.getEntityType("Note")).toBeNull();
+    expect(findSchema).toHaveBeenCalledOnce();
+  });
+
+  it("reloads the original schema after failed applications and rolled back transactions", async () => {
+    await using fixture = setup();
+    const { sessions, loadSchema } = fixture;
+    const initial = await loadSchema();
+    const failed = await sessions.useResult("cache", ({ entitySchemaService }) =>
+      entitySchemaService.applySchema(sql, {}));
+    expect(failed.ok).toBe(false);
+    const afterFailure = await loadSchema();
+    expect(afterFailure).not.toBe(initial);
+    expect(afterFailure.toJSON()).toEqual(initial.toJSON());
+
+    const rolledBack = await sessions.useResult("cache", async ({ entitySchemaService }) => {
+      resultValue(await entitySchemaService.applySchema(sql, seeds));
+      expect((await entitySchemaService.load()).getEntityType("Note")).not.toBeNull();
+      return failure("invalid", "Roll back schema application");
+    });
+    expect(rolledBack.ok).toBe(false);
+    expect((await loadSchema()).toJSON()).toEqual(initial.toJSON());
+
+    await expect(sessions.use("cache", async ({ entitySchemaService }) => {
+      resultValue(await entitySchemaService.applySchema(sql, seeds));
+      expect((await entitySchemaService.load()).getEntityType("Note")).not.toBeNull();
+      throw new Error("Roll back schema application");
+    })).rejects.toThrow("Roll back schema application");
+    expect((await loadSchema()).toJSON()).toEqual(initial.toJSON());
+
+    const deferredSql = `${sql}
+      ALTER TABLE notes ADD COLUMN "userId" text REFERENCES users(id) DEFERRABLE INITIALLY DEFERRED;`;
+    const deferred = await sessions.useResult("cache", async ({ entitySchemaService }) => {
+      const applied = await entitySchemaService.applySchema(deferredSql, {
+        ...seeds,
+        notes: [{ title: "Invalid reference", userId: "missing" }],
+      });
+      expect(applied.ok).toBe(true);
+      expect((await entitySchemaService.load()).getEntityType("Note")).not.toBeNull();
+      return applied;
+    });
+    expect(deferred).toMatchObject({ ok: false, error: { message: expect.stringContaining("foreign key constraint") } });
+    expect((await loadSchema()).toJSON()).toEqual(initial.toJSON());
+  });
+
+  it("keeps draft validation and seed generation independent of the active schema", async () => {
+    await using fixture = setup();
+    const { sessions, request, loadSchema, loadActiveSchema, findSchema } = fixture;
+    const active = await loadSchema();
+    loadActiveSchema.mockClear();
+    findSchema.mockClear();
+
+    const draft = await request("/entity-schema/validate", { method: "POST", data: { sql, seeds } });
+    expect(await draft.response.json()).toMatchObject({
+      entities: expect.arrayContaining([expect.objectContaining({ name: "Note" })]),
+    });
+    const generated = await request("/entity-schema/generate-seeds", { method: "POST", data: { sql } });
+    expect(await generated.response.json()).toHaveProperty("notes");
+    const invalid = await sessions.use("cache", ({ entitySchemaService }) =>
+      entitySchemaService.validateDraft(sql, {}));
+    expect(invalid.ok).toBe(false);
+    expect(loadActiveSchema).not.toHaveBeenCalled();
+    expect(findSchema).toHaveBeenCalledTimes(3);
+    expect(await loadSchema()).toBe(active);
+    expect(findSchema).toHaveBeenCalledTimes(3);
+  });
+});
+
 function setup() {
   const sessions = new SessionService(openTemporaryDatabase);
   const api = createApi("/api", sessions);
   const compile = vi.spyOn(compiler, "compileAbilitySource");
+  const loadActiveSchema = vi.spyOn(EntitySchemaService.prototype, "load");
+  const findSchema = vi.spyOn(EntitySchemaRepository.prototype, "findEntitySchema");
+
+  function loadSchema(session = "cache") {
+    return sessions.use(session, ({ entitySchemaService }) => entitySchemaService.load());
+  }
 
   async function request(path: string, options: {
     method?: string;
     data?: unknown;
     identity?: string;
     session?: string;
+    scenario?: string;
   } = {}) {
-    const { method = "GET", data, identity = "alice", session = "cache" } = options;
+    const { method = "GET", data, identity = "alice", session = "cache", scenario = "abac" } = options;
     const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
     const response = await api.fetch(new Request(`http://localhost/api${path}`, {
       method,
       headers: {
         "x-playground-session": session,
-        "x-playground-scenario": "abac",
+        "x-playground-scenario": scenario,
         "x-playground-identity": identity,
         "content-type": "application/json",
       },
@@ -172,8 +446,13 @@ function setup() {
     sessions,
     request,
     compile,
+    loadSchema,
+    loadActiveSchema,
+    findSchema,
     async [Symbol.asyncDispose]() {
       compile.mockRestore();
+      loadActiveSchema.mockRestore();
+      findSchema.mockRestore();
       await sessions.close();
     },
   };

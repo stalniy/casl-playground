@@ -1,6 +1,5 @@
 import { EntitySchemaService } from "../src/api/app/services/EntitySchemaService";
-import { SessionStore } from "../src/api/app/SessionStore";
-import type { PolicyStoreValues } from "../src/api/app/services/PolicyService";
+import { SessionStore, type SessionStoreValues } from "../src/api/app/SessionStore";
 import { openTemporaryDatabase } from "../src/api/infra/db/createDbAdapter";
 import type { SessionService } from "../src/api/app/services/SessionService";
 import { resultValue } from "./result-value";
@@ -91,9 +90,10 @@ describe("PostgreSQL schema", () => {
 
   it("applies and generates seeds with text user fields when enum conversion is omitted", async () => {
     await using db = await openTemporaryDatabase();
-    const service = new EntitySchemaService(db, new SessionStore<PolicyStoreValues>({
+    const service = new EntitySchemaService(db, new SessionStore<SessionStoreValues>({
       policySources: 5,
       abilityFactories: 32,
+      entitySchemas: 1,
     }));
     const sql = "CREATE TABLE teams (code text primary key);";
     const entitySchema = resultValue(await service.validateDraft(sql, {
@@ -114,9 +114,10 @@ describe("PostgreSQL schema", () => {
 
   it("returns generated seeds for editing and validates them when applied", async () => {
     await using db = await openTemporaryDatabase();
-    const service = new EntitySchemaService(db, new SessionStore<PolicyStoreValues>({
+    const service = new EntitySchemaService(db, new SessionStore<SessionStoreValues>({
       policySources: 5,
       abilityFactories: 32,
+      entitySchemas: 1,
     }));
     const sql = `CREATE TABLE scores (
       id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,

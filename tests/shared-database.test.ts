@@ -6,7 +6,7 @@ import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
 import type { ScenarioId } from "../src/app/domain";
 import { scenarios } from "../src/app/scenarios";
 import { compileAbilitySource } from "../src/api/app/compileAbilitySource";
-import { defaultAbilitySource } from "../src/api/app/defaultAbilitySource";
+import { getDefaultAbilitySource as defaultAbilitySource } from "../src/api/app/services/PolicyService";
 
 const policy = (rules: string) => `import { AbilityBuilder, createMongoAbility } from '@casl/ability';
 export function defineAbility(user) {

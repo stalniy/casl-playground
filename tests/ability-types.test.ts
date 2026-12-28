@@ -4,7 +4,7 @@ import ts from "typescript";
 import { resolve } from "node:path";
 import type { DbConnection } from "../src/api/infra/db/createDbAdapter";
 import { abilityTypes } from "../src/ui/playground/ability-types";
-import { defaultAbilitySource } from "../src/api/app/defaultAbilitySource";
+import { getDefaultAbilitySource as defaultAbilitySource } from "../src/api/app/services/PolicyService";
 import { createPostgresDb } from "./postgres-db";
 import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
 import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";

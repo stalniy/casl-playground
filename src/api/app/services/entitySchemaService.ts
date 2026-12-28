@@ -6,17 +6,16 @@ import { PolicyRepository } from "../../infra/repositories/PolicyRepository";
 import { UserRepository } from "../../infra/repositories/UserRepository";
 import { DEFAULT_READONLY_SCHEMA_SQL } from "../../infra/seeds/defaultEntitySchema";
 import { generateSeeds } from "../../infra/seeds/generateSeeds";
-import type { SessionStore } from "../SessionStore";
-import type { PolicyStoreValues } from "./PolicyService";
+import type { SessionStore, SessionStoreValues } from "../SessionStore";
 
 export class EntitySchemaService {
   readonly #db: DbAdapter;
   readonly #repository: EntitySchemaRepository;
   readonly #users: UserRepository;
   readonly #policies: PolicyRepository;
-  readonly #store: SessionStore<PolicyStoreValues>;
+  readonly #store: SessionStore<SessionStoreValues>;
 
-  constructor(db: DbAdapter, store: SessionStore<PolicyStoreValues>) {
+  constructor(db: DbAdapter, store: SessionStore<SessionStoreValues>) {
     this.#db = db;
     this.#repository = new EntitySchemaRepository(db);
     this.#users = new UserRepository(db);
@@ -26,6 +25,31 @@ export class EntitySchemaService {
 
   fork(db: DbAdapter) {
     return new EntitySchemaService(db, this.#store);
+  }
+
+  async load() {
+    const cached = this.#store.get("entitySchemas", "active");
+    if (cached) return cached;
+
+    const pending = this.#repository.findEntitySchema().then((result) => {
+      if (!result.ok) throw new Error("Cannot load entitySchema");
+      return result.value;
+    });
+    this.#store.set("entitySchemas", "active", pending);
+
+    try {
+      const schema = await pending;
+      if (this.#store.get("entitySchemas", "active") === pending) {
+        this.#store.set("entitySchemas", "active", schema);
+      }
+      return schema;
+    }
+    catch (error) {
+      if (this.#store.get("entitySchemas", "active") === pending) {
+        this.#store.delete("entitySchemas", "active");
+      }
+      throw error;
+    }
   }
 
   validateDraft(sql: string, seeds: EntitySchemaSeeds) {
@@ -54,10 +78,14 @@ export class EntitySchemaService {
     return schema;
   }
 
-  async get(schema: EntitySchema) {
+  async get() {
+    const [schema, metadata] = await Promise.all([
+      this.load(),
+      this.#repository.getEntitySchemaMetadata()
+    ]);
     return success({
       ...schema.toJSON(),
-      ...await this.#repository.getEntitySchemaMetadata(),
+      ...metadata,
       readonlySql: DEFAULT_READONLY_SCHEMA_SQL,
     });
   }
@@ -69,6 +97,7 @@ export class EntitySchemaService {
     if (!validated.ok) return validated;
     await this.#policies.restore(policies);
     this.#store.clear("policySources");
+    this.#store.delete("entitySchemas", "active");
     return validated;
   }
 }

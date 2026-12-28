@@ -4,13 +4,12 @@ import { EntitySchemaRepository } from "../../infra/repositories/EntitySchemaRep
 import { DEFAULT_SCHEMA_SQL } from "../../infra/seeds/defaultEntitySchema";
 import { defaultSeeds } from "../../infra/seeds/defaultSeeds";
 import { scenarios } from "../../../app/scenarios";
-import { SessionStore } from "../SessionStore";
-import type { PolicyStoreValues } from "./PolicyService";
+import { SessionStore, type SessionStoreValues } from "../SessionStore";
 import { EntitySchemaService } from "./EntitySchemaService";
 
 export interface SessionServices {
   db: DbAdapter;
-  store: SessionStore<PolicyStoreValues>;
+  store: SessionStore<SessionStoreValues>;
   entitySchemaRepository: EntitySchemaRepository;
   entitySchemaService: EntitySchemaService;
   sessionService: SessionService;
@@ -67,9 +66,10 @@ export class SessionService {
       return {
         db,
         entitySchemaRepository,
-        store: new SessionStore<PolicyStoreValues>({
+        store: new SessionStore<SessionStoreValues>({
           policySources: scenarios.length,
-          abilityFactories: 32,
+          abilityFactories: scenarios.length * 3,
+          entitySchemas: 1,
         }),
         sessionService: this,
       };
@@ -125,7 +125,7 @@ export class SessionService {
     work: SessionWork<T>,
   ) {
     const sessionServices = await this.#get(session);
-    let sourcesCleared = false;
+    let cachesCleared = false;
     try {
       const result = await sessionServices.db.transaction(async (tx) => {
         try {
@@ -138,20 +138,26 @@ export class SessionService {
           });
           if (!result.ok) {
             sessionServices.store.clear("policySources");
-            sourcesCleared = true;
+            sessionServices.store.clear("entitySchemas");
+            cachesCleared = true;
           }
           return result;
         }
         catch (error) {
           sessionServices.store.clear("policySources");
+          sessionServices.store.clear("entitySchemas");
           throw error;
         }
       });
-      if (!result.ok && !sourcesCleared) sessionServices.store.clear("policySources");
+      if (!result.ok && !cachesCleared) {
+        sessionServices.store.clear("policySources");
+        sessionServices.store.clear("entitySchemas");
+      }
       return result;
     }
     catch (error) {
       sessionServices.store.clear("policySources");
+      sessionServices.store.clear("entitySchemas");
       throw error;
     }
   }
