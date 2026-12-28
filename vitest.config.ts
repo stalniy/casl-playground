@@ -10,7 +10,7 @@ export default defineConfig({
       mergeConfig(viteConfig, {
         optimizeDeps: {
           exclude: ["monaco-editor"],
-          entries: ["tests/components/**/*.test.ts", "src/runtime/worker.ts"],
+          entries: ["tests/components/**/*.test.ts", "src/ui/serviceWorker/worker.ts"],
         },
         test: {
           name: "components",
