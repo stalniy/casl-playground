@@ -13,7 +13,12 @@ import {
 import { scenarios } from "../../src/app/scenarios";
 import { defaultApiBase, traceMessage, type HttpTrace } from "../../src/app/protocol";
 
-function capture(element: RequestInspectorElement, id: string, session = "test") {
+function capture(
+  element: RequestInspectorElement,
+  id: string,
+  session = "test",
+  overrides: Partial<HttpTrace> = {},
+) {
   const trace = {
     id,
     session,
@@ -28,6 +33,7 @@ function capture(element: RequestInspectorElement, id: string, session = "test")
     steps: [],
     authorization: [],
     sql: [],
+    ...overrides,
   } satisfies HttpTrace;
   navigator.serviceWorker.dispatchEvent(new MessageEvent("message", {
     data: { type: traceMessage, trace },
@@ -72,6 +78,19 @@ describe(RequestInspectorElement.name, () => {
     capture(state.element, pending);
     await state.element.updateComplete;
     expect(state.element.shadowRoot!.querySelectorAll(".request-row")).toHaveLength(0);
+  });
+
+  it("preserves the detail tab on capture and resets it on explicit selection", async () => {
+    using state = await setup();
+    capture(state.element, "first");
+    await state.screen.getByRole("button", { name: "Headers & body" }).click();
+    const headers = state.screen.getByRole("button", { name: "Headers & body" });
+    await expect.element(headers).toHaveAttribute("aria-pressed", "true");
+    capture(state.element, "second");
+    await expect.element(headers).toHaveAttribute("aria-pressed", "true");
+    state.element.select("first");
+    await expect.element(state.screen.getByRole("button", { name: "Trace", exact: true }))
+      .toHaveAttribute("aria-pressed", "true");
   });
 
   it("releases its client subscription on disconnect and restores it on reconnect", async () => {
@@ -136,6 +155,106 @@ describe(RequestInspectorElement.name, () => {
     await expect.element(state.screen.getByRole("status")).toHaveTextContent(
       "PATCH /projects/atlas · HTTP 200",
     );
+  });
+
+  it("replays a captured draft with users from its original scenario", async () => {
+    using state = await setup();
+    capture(state.element, "captured", "test", {
+      scenario: "rbac",
+      identity: "maya",
+      method: "PATCH",
+      url: `${location.origin}${state.element.apiBase}/projects/atlas?include=memberships`,
+      request: {
+        headers: { "accept": "application/json", "x-playground-session": "test" },
+        body: "{\"name\":\"Updated\"}",
+      },
+    });
+    let resolveUsers!: (response: Response) => void;
+    const users = new Promise<Response>((resolve) => {
+      resolveUsers = resolve;
+    });
+    const request = vi.fn<(event: Event) => void>()
+      .mockImplementationOnce((event) => {
+        (event as InspectorRequestEvent).response = users;
+      })
+      .mockImplementationOnce((event) => {
+        (event as InspectorRequestEvent).response = Promise.resolve(
+          Response.json({}, { headers: { "x-request-id": "replayed" } }),
+        );
+      });
+    const refresh = vi.fn();
+    state.element.addEventListener("inspector-request", request);
+    state.element.addEventListener("inspector-refresh", refresh);
+
+    await state.screen.getByRole("button", { name: "Replay" }).click();
+    const send = state.screen.getByRole("button", { name: "Send request" });
+    await expect.element(send).toBeDisabled();
+    expect((request.mock.calls[0][0] as InspectorRequestEvent).detail).toEqual({
+      draft: { method: "GET", path: "/users" },
+      operation: "list-users",
+      selection: { session: "test", scenario: "rbac", identity: "maya" },
+    });
+    await expect.element(state.screen.getByRole("combobox", { name: "Method" })).toHaveValue("PATCH");
+    const path = state.screen.getByRole("textbox", { name: /Path within/ });
+    await expect.element(path).toHaveValue("/projects/atlas?include=memberships");
+    await expect.element(state.screen.getByRole("textbox", { name: "JSON body" }))
+      .toHaveValue("{\"name\":\"Updated\"}");
+    await path.fill("/projects/beacon");
+    resolveUsers(Response.json({ users: defaultSeeds.users, tenants: [] }));
+    await expect.element(send).toBeEnabled();
+    const identity = state.screen.getByRole("combobox", { name: "Send as" });
+    await expect.element(identity).toHaveValue("maya");
+    await identity.selectOptions("noah");
+    await send.click();
+
+    await expect.element(state.screen.getByRole("status")).toHaveTextContent(
+      "PATCH /projects/beacon · HTTP 200",
+    );
+    expect(request).toHaveBeenCalledTimes(2);
+    expect((request.mock.calls[1][0] as InspectorRequestEvent).detail).toEqual({
+      draft: {
+        method: "PATCH",
+        path: "/projects/beacon",
+        body: "{\"name\":\"Updated\"}",
+        headers: { accept: "application/json" },
+      },
+      operation: "replay",
+      selection: { session: "test", scenario: "rbac", identity: "noah" },
+    });
+    expect(refresh).not.toHaveBeenCalled();
+    capture(state.element, "replayed", "test", { scenario: "rbac", identity: "noah" });
+    capture(state.element, "newer");
+    await state.element.updateComplete;
+    const rows = state.element.shadowRoot!.querySelectorAll(".request-row");
+    expect(rows[0].getAttribute("aria-pressed")).toBe("false");
+    expect(rows[1].getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("ignores a replay user load after switching context and opening the composer", async () => {
+    using state = await setup();
+    capture(state.element, "captured", "test", { scenario: "rbac" });
+    let resolveUsers!: (response: Response) => void;
+    const users = new Promise<Response>((resolve) => {
+      resolveUsers = resolve;
+    });
+    state.element.addEventListener("inspector-request", (event) => {
+      (event as InspectorRequestEvent).response = users;
+    });
+
+    await state.screen.getByRole("button", { name: "Replay" }).click();
+    await expect.element(state.screen.getByRole("button", { name: "Send request" })).toBeDisabled();
+    state.element.selection = { ...state.element.selection!, identity: "noah" };
+    await state.element.updateComplete;
+    await state.screen.getByRole("button", { name: "Compose request" }).click();
+    const response = Response.json({ users: [], tenants: [] });
+    const read = vi.spyOn(response, "json");
+    resolveUsers(response);
+    await expect.poll(() => read.mock.calls.length).toBe(1);
+    await read.mock.results[0].value;
+    await state.element.updateComplete;
+    await expect.element(state.screen.getByRole("combobox", { name: "Send as" })).toHaveValue("noah");
+    await expect.element(state.screen.getByRole("button", { name: "Send request" })).toBeEnabled();
+    await expect.element(state.screen.getByRole("combobox", { name: "Method" })).toHaveValue("PATCH");
   });
 
   it("ignores a pending send after switching context", async () => {
