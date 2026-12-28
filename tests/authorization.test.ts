@@ -6,7 +6,7 @@ import { inspectAbility } from "../src/app/inspectAbility";
 import { accessibleBy } from "../src/api/infra/db/accessibleBy";
 import { createEntitySchemaService, createPostgresDb } from "./postgres-db";
 import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
-import { entitiesService } from "../src/api/app/services/entitiesService";
+import { EntityService } from "../src/api/app/services/EntityService";
 import type { ExecutionTrace } from "../src/api/app/trace";
 import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
 import { compileAbilitySource } from "../src/api/app/compileAbilitySource";
@@ -89,8 +89,8 @@ describe("Authorization", () => {
           const ability = compileAbilitySource(scenario.abilitySource)(user);
           const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
           const adapter = db.withTrace(trace);
-          const service = entitiesService(adapter, entitySchemaService, scenario.id, trace);
-          const actor = { identity: user, ability };
+          const service = new EntityService(adapter, entitySchemaService, trace);
+          const actor = { identity: user, scenarioId: scenario.id, ability };
           const expected = projects.filter(project => grants.read.includes(project.id));
           const { rows: actual } = resultValue(await service.list(actor, "Project"));
           expect(actual).toHaveLength(expected.length);
@@ -140,6 +140,26 @@ describe("Authorization", () => {
       });
     },
   );
+
+  it("uses each actor's scenario on the same entity service", async () => {
+    await using fixture = await setup();
+    const { db, entitySchemaService } = fixture;
+    const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
+    const service = new EntityService(db.withTrace(trace), entitySchemaService, trace);
+    const identity = defaultSeeds.users[0];
+    const ability = createMongoAbility([
+      { action: "read", subject: "Project", conditions: { id: "atlas" } },
+      { action: "read:project", subject: "all" },
+    ]);
+    const key = { id: "orbit-launch" };
+
+    await expect(service.get({ identity, scenarioId: "abac", ability }, "Project", key))
+      .resolves.toMatchObject({ ok: false, error: { kind: "denied" } });
+    await expect(service.get({ identity, scenarioId: "claims", ability }, "Project", key))
+      .resolves.toMatchObject({ ok: true, value: { row: key } });
+    await expect(service.get({ identity, scenarioId: "abac", ability }, "Project", key))
+      .resolves.toMatchObject({ ok: false, error: { kind: "denied" } });
+  });
 
   it("preserves ordered allow and deny rules, including a higher-priority exception", async () => {
     await using fixture = await setup();

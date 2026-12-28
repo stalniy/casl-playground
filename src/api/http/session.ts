@@ -1,6 +1,6 @@
 import type { AnyAbility } from "@casl/ability";
 import type { Identity } from "../../app/domain";
-import { entitiesService, type EntityActor } from "../app/services/entitiesService";
+import { EntityService, type EntityActor } from "../app/services/EntityService";
 import { PolicyService } from "../app/services/PolicyService";
 import type { SessionService, SessionServices } from "../app/services/SessionService";
 import { failure, success, type DomainError, type Result } from "../domain/result";
@@ -77,6 +77,7 @@ async function authorizedRequestServices(
   let ability: AnyAbility | undefined;
   const actor: EntityActor = {
     identity: user,
+    scenarioId: scenario.id,
     get ability() {
       ability ??= effectivePolicy.createAbility(user);
       return ability;
@@ -87,7 +88,7 @@ async function authorizedRequestServices(
     ...services,
     effectivePolicy,
     actor,
-    entities: entitiesService(db, services.entitySchemaService, scenario.id, c.env.trace),
+    entities: new EntityService(db, services.entitySchemaService, c.env.trace),
   };
 }
 type AuthorizedRequestServices = Awaited<ReturnType<typeof authorizedRequestServices>>;

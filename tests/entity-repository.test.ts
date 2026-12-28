@@ -136,7 +136,7 @@ describe(EntityRepository.name, () => {
           action: "create",
           data: { id: "created", tenant: "b", parent_code: "other", owner_id: "one" },
         }] }],
-      }, tenantIs("a")));
+      }, undefined, tenantIs("a")));
       expect(saved.payload).toBe("default");
       expect(await repository.find(child, { id: "created" })).toEqual({
         id: "created",
@@ -153,7 +153,7 @@ describe(EntityRepository.name, () => {
           { action: "update", key: { id: "created" }, data: { title: "Changed" } },
           { action: "update", key: { id: "created" }, data: { owner_id: "two" } },
         ] }],
-      }, tenantIs("a"))).resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("keys cannot be changed") } });
+      }, undefined, tenantIs("a"))).resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("keys cannot be changed") } });
       expect(await repository.find(child, { id: "created" })).toMatchObject({
         owner_id: "one",
         title: "New",
@@ -165,7 +165,7 @@ describe(EntityRepository.name, () => {
         children: [{ field: "children", foreignKey, operations: [
           { action: "delete", key: { id: "other" } },
         ] }],
-      }, tenantIs("a"))).resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("Record unavailable") } });
+      }, undefined, tenantIs("a"))).resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("Record unavailable") } });
       expect(await repository.find(child, { id: "other" })).toMatchObject({ tenant: "b" });
 
       resultValue(await repository.updateAggregateRoot(parent, {
@@ -175,7 +175,7 @@ describe(EntityRepository.name, () => {
           { action: "delete", key: { id: "created" } },
           { action: "create", data: { id: "created", owner_id: "two" } },
         ] }],
-      }, tenantIs("a")));
+      }, undefined, tenantIs("a")));
       expect(await repository.find(child, { id: "created" })).toMatchObject({
         tenant: "a",
         parent_code: "new",
@@ -194,11 +194,11 @@ describe(EntityRepository.name, () => {
       repository.createAggregateRoot(entity, {
         action: "create",
         data: { id: "duplicate", tenant: "b" },
-      }, tenantIs("a")),
+      }, undefined, tenantIs("a")),
       repository.createAggregateRoot(entity, {
         action: "create",
         data: { id: "concurrent", tenant: "a" },
-      }, tenantIs("a")),
+      }, undefined, tenantIs("a")),
     ]);
     expect(failed).toMatchObject({
       ok: false,

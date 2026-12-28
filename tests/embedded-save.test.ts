@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { createEntitySchemaService, createPostgresDb } from "./postgres-db";
 import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
 import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
-import { entitiesService } from "../src/api/app/services/entitiesService";
+import { EntityService, type EntityActor } from "../src/api/app/services/EntityService";
 import type { CreateEntityInstruction, EmbeddedEntitySaveInstruction, Identity, SaveEntityInstruction } from "../src/app/domain";
 import type { ExecutionTrace } from "../src/api/app/trace";
 
@@ -54,8 +54,9 @@ describe("Embedded save", () => {
   it("uses each call's actor for permissions, bindings, and self-deletion", async () => {
     await using fixture = await setup();
     const { service } = fixture.context();
-    const actorFor = (identity: Identity) => ({
+    const actorFor = (identity: Identity): EntityActor => ({
       identity,
+      scenarioId: "rebac",
       ability: createMongoAbility([
         { action: ["create", "read"], subject: "Project", conditions: { tenantId: identity.tenantId } },
         { action: "delete", subject: "User" },
@@ -351,9 +352,10 @@ describe("Embedded save", () => {
       const entitySchemaService = createEntitySchemaService(recursive);
       const recursiveEntitySchema = await entitySchemaService.load();
       const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
-      const service = entitiesService(recursive.withTrace(trace), entitySchemaService, "rebac", trace);
-      const actor = {
+      const service = new EntityService(recursive.withTrace(trace), entitySchemaService, trace);
+      const actor: EntityActor = {
         identity: defaultSeeds.users[0],
+        scenarioId: "rebac",
         ability: createMongoAbility([{ action: "create", subject: "Workspace" }]),
       };
       const workspace = recursiveEntitySchema.getEntityTypes().find(entity => entity.table === "workspaces")!;
@@ -395,15 +397,23 @@ describe("Embedded save", () => {
         project_memberships: { $elemMatch: { userId: "alice", projectId: "atlas" } },
       } } });
       const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
-      const service = entitiesService(database.withTrace(trace), entitySchemaService, "rebac", trace);
-      const actor = { identity: defaultSeeds.users[0], ability: builder.build() };
+      const service = new EntityService(database.withTrace(trace), entitySchemaService, trace);
+      const actor: EntityActor = {
+        identity: defaultSeeds.users[0],
+        scenarioId: "rebac",
+        ability: builder.build(),
+      };
       const eliAbility = createMongoAbility([
         { action: "read", subject: "all" },
         { action: "update", subject: "Workspace", conditions: {
           projects: { $elemMatch: { project_memberships: { $elemMatch: { userId: "eli", projectId: "atlas" } } } },
         } },
       ]);
-      const eli = { identity: defaultSeeds.users.find(user => user.id === "eli")!, ability: eliAbility };
+      const eli: EntityActor = {
+        identity: defaultSeeds.users.find(user => user.id === "eli")!,
+        scenarioId: "rebac",
+        ability: eliAbility,
+      };
       const membership = (op: EmbeddedEntitySaveInstruction) => ({
         field: "members",
         foreignKey: project.embeddings![0].foreignKeys[0],
@@ -466,8 +476,12 @@ describe("Embedded save", () => {
         const builder = new AbilityBuilder(createMongoAbility);
         rules(builder);
         const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
-        const service = entitiesService(db.withTrace(trace), entitySchemaService, "rebac", trace);
-        const actor = { identity: defaultSeeds.users[0], ability: builder.build() };
+        const service = new EntityService(db.withTrace(trace), entitySchemaService, trace);
+        const actor: EntityActor = {
+          identity: defaultSeeds.users[0],
+          scenarioId: "rebac",
+          ability: builder.build(),
+        };
         return { service, actor, trace };
       }
       function section(parent: string, operations: EmbeddedEntitySaveInstruction[]) {

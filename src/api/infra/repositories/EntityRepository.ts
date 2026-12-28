@@ -31,12 +31,10 @@ export type RowWithPermissions = Row & {
 export class EntityRepository {
   readonly #db: DbAdapter;
   readonly #entitySchema: EntitySchema;
-  readonly #user?: Identity;
 
-  constructor(db: DbAdapter, entitySchema: EntitySchema, user?: Identity) {
+  constructor(db: DbAdapter, entitySchema: EntitySchema) {
     this.#db = db;
     this.#entitySchema = entitySchema;
-    this.#user = user;
   }
 
   async find(
@@ -156,6 +154,7 @@ export class EntityRepository {
   async createAggregateRoot(
     entityType: EntityType,
     createInstruction: CreateEntityInstruction,
+    user?: Identity,
     where?: RecordPredicate,
     fieldPredicates: RecordPredicate[] = [],
   ): Promise<Result<Row, DomainError>> {
@@ -166,11 +165,11 @@ export class EntityRepository {
         createInstruction,
       );
       if (!validation.ok) return validation;
-      const records = new EntityRepository(dbInTx, this.#entitySchema, this.#user);
+      const records = new EntityRepository(dbInTx, this.#entitySchema);
       const supplied = this.#entitySchema.withBoundValues(
         entityType,
         createInstruction.data ?? {},
-        this.#user,
+        user,
       );
       if (!supplied.ok) return supplied;
       const insertWhere = combinePredicates(where, fieldPredicates);
@@ -185,7 +184,7 @@ export class EntityRepository {
         entityType,
         root,
         createInstruction,
-        this.#user,
+        user,
       );
       if (!children.ok) return children;
       const saved = await records.find(entityType, root);
@@ -199,6 +198,7 @@ export class EntityRepository {
   async updateAggregateRoot(
     entityType: EntityType,
     draft: SaveEntityInstruction,
+    user?: Identity,
     where?: RecordPredicate,
     fieldPredicates: RecordPredicate[] = [],
   ): Promise<Result<Row, DomainError>> {
@@ -206,7 +206,7 @@ export class EntityRepository {
       if (draft.action !== "update") return failure("invalid", "Expected an update draft.");
       const validation = validateSaveEntityInstruction(this.#entitySchema, entityType, draft);
       if (!validation.ok) return validation;
-      const records = new EntityRepository(dbInTx, this.#entitySchema, this.#user);
+      const records = new EntityRepository(dbInTx, this.#entitySchema);
       const updateWhere = combinePredicates(where, fieldPredicates);
       const current = await records.find(entityType, draft.key, updateWhere);
       if (!current) return failure("denied", `${entityType.name}: Record unavailable.`);
@@ -231,7 +231,7 @@ export class EntityRepository {
         entityType,
         root,
         draft,
-        this.#user,
+        user,
       );
       if (!children.ok) return children;
       const saved = await records.find(entityType, root);
