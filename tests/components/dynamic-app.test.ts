@@ -66,7 +66,7 @@ describe(DynamicApp.name, () => {
       },
     }] } };
     await app.updateComplete;
-    const root = app.shadowRoot!;
+    const root = app.shadowRoot!.querySelector("casl-records-table")!.shadowRoot!;
     expect(Array.from(root.querySelectorAll("th"), item => item.textContent))
       .toEqual(["id", "name", "summary", "Actions"]);
     expect(root.querySelector("tbody")?.textContent).toContain("Atlas API");

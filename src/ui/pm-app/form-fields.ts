@@ -1,0 +1,177 @@
+import { html, nothing, type TemplateResult } from "lit";
+import type { Column, EntityType, ForeignKey, Identity, Row } from "../../app/domain";
+import { fieldName, inputValue, type FormNode } from "./record-form";
+import { managedFields, matchesReference } from "./references";
+import { recordTitle } from "./record-title";
+import type { Can } from "./permissions";
+
+type FormField = {
+  content: TemplateResult;
+  relation?: boolean;
+  editable: boolean;
+  enum?: boolean;
+};
+
+export interface FieldView {
+  root: FormNode;
+  entities: EntityType[];
+  records?: Record<string, Row[]>;
+  user?: Identity;
+  can: Can;
+}
+
+export function formFields(
+  view: FieldView,
+  node: FormNode,
+  path = "",
+  readOnlyReason?: string,
+): FormField[] {
+  const { entity, row } = node;
+  const root = view.root;
+  const can = (action: "read" | "update" | "create", field: string) =>
+    view.can(action, root.entity, root.row, `${path}${field}`);
+  const grouped = new Set(entity.foreignKeys.flatMap(fk => fk.columns));
+  const managed = managedFields(entity, node.bound);
+  const columns = entity.columns
+    .filter(column => !managed.has(column.name) && !grouped.has(column.name)
+      && (root.row ? can("read", column.name) : can("create", column.name))
+      && !(!row && entity.key.length === 1 && entity.key[0] === "id"
+        && column.name === "id" && column.defaultValue !== null))
+    .map(column => scalarField(node, column, !!root.row && !can("update", column.name), readOnlyReason));
+  const relations = entity.foreignKeys.flatMap(fk =>
+    referenceField(view, node, fk, path, readOnlyReason));
+  return [...columns, ...relations];
+}
+
+function scalarField(
+  node: FormNode,
+  column: Column,
+  denied: boolean,
+  readOnlyReason?: string,
+): FormField {
+  const { entity, row } = node;
+  const embedded = !!node.parent;
+  const immutable = !!row && (entity.key.includes(column.name)
+    || (entity.table === "users" && column.name === "id"));
+  const locked = immutable || denied || !!readOnlyReason;
+  const title = readOnlyReason ?? (denied
+    ? "Read-only: Update permission denied."
+    : immutable ? "Read-only: Primary keys cannot be changed." : nothing);
+  return {
+    editable: !locked,
+    enum: !!column.enumValues,
+    content: html`<label title=${title}
+      >${embedded && column.name === "role" ? "Role" : column.name}
+        ${column.enumValues
+          ? html`<select
+              name=${fieldName(node, column.name)}
+              aria-label=${column.name}
+              ?disabled=${locked}
+              title=${title}
+              ?required=${column.notNull}
+            >
+                ${!column.notNull ? html`<option value="">None</option>` : nothing}
+              ${column.enumValues.map(value => html`<option
+                  value=${value}
+                  ?selected=${(row?.[column.name]
+                    ?? column.defaultValue?.match(/^'((?:[^']|'')*)'/)?.[1]?.replaceAll("''", "'")) === value}
+                >${value}</option>`)}
+            </select>`
+          : html`
+            <input
+              name=${fieldName(node, column.name)}
+              aria-label=${column.name}
+              .value=${inputValue(column, row)}
+              ?required=${column.notNull && column.defaultValue === null && !column.primaryKey}
+              ?disabled=${locked}
+              title=${title}
+              inputmode=${/INT|REAL|NUM|DEC/i.test(column.type) ? "decimal" : "text"}
+            />
+              `}
+      </label>`,
+  };
+}
+
+function referenceField(
+  view: FieldView,
+  node: FormNode,
+  fk: ForeignKey,
+  path: string,
+  readOnlyReason?: string,
+): FormField[] {
+  const { entity, row } = node;
+  const root = view.root;
+  const embedded = !!node.parent;
+  const managed = managedFields(entity, node.bound);
+  const can = (action: "read" | "update" | "create", field: string) =>
+    view.can(action, root.entity, root.row, `${path}${field}`);
+  const visibleColumns = fk.columns.filter(column => !managed.has(column));
+  if (!visibleColumns.length) return [];
+  if (root.row
+    ? fk.columns.some(field => !can("read", field))
+    : visibleColumns.some(field => !can("create", field))) return [];
+  const target = view.entities.find(entity => entity.table === fk.target);
+  if (!target) return [];
+  const options = (view.records?.[target.table] ?? []).filter(candidate =>
+    fk.targetColumns.every(field => view.can("read", target, candidate, field))
+    && (entity.bindings ?? []).every(({ column, userField }) => {
+      const index = fk.columns.indexOf(column);
+      const value = row ? row[column] : view.user?.[userField];
+      return index === -1
+        || candidate[fk.targetColumns[index]] === value;
+    }));
+  const selectedValues = fk.columns.map(field => row?.[field]);
+  const related = row && options.find(candidate =>
+    matchesReference(fk, row, target, candidate));
+  const restricted = row && fk.columns.every(field => row[field] != null) && !related;
+  const immutable = !!row && fk.columns.some(field => entity.key.includes(field));
+  const denied = !!root.row && visibleColumns.some(field => !can("update", field));
+  const locked = immutable || denied || !!readOnlyReason;
+  const title = readOnlyReason ?? (denied
+    ? "Read-only: Update permission denied."
+    : immutable ? "Read-only: Primary keys cannot be changed." : nothing);
+  const schemaLabel = `${visibleColumns.join(", ")} → ${target.name}`;
+  const label = embedded && ((target.table === "users" && visibleColumns.join() === "userId")
+    || (target.table === "projects" && visibleColumns.join() === "projectId"))
+    ? target.name
+    : schemaLabel;
+  const content = embedded && locked
+    ? html`<div class="read-only-field" title=${title}>
+        <span>${label}</span>
+        <span>${related ? recordTitle(target, related, field => view.can("read", target, related, field)) : restricted ? "Restricted record" : "None"}</span>
+      </div>`
+    : html`<label title=${title}
+      >${label}
+        <select
+          name=${fieldName(node, `fk:${fk.id}`)}
+          ?disabled=${locked}
+          title=${title}
+          ?required=${visibleColumns.some(
+            field => entity.columns.find(column => column.name === field)?.notNull,
+          )}
+        >
+          <option value="">${embedded && !row ? `Select ${target.name.toLowerCase()}` : "None"}</option>
+          ${restricted
+            ? html`<option
+                value="__preserve"
+                selected
+              >Restricted record (keep current)</option>`
+            : nothing}
+          ${options.map(
+            candidate =>
+              html`<option
+                  value=${JSON.stringify(
+                    fk.targetColumns.map((field, i) => candidate[field || target.key[i]]),
+                  )}
+                  ?selected=${fk.columns.every(
+                    (_, i) =>
+                      selectedValues[i] === candidate[fk.targetColumns[i] || target.key[i]],
+                  )}
+                >
+                  ${recordTitle(target, candidate, field => view.can("read", target, candidate, field))}
+                </option>`,
+          )}
+        </select>
+      </label>`;
+  return [{ content, relation: true, editable: !locked }];
+}

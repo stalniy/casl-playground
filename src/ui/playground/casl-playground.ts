@@ -6,7 +6,6 @@ import type {
   AbilityDefinition,
   EntitySchema,
   EntityType,
-  Row,
   ScenarioId,
   UserDirectory,
 } from "../../app/domain";
@@ -14,7 +13,7 @@ import { defaultApiBase, persistenceHeader, type HttpTrace } from "../../app/pro
 import { connectRuntime } from "../serviceWorker/register";
 import { findScenario, scenarios } from "../../app/scenarios";
 import "../pm-app/dynamic-app";
-import { loadTabRecords } from "../pm-app/references";
+import { EntityRecords, recordList } from "../pm-app/entity-records";
 import "../shared/tabs";
 import "./schema-seeds";
 import "./header";
@@ -71,9 +70,6 @@ export class CaslPlayground extends LitElement {
     _directory: { state: true },
     _area: { state: true },
     _entitySchema: { state: true },
-    _recordSnapshot: { state: true },
-    _selectedEntity: { state: true },
-    _tabLoading: { state: true },
     _settingsTab: { state: true },
     _dialog: { state: true },
     _dialogBusy: { state: true },
@@ -97,9 +93,19 @@ export class CaslPlayground extends LitElement {
   private _area: Area = "Application";
   private _settingsTab: "Authorization" | "Schema & Seeds" = "Authorization";
   private _entitySchema: EntitySchema = { entities: [], rootEntityTypes: [] };
-  private _recordSnapshot?: { key: string; records: Record<string, Row[]> };
-  private _selectedEntity = "";
-  private _tabLoading = false;
+  readonly #records = new EntityRecords({
+    source: () => ({
+      ...this._entitySchema,
+      scope: json([this.#abilityKey, this.identity]),
+      blocked: this.#rulesEvaluationError !== undefined,
+      listRecords: this.#recordList(),
+    }),
+    refreshing: () => this._loading,
+    hasError: () => !!this._error,
+    clearError: () => { this._error = ""; },
+    update: () => this.requestUpdate(),
+  });
+
   readonly #schema = new SchemaDrafts({
     scope: () => this.#databaseScopeKey,
     observe: outcome => this.#observe({ event: "schema-seeds-changed", outcome }),
@@ -126,7 +132,6 @@ export class CaslPlayground extends LitElement {
   readonly #instance = `embed-${crypto.getRandomValues(new Uint32Array(4)).join("-")}`;
   #connection = 0;
   #load?: AbortController;
-  #tabLoad?: AbortController;
   #opToken?: symbol;
   #listeners?: AbortController;
   #online?: string;
@@ -146,8 +151,10 @@ export class CaslPlayground extends LitElement {
     return json([this.#scopeKey, this.#user]);
   }
 
-  #recordScope(table: string) {
-    return json([this.#abilityKey, this.identity, table]);
+  #recordList() {
+    const selection = this.#selection;
+    return recordList((draft, operation, signal) =>
+      this.#request(draft, operation, signal, selection));
   }
 
   get #ability() {
@@ -213,7 +220,7 @@ export class CaslPlayground extends LitElement {
   disconnectedCallback() {
     this.#listeners?.abort();
     this.#load?.abort();
-    this.#tabLoad?.abort();
+    this.#records.cancel();
     this.#online = undefined;
     this.#opToken = undefined;
     this._dialogBusy = false;
@@ -327,7 +334,7 @@ export class CaslPlayground extends LitElement {
     const key = this.#connectionKey;
     this.#online = undefined;
     this.#load?.abort();
-    this.#tabLoad?.abort();
+    this.#records.cancel();
     this._runtime = "starting";
     this._error = "";
     this._loading = true;
@@ -406,12 +413,10 @@ export class CaslPlayground extends LitElement {
     connecting?: number,
   ) {
     this.#load?.abort();
-    this.#tabLoad?.abort();
+    this.#records.beginRefresh(reason === "mutation");
     const controller = new AbortController();
     this.#load = controller;
     this._loading = true;
-    this._tabLoading = false;
-    if (reason !== "mutation") this._recordSnapshot = undefined;
     if (reason !== "identity") this.#directoryCurrent = false;
     if (reason === "context" || reason === "reload") this.#schemaCurrent = false;
     if (reason === "context") {
@@ -475,76 +480,16 @@ export class CaslPlayground extends LitElement {
         rulesEvaluationError: policy.rulesEvaluationError,
       };
       this.#authorization?.load(scope, policy);
-      const selected = this._entitySchema.rootEntityTypes.find(
-        entity => entity.table === this._selectedEntity,
-      ) ?? this._entitySchema.rootEntityTypes[0];
-      this._selectedEntity = selected?.table ?? "";
-      if (selected) await this.#loadTab(selected);
+      await this.#records.refresh();
     }
     catch (error) {
       if (controller.signal.aborted) return;
-      this._recordSnapshot = undefined;
+      this.#records.beginRefresh(false);
       if (connecting !== undefined) throw error;
       this._error = error instanceof Error ? error.message : String(error);
     }
     finally {
       if (!controller.signal.aborted) this._loading = false;
-    }
-  }
-
-  #listRecords(
-    entity: EntityType,
-    filters: URLSearchParams | undefined,
-    signal: AbortSignal,
-    selection: Selection,
-  ) {
-    const query = filters ? `?${filters}` : "";
-    return this.#request(
-      { method: "GET", path: `/entities/${entity.table}${query}` },
-      `list-${entity.name}`,
-      signal,
-      selection,
-    ).then(readResponse<Row[]>);
-  }
-
-  async #loadTab(entity: EntityType) {
-    this.#tabLoad?.abort();
-    if (this.#rulesEvaluationError !== undefined) {
-      this._recordSnapshot = undefined;
-      return;
-    }
-    const controller = new AbortController();
-    this.#tabLoad = controller;
-    const selection = this.#selection;
-    const key = this.#recordScope(entity.table);
-    this._tabLoading = true;
-    try {
-      const records = await loadTabRecords(this._entitySchema, entity, (target, filters) =>
-        this.#listRecords(target, filters, controller.signal, selection));
-      if (!controller.signal.aborted && key === this.#recordScope(this._selectedEntity)) {
-        this._recordSnapshot = { key, records };
-      }
-    }
-    catch (error) {
-      if (!controller.signal.aborted) throw error;
-    }
-    finally {
-      if (!controller.signal.aborted) this._tabLoading = false;
-    }
-  }
-
-  async #selectEntity(table: string) {
-    if (this._loading || (table === this._selectedEntity && !this._error)) return;
-    const entity = this._entitySchema.rootEntityTypes.find(item => item.table === table);
-    if (!entity) return;
-    this._selectedEntity = table;
-    this._recordSnapshot = undefined;
-    this._error = "";
-    try {
-      await this.#loadTab(entity);
-    }
-    catch (error) {
-      this._error = error instanceof Error ? error.message : String(error);
     }
   }
 
@@ -658,11 +603,7 @@ export class CaslPlayground extends LitElement {
     const user = this.#user;
     const ability = this.#ability;
     const rulesEvaluationError = this.#rulesEvaluationError;
-    const selection = this.#selection;
-    const snapshot = this._recordSnapshot;
-    const records = snapshot?.key === this.#recordScope(this._selectedEntity)
-      ? snapshot.records
-      : {};
+    const error = this._error || this.#records.error;
     const dialog = this._dialog;
     const dialogView = {
       ready: this.#ready,
@@ -685,10 +626,10 @@ export class CaslPlayground extends LitElement {
               <p>Inspect the same CASL rules in the UI, API, and PostgreSQL.</p>
             </div>
           </div>
-          ${this._error
+          ${error
             ? html`
               <div class="error group result" role="alert">
-                ${this._error}
+                ${error}
                 ${this._runtime === "error"
                   ? html`<button class="btn" @click=${() => this.#start()}>Retry</button>`
                   : nothing}
@@ -724,22 +665,18 @@ export class CaslPlayground extends LitElement {
               .view=${{
                 active: this._area === "Application",
                 ...this._entitySchema,
-                records,
-                selected: this._selectedEntity,
-                selectEntity: (table: string) => this.#selectEntity(table),
-                loading: this._loading || this._tabLoading,
+                records: this.#records.records,
+                selected: this.#records.selected,
+                selectEntity: (table: string) => this.#records.select(table),
+                loading: this._loading || this.#records.loading,
                 refreshing: this._loading,
                 scope: json([this.#scopeKey, this.identity]),
-                listRecords: (
-                  entity: EntityType,
-                  filters: URLSearchParams | undefined,
-                  signal: AbortSignal,
-                ) => this.#listRecords(entity, filters, signal, selection),
+                listRecords: this.#recordList(),
                 users: this.#users,
                 user,
                 ability,
                 scenario: scenario.id,
-                busy: !this.#ready || this._loading || this._tabLoading,
+                busy: !this.#ready || this._loading || this.#records.loading,
                 selectIdentity: (id: string) => {
                   this.identity = id;
                 },
