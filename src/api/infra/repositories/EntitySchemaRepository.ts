@@ -16,6 +16,10 @@ export class EntitySchemaRepository {
     this.#db = db;
   }
 
+  fork(db: DbAdapter): EntitySchemaRepository {
+    return new EntitySchemaRepository(db);
+  }
+
   async schemaExists() {
     const { rows } = await this.#db.query<{ initialized: boolean }>(
       "SELECT to_regclass('public.playground_model') IS NOT NULL AS initialized",
@@ -30,7 +34,7 @@ export class EntitySchemaRepository {
     return rows[0];
   }
 
-  async getPublishedDatabaseId() {
+  async getLegacyDatabaseId() {
     const { rows } = await this.#db.query<{ database_id: string | null }>(`
     SELECT to_jsonb(model)->>'active_database' AS database_id
     FROM public.playground_model model WHERE id = 1
@@ -38,12 +42,16 @@ export class EntitySchemaRepository {
     return rows[0].database_id;
   }
 
-  setPublishedDatabaseId(databaseId: string) {
-    return this.#db.transaction(async (tx) => {
-      await tx.exec("ALTER TABLE public.playground_model ADD COLUMN IF NOT EXISTS active_database TEXT");
-      await tx.query("UPDATE public.playground_model SET active_database = $1 WHERE id = 1", [databaseId]);
-      return success(undefined);
-    });
+  async resetSchema() {
+    await this.#db.exec("RESET ALL");
+    const { rows } = await this.#db.query<{ nspname: string }>(`
+      SELECT nspname FROM pg_namespace
+      WHERE nspname NOT LIKE 'pg\\_%' ESCAPE '\\' AND nspname <> 'information_schema'
+    `);
+    for (const { nspname } of rows) {
+      await this.#db.exec(`DROP SCHEMA ${quote(nspname)} CASCADE`);
+    }
+    await this.#db.exec("CREATE SCHEMA public AUTHORIZATION pg_database_owner; GRANT USAGE ON SCHEMA public TO PUBLIC; SET LOCAL search_path TO public;");
   }
 
   initializeEntitySchema(sql: string, seeds: ModelSeeds) {
@@ -56,16 +64,16 @@ export class EntitySchemaRepository {
 
   async findEntitySchema(): Promise<Result<EntitySchema, DomainError>> {
     const tables = await this.#db.query<TableRow>(`
-    SELECT
-      c.relname AS name,
-      obj_description(c.oid, 'pg_class') AS comment
-     FROM pg_class c
-     JOIN pg_namespace n ON n.oid = c.relnamespace
-    WHERE n.nspname = 'public'
-      AND c.relkind IN ('r', 'p')
-      AND c.relname NOT LIKE 'playground\\_%' ESCAPE '\\'
-    ORDER BY c.relname
-  `.trim());
+      SELECT
+        c.relname AS name,
+        obj_description(c.oid, 'pg_class') AS comment
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'public'
+        AND c.relkind IN ('r', 'p')
+        AND c.relname NOT LIKE 'playground\\_%' ESCAPE '\\'
+      ORDER BY c.relname
+    `.trim());
 
     const entityTypes: EntityType[] = [];
     for (const { name, comment } of tables.rows) {

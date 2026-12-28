@@ -1,4 +1,4 @@
-import { applyModel, validateDraft } from "../src/api/app/services/entitySchemaService";
+import { applyModelToSession, validateDraft } from "../src/api/app/services/entitySchemaService";
 import { resultValue } from "./result-value";
 import { describe, expect, it } from "vitest";
 import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
@@ -46,15 +46,17 @@ CREATE TABLE notes (code TEXT PRIMARY KEY, body TEXT NOT NULL);`;
     await using fixture = setup(new SessionService());
     const { sessions } = fixture;
     await sessions.use("dynamic", async () => undefined);
-    const before = resultValue(await sessions.use("dynamic", tx => new EntitySchemaRepository(tx).findEntitySchema()));
+    const before = resultValue(await sessions.use("dynamic", ({ entitySchemaRepository }) => entitySchemaRepository.findEntitySchema()));
     await expect(
-      applyModel(sessions, "dynamic", "CREATE TABLE bad (", { users: defaultSeeds.users }),
+      sessions.useResult("dynamic", services =>
+        applyModelToSession(services, "CREATE TABLE bad (", { users: defaultSeeds.users })),
     ).resolves.toMatchObject({ ok: false });
     await expect(
-      applyModel(sessions, "dynamic", custom, {
-        users: defaultSeeds.users,
-        assignments: [{ teamCode: "missing", userId: "alice" }],
-      }),
+      sessions.useResult("dynamic", services =>
+        applyModelToSession(services, custom, {
+          users: defaultSeeds.users,
+          assignments: [{ teamCode: "missing", userId: "alice" }],
+        })),
     ).resolves.toMatchObject({ ok: false });
     await expect(validateDraft(custom.replace(
       "REFERENCES teams(code)",
@@ -66,12 +68,13 @@ CREATE TABLE notes (code TEXT PRIMARY KEY, body TEXT NOT NULL);`;
       ok: false,
       error: { kind: "invalid", message: expect.stringContaining("foreign key constraint") },
     });
-    expect(resultValue(await sessions.use("dynamic", tx => new EntitySchemaRepository(tx).findEntitySchema())).toJSON()).toEqual(before.toJSON());
-    const model = resultValue(await applyModel(sessions, "dynamic", custom, {
-      users: defaultSeeds.users,
-      teams: [{ code: "a", name: "A" }],
-      assignments: [{ teamCode: "a", userId: "alice" }],
-    }));
+    expect(resultValue(await sessions.use("dynamic", ({ entitySchemaRepository }) => entitySchemaRepository.findEntitySchema())).toJSON()).toEqual(before.toJSON());
+    const model = resultValue(await sessions.useResult("dynamic", services =>
+      applyModelToSession(services, custom, {
+        users: defaultSeeds.users,
+        teams: [{ code: "a", name: "A" }],
+        assignments: [{ teamCode: "a", userId: "alice" }],
+      })));
     expect(model.getEntityTypes().some(entity => entity.table === "assignments")).toBe(true);
   }, 30000);
 

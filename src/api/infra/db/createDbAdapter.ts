@@ -104,7 +104,7 @@ function adapterFor(database: PGlite, db: PGlite | Transaction, trace?: Executio
       return result;
     },
     async dump() {
-      const transaction = 'transaction' in db ? db.transaction.bind(db) : (async <T>(work: (tx: Transaction) => Promise<T>) => work(db));
+      const transaction = "transaction" in db ? db.transaction.bind(db) : async <T>(work: (tx: Transaction) => Promise<T>) => work(db);
       const { snapshot, path } = await transaction(async (tx) => {
         const { rows: configRows } = await tx.query<{ search_path: string }>("SHOW search_path");
         const path = configRows[0].search_path;

@@ -1,14 +1,14 @@
-import { applyModel, validateDraft } from "../src/api/app/services/entitySchemaService";
+import { applyModelToSession, validateDraft } from "../src/api/app/services/entitySchemaService";
 import { resultValue } from "./result-value";
 import { describe, expect, it, vi } from "vitest";
-import { openTemporaryDatabase, type openDatabase } from "../src/api/infra/db/createDbAdapter";
+import { openTemporaryDatabase } from "../src/api/infra/db/createDbAdapter";
 import { SessionService } from "../src/api/app/services/sessionService";
 import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
 import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
 import { persistentSessions } from "./persistent-sessions";
 
-const name = (sessions: SessionService, session = "test") => sessions.use(session, async tx =>
-  (await tx.query<{ name: string }>("SELECT name FROM projects WHERE id = 'atlas'")).rows[0].name);
+const name = (sessions: SessionService, session = "test") => sessions.use(session, async ({ db }) =>
+  (await db.query<{ name: string }>("SELECT name FROM projects WHERE id = 'atlas'")).rows[0].name);
 
 describe("Session persistence", () => {
   it("rolls back failed requests, enforces foreign keys and persists committed changes", async () => {
@@ -16,14 +16,14 @@ describe("Session persistence", () => {
     const { sessions } = storage;
     try {
       expect(await name(sessions)).toBe("Atlas API");
-      await expect(sessions.use("test", async (tx) => {
-        await tx.query("UPDATE projects SET name = 'Unsaved change' WHERE id = 'atlas'");
+      await expect(sessions.use("test", async ({ db }) => {
+        await db.query("UPDATE projects SET name = 'Unsaved change' WHERE id = 'atlas'");
         throw new Error("Request failed");
       })).rejects.toThrow("Request failed");
       expect(await name(sessions)).toBe("Atlas API");
-      await expect(sessions.use("test", tx => tx.query("DELETE FROM workspaces WHERE id = 'platform'")))
+      await expect(sessions.use("test", ({ db }) => db.query("DELETE FROM workspaces WHERE id = 'platform'")))
         .rejects.toThrow("foreign key");
-      await sessions.use("test", tx => tx.query("UPDATE projects SET name = 'Durable change' WHERE id = 'atlas'"));
+      await sessions.use("test", ({ db }) => db.query("UPDATE projects SET name = 'Durable change' WHERE id = 'atlas'"));
       expect(await name(await storage.reload())).toBe("Durable change");
     }
     finally {
@@ -44,20 +44,20 @@ describe("Session persistence", () => {
         started = resolve;
       });
       const warmup = sessions.warmup("test");
-      const first = sessions.use("test", async (tx) => {
-        await tx.query("INSERT INTO workspaces VALUES ('first', 'first', 'tenant-1')");
+      const first = sessions.use("test", async ({ db }) => {
+        await db.query("INSERT INTO workspaces VALUES ('first', 'first', 'tenant-1')");
         started();
         await paused;
       });
-      const second = sessions.use("test", async (tx) => {
-        expect((await tx.query("SELECT id FROM workspaces WHERE id = 'first'")).rows).toEqual([{ id: "first" }]);
-        await tx.query("INSERT INTO workspaces VALUES ('second', 'second', 'tenant-1')");
+      const second = sessions.use("test", async ({ db }) => {
+        expect((await db.query("SELECT id FROM workspaces WHERE id = 'first'")).rows).toEqual([{ id: "first" }]);
+        await db.query("INSERT INTO workspaces VALUES ('second', 'second', 'tenant-1')");
       });
       await inserting;
       release();
       await Promise.all([warmup, first, second]);
       expect(open).toHaveBeenCalledTimes(1);
-      const rows = await sessions.use("test", tx => tx.query("SELECT id FROM workspaces WHERE id IN ('first', 'second') ORDER BY id"));
+      const rows = await sessions.use("test", ({ db }) => db.query("SELECT id FROM workspaces WHERE id IN ('first', 'second') ORDER BY id"));
       expect(rows.rows).toEqual([{ id: "first" }, { id: "second" }]);
     }
     finally {
@@ -79,46 +79,47 @@ describe("Session persistence", () => {
     }
   });
 
-  it("serves the previous generation while a replacement opens and publishes the latest policies", async () => {
-    const open = vi.fn<typeof openDatabase>(openTemporaryDatabase);
+  it("rebuilds the existing database between requests and preserves saved policies", async () => {
+    const open = vi.fn(openTemporaryDatabase);
     const sessions = new SessionService(open);
     let release!: () => void;
     let started!: () => void;
     const paused = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const opening = new Promise<void>((resolve) => {
+    const writing = new Promise<void>((resolve) => {
       started = resolve;
     });
     try {
       expect(await name(sessions)).toBe("Atlas API");
-      open.mockImplementationOnce(async () => {
+      const previous = sessions.use("test", async ({ db }) => {
+        await db.exec("CREATE SCHEMA obsolete; CREATE TABLE obsolete.notes (body TEXT)");
+        await db.query("INSERT INTO playground_policy VALUES ('abac', 'saved before application')");
         started();
         await paused;
-        return openTemporaryDatabase();
       });
+      await writing;
       const seeds = {
         ...defaultSeeds,
         projects: defaultSeeds.projects.map(row => ({ ...row, name: "Applied" })),
       };
-      const applied = applyModel(sessions, "test", DEFAULT_SCHEMA_SQL, seeds);
-      await opening;
-      expect(await name(sessions)).toBe("Atlas API");
-      await sessions.use("test", db =>
-        db.query("INSERT INTO playground_policy VALUES ('abac', 'saved during application')"));
+      const applied = sessions.useResult("test", services =>
+        applyModelToSession(services, DEFAULT_SCHEMA_SQL, seeds));
+      const read = name(sessions);
       release();
+      await previous;
       resultValue(await applied);
-      expect(open).toHaveBeenCalledTimes(2);
-      expect(open.mock.calls[0][0]).toBe("test");
-      expect(open.mock.calls[1][0]).toMatch(/^test\./);
-      expect(await name(sessions)).toBe("Applied");
-      expect((await sessions.use("test", db => db.query("SELECT source FROM playground_policy"))).rows)
-        .toEqual([{ source: "saved during application" }]);
-      await sessions.resetAll("test");
-      expect(open).toHaveBeenCalledTimes(3);
-      expect(open.mock.calls[2][0]).not.toBe(open.mock.calls[1][0]);
+      expect(await read).toBe("Applied");
+      expect(open).toHaveBeenCalledTimes(1);
+      expect((await sessions.use("test", ({ db }) => db.query("SELECT source FROM playground_policy"))).rows)
+        .toEqual([{ source: "saved before application" }]);
+      expect((await sessions.use("test", ({ db }) => db.query("SELECT to_regnamespace('obsolete') AS schema"))).rows)
+        .toEqual([{ schema: null }]);
+      resultValue(await sessions.useResult("test", services =>
+        applyModelToSession(services, DEFAULT_SCHEMA_SQL, defaultSeeds, false)));
+      expect(open).toHaveBeenCalledTimes(1);
       expect(await name(sessions)).toBe("Atlas API");
-      expect((await sessions.use("test", db => db.query("SELECT source FROM playground_policy"))).rows)
+      expect((await sessions.use("test", ({ db }) => db.query("SELECT source FROM playground_policy"))).rows)
         .toEqual([]);
     }
     finally {
@@ -127,22 +128,31 @@ describe("Session persistence", () => {
     }
   });
 
-  it("keeps a published replacement active if disposal of the previous database fails", async () => {
-    const open = vi.fn(openTemporaryDatabase);
-    const sessions = new SessionService(open);
+  it("reopens previously published databases and applies changes in place", async () => {
+    const storage = persistentSessions();
     try {
-      await sessions.warmup("test");
-      resultValue(await applyModel(sessions, "test", DEFAULT_SCHEMA_SQL, defaultSeeds));
-      const previous = await open.mock.results[1].value;
-      const close = vi.spyOn(previous, "close").mockRejectedValueOnce(new Error("Close failed"));
-      await sessions.resetAll("test");
-      expect(close).toHaveBeenCalledOnce();
-      expect(await name(sessions)).toBe("Atlas API");
-      await sessions.close();
-      expect(close).toHaveBeenCalledTimes(2);
+      await storage.sessions.use("test", ({ db }) => db.exec(`
+        ALTER TABLE playground_model ADD COLUMN active_database TEXT;
+        UPDATE playground_model SET active_database = 'test.saved';
+      `));
+      await storage.sessions.use("test.saved", ({ db }) =>
+        db.query("UPDATE projects SET name = 'Saved edit' WHERE id = 'atlas'"));
+      const sessions = await storage.reload();
+      expect(await name(sessions)).toBe("Saved edit");
+
+      const seeds = {
+        ...defaultSeeds,
+        projects: defaultSeeds.projects.map(row => ({ ...row, name: "Applied" })),
+      };
+      resultValue(await sessions.useResult("test", services =>
+        applyModelToSession(services, DEFAULT_SCHEMA_SQL, seeds)));
+      expect(await name(await storage.reload())).toBe("Applied");
+      resultValue(await storage.sessions.useResult("test", services =>
+        applyModelToSession(services, DEFAULT_SCHEMA_SQL, defaultSeeds, false)));
+      expect(await name(await storage.reload())).toBe("Atlas API");
     }
     finally {
-      await sessions.close();
+      await storage.close();
     }
   });
 
@@ -156,15 +166,19 @@ describe("Session persistence", () => {
       };
       resultValue(await validateDraft(DEFAULT_SCHEMA_SQL, seeds));
       expect(await name(sessions)).toBe("Atlas API");
-      resultValue(await applyModel(sessions, "test", DEFAULT_SCHEMA_SQL, seeds));
+      resultValue(await sessions.useResult("test", services =>
+        applyModelToSession(services, DEFAULT_SCHEMA_SQL, seeds)));
       expect(await name(sessions)).toBe("Applied");
-      await expect(applyModel(sessions, "test", "COMMIT; CREATE TABLE example (code text primary key)", seeds))
+      await expect(sessions.useResult("test", services =>
+        applyModelToSession(services, "COMMIT; CREATE TABLE example (code text primary key)", seeds)))
         .resolves.toMatchObject({ ok: false });
       expect(await name(sessions)).toBe("Applied");
       const restarted = await storage.reload();
       expect(await name(restarted)).toBe("Applied");
-      resultValue(await applyModel(restarted, "unrelated", DEFAULT_SCHEMA_SQL, seeds));
-      await restarted.resetAll("test");
+      resultValue(await restarted.useResult("unrelated", services =>
+        applyModelToSession(services, DEFAULT_SCHEMA_SQL, seeds)));
+      resultValue(await restarted.useResult("test", services =>
+        applyModelToSession(services, DEFAULT_SCHEMA_SQL, defaultSeeds, false)));
       expect(await name(restarted)).toBe("Atlas API");
       expect(await name(restarted, "unrelated")).toBe("Applied");
       expect(await name(await storage.reload())).toBe("Atlas API");

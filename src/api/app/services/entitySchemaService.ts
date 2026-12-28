@@ -5,7 +5,7 @@ import { EntitySchemaRepository, type ModelSeeds } from "../../infra/repositorie
 import { DEFAULT_READONLY_SCHEMA_SQL } from "../../infra/seeds/defaultEntitySchema";
 import { generateSeeds } from "../../infra/seeds/generateSeeds";
 import type { EntitySchema } from "../../domain/EntitySchema";
-import type { SessionService } from "./sessionService";
+import type { SessionServices } from "./sessionService";
 import { getSavedPolicies, restoreSavedPolicies } from "./policyService";
 
 export async function getModel(db: DbAdapter, entitySchema: EntitySchema) {
@@ -61,17 +61,17 @@ export function initializeModel(db: DbAdapter, sql: string, seeds: ModelSeeds) {
   });
 }
 
-export function applyModel(
-  sessions: SessionService,
-  session: string,
+export async function applyModelToSession(
+  { db, cache, entitySchemaRepository }: SessionServices,
   sql: string,
   seeds: ModelSeeds,
+  preservePolicies = true,
 ) {
-  return sessions.replace(
-    session,
-    db => initializeModel(db, sql, seeds),
-    async (candidate, previous) => {
-      await restoreSavedPolicies(candidate.query, await getSavedPolicies(previous.query));
-    },
-  );
+  const policies = preservePolicies ? await getSavedPolicies(db.query) : [];
+  await entitySchemaRepository.resetSchema();
+  const model = await initializeModel(db, sql, seeds);
+  if (!model.ok) return model;
+  await restoreSavedPolicies(db.query, policies);
+  cache.clear();
+  return model;
 }

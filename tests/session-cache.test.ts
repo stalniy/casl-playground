@@ -1,9 +1,8 @@
-import { applyModel } from "../src/api/app/services/entitySchemaService";
+import { applyModelToSession } from "../src/api/app/services/entitySchemaService";
 import { resultValue } from "./result-value";
 import { describe, expect, it, vi } from "vitest";
 import { createApi } from "../src/api/createApi";
 import { SessionService } from "../src/api/app/services/sessionService";
-import { EntitySchemaRepository } from "../src/api/infra/repositories/EntitySchemaRepository";
 import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
 import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
 import * as compiler from "../src/api/app/compileAbilitySource";
@@ -11,11 +10,10 @@ import { defaultAbilitySource } from "../src/api/app/defaultAbilitySource";
 import type { ExecutionTrace } from "../src/api/app/trace";
 
 describe("Session cache", () => {
-  it("caches schema and compiled policy factories through commits and invalidates replacements", async () => {
+  it("caches compiled policy factories through commits and invalidates replacements", async () => {
     const sessions = new SessionService();
     const api = createApi("/api", sessions);
     const evaluate = vi.spyOn(compiler, "compileAbilitySource");
-    const introspect = vi.spyOn(EntitySchemaRepository.prototype, "findEntitySchema");
     const source = `import { AbilityBuilder, createMongoAbility } from '@casl/ability';
     export function defineAbility(user) {
       const { can, build } = new AbilityBuilder(createMongoAbility);
@@ -50,7 +48,6 @@ describe("Session cache", () => {
       expect(evaluate).not.toHaveBeenCalled();
       const warm = await request("/entities/Project");
       expect(JSON.stringify(warm.sql)).not.toContain("playground_policy");
-      expect(introspect).toHaveBeenCalledTimes(1);
       expect(evaluate).not.toHaveBeenCalled();
       await request("/entities/User", "PUT", {
         action: "update",
@@ -61,7 +58,6 @@ describe("Session cache", () => {
       expect(evaluate).not.toHaveBeenCalled();
       await request("/entities/Project");
       expect(evaluate).not.toHaveBeenCalled();
-      expect(introspect).toHaveBeenCalledTimes(1);
       await request("/ability", "PUT", { source: source + "\n" });
       evaluate.mockClear();
       await request("/entities/Project");
@@ -71,21 +67,19 @@ describe("Session cache", () => {
       evaluate.mockClear();
       await request("/entities/Project");
       expect(evaluate).not.toHaveBeenCalled();
-      resultValue(await applyModel(sessions, "cache", DEFAULT_SCHEMA_SQL, defaultSeeds));
-      introspect.mockClear();
-      await request("/model");
-      await request("/model");
-      expect(introspect).toHaveBeenCalledTimes(1);
-      await sessions.resetAll("cache");
-      await request("/model");
-      expect(introspect).toHaveBeenCalledTimes(3);
-      await sessions.resetAll("cache");
-      await request("/model");
-      expect(introspect).toHaveBeenCalledTimes(5);
+      await request("/ability", "PUT", { source });
+      evaluate.mockClear();
+      resultValue(await sessions.useResult("cache", services =>
+        applyModelToSession(services, DEFAULT_SCHEMA_SQL, defaultSeeds)));
+      await request("/ability");
+      expect(evaluate).toHaveBeenCalledExactlyOnceWith(source);
+      evaluate.mockClear();
+      await request("/reset-all", "POST");
+      await request("/ability");
+      expect(evaluate).toHaveBeenCalledExactlyOnceWith(defaultAbilitySource("abac"));
     }
     finally {
       evaluate.mockRestore();
-      introspect.mockRestore();
       await sessions.close();
     }
   }, 30000);

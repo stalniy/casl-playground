@@ -1,32 +1,22 @@
-import { defaultSeeds } from "../../infra/seeds/defaultSeeds";
-import { DEFAULT_SCHEMA_SQL } from "../../infra/seeds/defaultEntitySchema";
-import { EntitySchemaRepository } from "../../infra/repositories/EntitySchemaRepository";
-import { openDatabase, type DbAdapter, type DbConnection } from "../../infra/db/createDbAdapter";
-import { SessionCache } from "../session-cache";
 import { success, type DomainError, type Result } from "../../domain/result";
-import { initializeModel } from "./entitySchemaService";
+import { openDatabase, type DbAdapter, type DbConnection } from "../../infra/db/createDbAdapter";
+import { EntitySchemaRepository } from "../../infra/repositories/EntitySchemaRepository";
+import { DEFAULT_SCHEMA_SQL } from "../../infra/seeds/defaultEntitySchema";
+import { defaultSeeds } from "../../infra/seeds/defaultSeeds";
+import { SessionCache } from "../session-cache";
 
-interface Session {
-  id: string;
-  db: DbConnection;
+export interface SessionServices {
+  db: DbAdapter;
   cache: SessionCache;
+  entitySchemaRepository: EntitySchemaRepository;
+  sessionService: SessionService;
 }
 
-interface SessionState {
-  root: Session;
-  current: Session;
-  published: string;
-  requests: Set<Promise<unknown>>;
-  replacement: Promise<unknown>;
-  publishing?: Promise<void>;
-}
-
-type SessionWork<T> = (db: DbAdapter, cache: SessionCache) => Promise<Result<T, DomainError>>;
+type SessionWork<T> = (services: SessionServices) => Promise<Result<T, DomainError>>;
+type OpenSession = SessionServices & { db: DbConnection };
 
 export class SessionService {
-  readonly #openDatabases = new Map<string, Promise<SessionState>>();
-  readonly #connections = new Set<Session>();
-  readonly #currentIds = new Map<string, string>();
+  readonly #openDatabases = new Map<string, Promise<OpenSession>>();
   readonly #failedPersistence = new Set<string>();
   readonly #operations = new Set<Promise<unknown>>();
   readonly #openDb: typeof openDatabase;
@@ -36,43 +26,47 @@ export class SessionService {
     this.#openDb = openDb;
   }
 
-  async #openConnection(id: string): Promise<Session> {
-    const db = await this.#openDb(id, (persisted) => {
-      if (persisted) this.#failedPersistence.delete(id);
-      else this.#failedPersistence.add(id);
-    });
-    const session = { id, db, cache: new SessionCache() };
-    this.#connections.add(session);
-    return session;
-  }
-
-  async #openInitialized(id: string): Promise<Session> {
-    const session = await this.#openConnection(id);
+  async #openInitialized(id: string, reportPersistence: (persisted: boolean) => void) {
+    const db = await this.#openDb(id, reportPersistence);
     try {
-      const initialized = await session.db.transaction(async (db) => {
-        const repository = new EntitySchemaRepository(db);
+      const initialized = await db.transaction(async (tx) => {
+        const repository = new EntitySchemaRepository(tx);
         if (await repository.schemaExists()) return success(undefined);
         return repository.initializeEntitySchema(DEFAULT_SCHEMA_SQL, defaultSeeds);
       });
       if (!initialized.ok) throw new Error(initialized.error.message);
-      return session;
+      return db;
     }
     catch (error) {
-      await this.#dispose(session);
+      await db.close();
       throw error;
     }
   }
 
-  async #open(id: string): Promise<SessionState> {
-    const root = await this.#openInitialized(id);
+  async #open(id: string): Promise<OpenSession> {
+    const reportPersistence = (persisted: boolean) => {
+      if (persisted) this.#failedPersistence.delete(id);
+      else this.#failedPersistence.add(id);
+    };
+    let db = await this.#openInitialized(id, reportPersistence);
+    let entitySchemaRepository = new EntitySchemaRepository(db);
     try {
-      const published = await new EntitySchemaRepository(root.db).getPublishedDatabaseId() ?? id;
-      const current = published === id ? root : await this.#openInitialized(published);
-      this.#currentIds.set(id, current.id);
-      return { root, current, published, requests: new Set(), replacement: Promise.resolve() };
+      const legacyId = await entitySchemaRepository.getLegacyDatabaseId();
+      if (legacyId && legacyId !== id) {
+        await db.close();
+        db = await this.#openInitialized(legacyId, reportPersistence);
+        entitySchemaRepository = new EntitySchemaRepository(db);
+      }
+
+      return {
+        db,
+        entitySchemaRepository,
+        cache: new SessionCache(),
+        sessionService: this,
+      };
     }
     catch (error) {
-      await this.#dispose(root);
+      await db.close();
       throw error;
     }
   }
@@ -83,6 +77,7 @@ export class SessionService {
     if (!opening) {
       opening = this.#open(session).catch((error) => {
         this.#openDatabases.delete(session);
+        this.#failedPersistence.delete(session);
         throw error;
       });
       this.#openDatabases.set(session, opening);
@@ -99,20 +94,12 @@ export class SessionService {
     return operation.finally(() => this.#operations.delete(operation));
   }
 
-  async #persistPublication(state: SessionState, candidate: Session) {
-    if (state.published === candidate.id || this.#failedPersistence.has(candidate.id)) return;
-    const repository = new EntitySchemaRepository(state.root.db);
-    const result = await repository.setPublishedDatabaseId(candidate.id);
-    if (!result.ok) throw new Error(result.error.message);
-    if (!this.#failedPersistence.has(state.root.id)) state.published = candidate.id;
-  }
-
   async use<T>(
     session: string,
-    work: (db: DbAdapter, cache: SessionCache) => Promise<T>,
+    work: (services: SessionServices) => Promise<T>,
   ) {
-    const result = await this.useResult(session, async (db, cache) =>
-      success(await work(db, cache)));
+    const result = await this.useResult(session, async services =>
+      success(await work(services)));
     if (!result.ok) throw new Error(result.error.message);
     return result.value;
   }
@@ -128,126 +115,38 @@ export class SessionService {
     session: string,
     work: SessionWork<T>,
   ) {
-    const state = await this.#get(session);
-    while (state.publishing) await state.publishing;
-    const current = state.current;
-    const request = this.#runRequest(state, current, work);
-    state.requests.add(request);
-    try {
-      return await request;
-    }
-    finally {
-      state.requests.delete(request);
-    }
-  }
-
-  async #runRequest<T>(
-    state: SessionState,
-    current: Session,
-    work: SessionWork<T>,
-  ) {
-    const { db, cache } = current;
+    const sessionServices = await this.#get(session);
     let cacheCleared = false;
     try {
-      const result = await db.transaction(async (tx) => {
+      const result = await sessionServices.db.transaction(async (tx) => {
         try {
-          const result = await work(tx, cache);
+          const result = await work({
+            ...sessionServices,
+            db: tx,
+            entitySchemaRepository: sessionServices.entitySchemaRepository.fork(tx),
+          });
           if (!result.ok) {
-            cache.clear();
+            sessionServices.cache.clear();
             cacheCleared = true;
           }
           return result;
         }
         catch (error) {
-          cache.clear();
+          sessionServices.cache.clear();
           throw error;
         }
       });
-      if (result.ok) await this.#persistPublication(state, current);
-      else if (!cacheCleared) cache.clear();
+      if (!result.ok && !cacheCleared) sessionServices.cache.clear();
       return result;
     }
     catch (error) {
-      cache.clear();
+      sessionServices.cache.clear();
       throw error;
     }
   }
 
   persistenceFailed(session: string) {
-    return this.#failedPersistence.has(session)
-      || this.#failedPersistence.has(this.#currentIds.get(session) ?? session);
-  }
-
-  replace<T>(
-    session: string,
-    initialize: (candidate: DbAdapter) => Promise<Result<T, DomainError>>,
-    beforePublish?: (candidate: DbAdapter, previous: DbAdapter) => Promise<void>,
-  ) {
-    return this.#track(this.#replace(session, initialize, beforePublish));
-  }
-
-  async #replace<T>(
-    session: string,
-    initialize: (candidate: DbAdapter) => Promise<Result<T, DomainError>>,
-    beforePublish?: (candidate: DbAdapter, previous: DbAdapter) => Promise<void>,
-  ) {
-    const state = await this.#get(session);
-    const replacement = state.replacement.then(async () => {
-      const candidate = await this.#openConnection(`${session}.${crypto.randomUUID()}`);
-      let release: (() => void) | undefined;
-      try {
-        const result = await candidate.db.transaction(async (db) => {
-          const initialized = await initialize(db);
-          if (!initialized.ok) return initialized;
-          state.publishing = new Promise<void>((resolve) => {
-            release = resolve;
-          });
-          await Promise.allSettled(state.requests);
-          await beforePublish?.(db, state.current.db);
-          return initialized;
-        });
-        if (!result.ok) return result;
-        await this.#persistPublication(state, candidate);
-        const previous = state.current;
-        state.current = candidate;
-        this.#currentIds.set(session, candidate.id);
-        previous.cache.clear();
-        if (previous !== state.root) await this.#retire(previous);
-        return result;
-      }
-      finally {
-        if (state.current !== candidate) await this.#retire(candidate);
-        state.publishing = undefined;
-        release?.();
-      }
-    });
-    state.replacement = replacement.catch(() => undefined);
-    return replacement;
-  }
-
-  async resetAll(session: string) {
-    const result = await this.replace(session, db =>
-      initializeModel(db, DEFAULT_SCHEMA_SQL, defaultSeeds));
-    if (!result.ok) throw new Error(result.error.message);
-  }
-
-  async #retire(session: Session) {
-    try {
-      await this.#dispose(session);
-    }
-    catch (error) {
-      console.warn("Could not close the retired session database", error);
-    }
-  }
-
-  async #dispose(session: Session) {
-    try {
-      await session.db.close();
-      this.#connections.delete(session);
-    }
-    finally {
-      this.#failedPersistence.delete(session.id);
-    }
+    return this.#failedPersistence.has(session);
   }
 
   close() {
@@ -260,16 +159,13 @@ export class SessionService {
   async #close() {
     await Promise.allSettled(this.#operations);
     await Promise.allSettled(this.#openDatabases.values());
-    try {
-      const closed = await Promise.allSettled([...this.#connections].map(session =>
-        this.#dispose(session)));
-      const errors = closed.flatMap(result => result.status === "rejected" ? [result.reason] : []);
-      if (errors.length) throw new AggregateError(errors, "Could not close all session databases.");
-    }
-    finally {
-      this.#openDatabases.clear();
-      this.#currentIds.clear();
-      this.#failedPersistence.clear();
-    }
+    const closed = await Promise.allSettled([...this.#openDatabases].map(async ([id, opening]) => {
+      const session = await opening;
+      await session.db.close();
+      this.#openDatabases.delete(id);
+      this.#failedPersistence.delete(id);
+    }));
+    const errors = closed.flatMap(result => result.status === "rejected" ? [result.reason] : []);
+    if (errors.length) throw new AggregateError(errors, "Could not close all session databases.");
   }
 }

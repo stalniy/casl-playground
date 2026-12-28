@@ -1,23 +1,21 @@
+import type { AnyAbility } from "@casl/ability";
 import type { Identity } from "../../app/domain";
-import { failure, success, type DomainError, type Result } from "../domain/result";
-import type { ApiContext } from "./context";
-import type { DbAdapter } from "../infra/db/createDbAdapter";
-import { EntityRepository } from "../infra/repositories/EntityRepository";
-import type { SessionCache } from "../app/session-cache";
-import type { SessionService } from "../app/services/sessionService";
 import { traceAuthorization } from "../app/authorization";
 import { entitiesService as createEntitiesService } from "../app/services/entitiesService";
 import { policyService } from "../app/services/policyService";
+import type { SessionService, SessionServices } from "../app/services/sessionService";
+import { failure, success, type DomainError, type Result } from "../domain/result";
+import { EntityRepository } from "../infra/repositories/EntityRepository";
 import { UserRepository } from "../infra/repositories/UserRepository";
-import type { AnyAbility } from "@casl/ability";
+import type { ApiContext } from "./context";
 
 export function bindSession(sessions: SessionService) {
   function use<T>(
     c: ApiContext,
     work: (services: RequestServices) => Result<T, DomainError> | Promise<Result<T, DomainError>>,
   ) {
-    return sessions.useResult(c.get("session"), async (db, cache) =>
-      work(await requestServices(c, db, cache)));
+    return sessions.useResult(c.get("session"), async services =>
+      work(await requestServices(c, services)));
   }
 
   function useAuthorized<T>(
@@ -25,11 +23,11 @@ export function bindSession(sessions: SessionService) {
     work: (services: AuthorizedRequestServices) =>
       Result<T, DomainError> | Promise<Result<T, DomainError>>,
   ) {
-    return sessions.useResult(c.get("session"), async (db, cache) => {
-      const services = await requestServices(c, db, cache);
+    return sessions.useResult(c.get("session"), async (sessionServices) => {
+      const services = await requestServices(c, sessionServices);
       const user = await loadActingUser(c, services.usersRepo);
       if (!user.ok) return user;
-      const userDependentServices = await authorizedRequestServices(c, services, cache, user.value);
+      const userDependentServices = await authorizedRequestServices(c, services, user.value);
       return work(userDependentServices);
     });
   }
@@ -42,14 +40,19 @@ export type UseAuthorizedSession = ReturnType<typeof bindSession>["useAuthorized
 
 async function requestServices(
   c: ApiContext,
-  db: DbAdapter,
-  cache: SessionCache,
+  services: SessionServices,
 ) {
+  const { cache, db, entitySchemaRepository } = services;
   const trace = c.env.trace;
   const dbAdapter = db.withTrace(trace);
+  // TODO: add caching. schema is bound to the current session
+  const entitySchemaResult = await entitySchemaRepository.findEntitySchema();
+  if (!entitySchemaResult.ok) throw new Error(`Cannot load entitySchema`);
+
   return {
-    dbAdapter,
-    entitySchema: await cache.getEntitySchema(db),
+    ...services,
+    db: dbAdapter,
+    entitySchema: entitySchemaResult.value,
     usersRepo: new UserRepository(dbAdapter),
     policy: policyService(dbAdapter.query, cache),
   };
@@ -68,12 +71,11 @@ async function loadActingUser(c: ApiContext, users: RequestServices["usersRepo"]
 async function authorizedRequestServices(
   c: ApiContext,
   services: RequestServices,
-  cache: SessionCache,
   user: Identity,
 ) {
   const scenario = c.get("scenario");
   await services.policy.load(scenario.id);
-  const { dbAdapter, entitySchema } = services;
+  const { db, entitySchema } = services;
   const auth = traceAuthorization(scenario.id, c.env.trace, entitySchema);
 
   let ability: AnyAbility | undefined;
@@ -83,12 +85,12 @@ async function authorizedRequestServices(
     ...services,
     auth,
     get ability() {
-      ability ??= cache.abilityFor(scenario)(user);
+      ability ??= services.cache.abilityFor(scenario)(user);
       return ability;
     },
     get entities() {
       entitiesService ??= createEntitiesService(
-        new EntityRepository(dbAdapter, entitySchema, user),
+        new EntityRepository(db, entitySchema, user),
         entitySchema,
         di.ability,
         auth,
