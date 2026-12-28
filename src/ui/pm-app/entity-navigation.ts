@@ -1,6 +1,6 @@
 import { LitElement, html, css } from "lit";
 import { map } from "lit/directives/map.js";
-import type { EntityType } from "../../app/domain";
+import type { EntityTypeMetadata } from "../../app/domain";
 import { sharedStyles } from "../shared/styles";
 
 export class EntityNavigation extends LitElement {
@@ -44,7 +44,7 @@ export class EntityNavigation extends LitElement {
     selectEntity: { attribute: false },
   };
 
-  entities: EntityType[] = [];
+  entities: EntityTypeMetadata[] = [];
   selected = "";
   disabled = false;
   selectEntity!: (table: string) => void;

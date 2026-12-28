@@ -1,11 +1,11 @@
-import type { EntitySchema, EntityType, Row } from "../../app/domain";
+import type { EntitySchema, EntityTypeMetadata, Row } from "../../app/domain";
 import type { RequestDraft } from "../services/client";
 import type { ListRecords } from "./entity-records";
 import { RecordForm, type FormNode } from "./record-form";
 import { loadFormRecords } from "./references";
 import { routeKey } from "./record-route";
 
-export type Mutation = { entity: EntityType; row?: Row; remove?: boolean };
+export type Mutation = { entity: EntityTypeMetadata; row?: Row; remove?: boolean };
 
 interface EditorSource extends EntitySchema {
   listRecords: ListRecords;

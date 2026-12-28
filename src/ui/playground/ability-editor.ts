@@ -1,7 +1,7 @@
 import { css } from "lit";
 import { MonacoEditor } from "./monaco-editor";
 import { abilityTypes } from "./ability-types";
-import type { EntitySchema, EntityType, ScenarioId } from "../../app/domain";
+import type { EntitySchema, EntityTypeMetadata, ScenarioId } from "../../app/domain";
 
 export class AbilityEditor extends MonacoEditor {
   static properties = {
@@ -20,8 +20,8 @@ export class AbilityEditor extends MonacoEditor {
   `];
 
   applied = "";
-  entities: EntityType[] = [];
-  rootEntityTypes: EntityType[] = [];
+  entities: EntityTypeMetadata[] = [];
+  rootEntityTypes: EntityTypeMetadata[] = [];
   scenario: ScenarioId = "abac";
   language = "typescript";
   protected inputEvent = "ability-input";

@@ -1,9 +1,9 @@
-import type { EntitySchema, EntityType, Row } from "../../app/domain";
+import type { EntitySchema, EntityTypeMetadata, Row } from "../../app/domain";
 import { readResponse, type RequestDraft } from "../services/client";
 import { loadTabRecords } from "./references";
 
 export type ListRecords = (
-  entity: EntityType,
+  entity: EntityTypeMetadata,
   filters: URLSearchParams | undefined,
   signal: AbortSignal,
 ) => Promise<Row[]>;
@@ -91,7 +91,7 @@ export class EntityRecords {
     }
   }
 
-  async #loadEntity(source: RecordSource, entity: EntityType) {
+  async #loadEntity(source: RecordSource, entity: EntityTypeMetadata) {
     this.cancel();
     if (source.blocked) {
       this.#snapshot = undefined;

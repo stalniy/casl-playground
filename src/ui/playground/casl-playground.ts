@@ -5,7 +5,7 @@ import { Client, readResponse, type RequestDraft, type Selection } from "../serv
 import type {
   AbilityDefinition,
   EntitySchema,
-  EntityType,
+  EntityTypeMetadata,
   ScenarioId,
   UserDirectory,
 } from "../../app/domain";
@@ -400,7 +400,7 @@ export class CaslPlayground extends LitElement {
         "project_memberships",
         "workspace_memberships",
       ];
-      const compareEntities = (a: EntityType, b: EntityType) => {
+      const compareEntities = (a: EntityTypeMetadata, b: EntityTypeMetadata) => {
         const ai = defaults.indexOf(a.table),
           bi = defaults.indexOf(b.table);
         return (

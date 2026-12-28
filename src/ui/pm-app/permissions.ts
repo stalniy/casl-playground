@@ -1,11 +1,11 @@
 import type { AnyAbility } from "@casl/ability";
-import type { EntityType, Row, ScenarioId } from "../../app/domain";
+import type { EntityTypeMetadata, Row, ScenarioId } from "../../app/domain";
 import type { RowWithPermissions } from "../../api";
 import { inspectAbility } from "../../app/inspectAbility";
 
 export type Can = (
   action: "create" | "read" | "update" | "delete",
-  entity: EntityType,
+  entity: EntityTypeMetadata,
   row?: Row,
   field?: string,
 ) => boolean;
@@ -26,6 +26,6 @@ export function permissionResolver(ability: AnyAbility, scenario: ScenarioId): C
   };
 }
 
-export function readableKey(can: Can, entity: EntityType, row: Row) {
+export function readableKey(can: Can, entity: EntityTypeMetadata, row: Row) {
   return entity.key.every(field => row[field] != null && can("read", entity, row, field));
 }

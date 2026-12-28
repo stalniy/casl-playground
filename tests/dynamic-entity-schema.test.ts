@@ -26,14 +26,14 @@ CREATE TABLE notes (code TEXT PRIMARY KEY, body TEXT NOT NULL);`;
     }));
     try {
       const entitySchema = resultValue(await new EntitySchemaRepository(db).findEntitySchema());
-      expect(entitySchema.getEntityTypes().find(entity => entity.table === "assignments")).toMatchObject({
+      expect(entitySchema.listEntityTypeMetadata().find(entity => entity.table === "assignments")).toMatchObject({
         key: ["teamCode", "userId"],
         foreignKeys: expect.arrayContaining([
           expect.objectContaining({ columns: ["userId"], target: "users" }),
           expect.objectContaining({ columns: ["teamCode"], target: "teams" }),
         ]),
       });
-      const notes = entitySchema.getEntityTypes().find(entity => entity.table === "notes")!;
+      const notes = entitySchema.listEntityTypeMetadata().find(entity => entity.table === "notes")!;
       expect(recordKey(notes, { code: "n", body: "Hello" })).toEqual({ code: "n" });
     }
     finally {
@@ -84,7 +84,7 @@ CREATE TABLE notes (code TEXT PRIMARY KEY, body TEXT NOT NULL);`;
         teams: [{ code: "a", name: "A" }],
         assignments: [{ teamCode: "a", userId: "alice" }],
       })));
-    expect(entitySchema.getEntityTypes().some(entity => entity.table === "assignments")).toBe(true);
+    expect(entitySchema.listEntityTypeMetadata().some(entity => entity.table === "assignments")).toBe(true);
   }, 30000);
 
   it("rejects a draft with no usable identity", async () => {
@@ -129,8 +129,8 @@ CREATE TABLE notes (code TEXT PRIMARY KEY, body TEXT NOT NULL);`;
         const trialEntitySchema = resultValue(
           await new EntitySchemaRepository(trial).findEntitySchema(),
         );
-        expect(trialEntitySchema.getEntityTypes().length)
-          .toBe(entitySchema.getEntityTypes().length);
+        expect(trialEntitySchema.listEntityTypeMetadata().length)
+          .toBe(entitySchema.listEntityTypeMetadata().length);
       }
       finally {
         await trial.close();

@@ -116,18 +116,18 @@ describe(EntityRepository.name, () => {
     try {
       const schema = resultValue(await new EntitySchemaRepository(db).findEntitySchema());
       const trace: ExecutionTrace = { steps: [], sql: [], authorization: [] };
-      const repository = new EntityRepository(db.withTrace(trace), schema);
+      const repository = new EntityRepository(db.withTrace(trace));
       const parent = schema.getEntityTypeOrThrow("parents");
       const child = schema.getEntityTypeOrThrow("children");
       const childData = { id: "created", tenant: "a", parent_code: "new", owner_id: "one", title: "Changed" };
-      expect(schema.getUpdateSchema(child, false).parse(childData)).toEqual({
+      expect(child.getUpdateSchema(false).parse(childData)).toEqual({
         tenant: "a",
         parent_code: "new",
         owner_id: "one",
         title: "Changed",
       });
-      expect(schema.getUpdateSchema(child, true).parse(childData)).toEqual({ title: "Changed" });
-      const foreignKey = parent.embeddings![0].foreignKeys[0];
+      expect(child.getUpdateSchema(true).parse(childData)).toEqual({ title: "Changed" });
+      const foreignKey = parent.metadata.embeddings![0].foreignKeys[0];
       const key = { tenant: "a", code: "new" };
       const saved = resultValue(await repository.createAggregateRoot(parent, {
         action: "create",
@@ -225,7 +225,7 @@ describe(EntityRepository.name, () => {
       const trace: ExecutionTrace = { steps: [], sql: [], authorization: [] };
       return {
         entity: schema.getEntityTypeOrThrow("Document"),
-        repository: new EntityRepository(db.withTrace(trace), schema),
+        repository: new EntityRepository(db.withTrace(trace)),
         trace,
         async [Symbol.asyncDispose]() {
           await db.close();

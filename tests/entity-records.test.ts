@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { EntityType, Row } from "../src/app/domain";
+import type { EntityTypeMetadata, Row } from "../src/app/domain";
 import { EntityRecords, type ListRecords } from "../src/ui/pm-app/entity-records";
 
 describe(EntityRecords.name, () => {
@@ -45,14 +45,14 @@ describe(EntityRecords.name, () => {
 });
 
 function setup() {
-  const projects: EntityType = {
+  const projects: EntityTypeMetadata = {
     table: "projects",
     name: "Project",
     key: ["id"],
     columns: [],
     foreignKeys: [],
   };
-  const users: EntityType = {
+  const users: EntityTypeMetadata = {
     table: "users",
     name: "User",
     key: ["id"],

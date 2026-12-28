@@ -1,16 +1,16 @@
 import { html, nothing } from "lit";
-import type { EntityType, Row } from "../../app/domain";
+import type { EntityTypeMetadata, Row } from "../../app/domain";
 import { recordTitle } from "./record-title";
 import { matchesReference } from "./references";
 
 export interface InspectedRecord {
-  entity: EntityType;
+  entity: EntityTypeMetadata;
   row: Row;
 }
 
 function inspectAttributes(
   { entity, row }: InspectedRecord,
-  entities: EntityType[],
+  entities: EntityTypeMetadata[],
   records: Record<string, Row[]>,
 ) {
   const visible = { ...row } as Record<string, unknown>;
@@ -27,7 +27,7 @@ function inspectAttributes(
 
 export function recordAttributesDialog(
   inspected: InspectedRecord,
-  entities: EntityType[],
+  entities: EntityTypeMetadata[],
   records: Record<string, Row[]>,
   loading: boolean,
   close: () => void,

@@ -358,8 +358,8 @@ describe("Embedded save", () => {
         scenarioId: "rebac",
         ability: createMongoAbility([{ action: "create", subject: "Workspace" }]),
       };
-      const workspace = recursiveEntitySchema.getEntityTypes().find(entity => entity.table === "workspaces")!;
-      const project = recursiveEntitySchema.getEntityTypes().find(entity => entity.table === "projects")!;
+      const workspace = recursiveEntitySchema.listEntityTypeMetadata().find(entity => entity.table === "workspaces")!;
+      const project = recursiveEntitySchema.listEntityTypeMetadata().find(entity => entity.table === "projects")!;
       const row = resultValue(await service.save(actor, "Workspace", {
         action: "create",
         data: { name: "Recursive workspace", tenantId: "tenant-1" },
@@ -389,8 +389,8 @@ describe("Embedded save", () => {
       await database.query("UPDATE users SET workspace = 'platform' WHERE id IN ('alice', 'eli')");
       const entitySchemaService = createEntitySchemaService(database);
       const entitySchema = await entitySchemaService.load();
-      const workspace = entitySchema.getEntityTypes().find(entity => entity.table === "workspaces")!;
-      const project = entitySchema.getEntityTypes().find(entity => entity.table === "projects")!;
+      const workspace = entitySchema.listEntityTypeMetadata().find(entity => entity.table === "workspaces")!;
+      const project = entitySchema.listEntityTypeMetadata().find(entity => entity.table === "projects")!;
       const builder = new AbilityBuilder(createMongoAbility);
       builder.can("read", "all");
       builder.can("update", "Workspace", { projects: { $elemMatch: {
@@ -485,7 +485,7 @@ describe("Embedded save", () => {
         return { service, actor, trace };
       }
       function section(parent: string, operations: EmbeddedEntitySaveInstruction[]) {
-        const entity = entitySchema.getEntityTypes().find(item => item.table === parent)!;
+        const entity = entitySchema.listEntityTypeMetadata().find(item => item.table === parent)!;
         const embedding = entity.embeddings![0];
         return { field: embedding.field, foreignKey: embedding.foreignKeys[0], operations };
       }

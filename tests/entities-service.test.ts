@@ -21,10 +21,11 @@ describe(EntityService.name, () => {
         ADD COLUMN scores integer[], ADD COLUMN amount numeric(10, 2);
     `);
     const { entitySchema, service, actor, trace } = fixture;
-    const schema = entitySchema.getValidationSchema(entitySchema.getEntityTypeOrThrow("Document"));
+    const schema = entitySchema.getEntityTypeOrThrow("Document").getValidationSchema();
     expect(schema.parse({})).toEqual({});
     expect(schema.parse({ title: null, enabled: "true" })).toEqual({ title: null, enabled: true });
-    expect(entitySchema.getValidationSchema(entitySchema.getEntityTypeOrThrow("documents")).parse({ revision: 2 })).toEqual({ revision: 2 });
+    const tableType = entitySchema.getEntityTypeOrThrow("documents");
+    expect(tableType.getValidationSchema().parse({ revision: 2 })).toEqual({ revision: 2 });
     const invalid: Row[] = [
       { unknown: "value" },
       { title: 1 },
@@ -59,8 +60,12 @@ describe(EntityService.name, () => {
       CREATE TABLE items (code integer PRIMARY KEY, tenant text);
       INSERT INTO items VALUES (1, 'a'), (2, 'a'), (3, 'b'), (4, 'a');
     `);
-    const { service, actor } = fixture;
-    expect(resultValue(await service.list(actor, "Item", { key: ["1", "2", "3"] })).rows).toEqual([
+    const { entitySchema, service, actor } = fixture;
+    const items = resultValue(await service.list(actor, "Item", { key: ["1", "2", "3"] }));
+    expect(items.entityType).toBe(entitySchema.getEntityType("Item"));
+    expect(resultValue(await service.get(actor, "items", { code: 1 })).entityType)
+      .toBe(items.entityType);
+    expect(items.rows).toEqual([
       { code: 1, tenant: "a", $permissions: permissions(false, false) },
       { code: 2, tenant: "a", $permissions: permissions(true, false) },
     ]);
@@ -340,8 +345,8 @@ describe(EntityService.name, () => {
       INSERT INTO note_tags VALUES ('tag', 'note', 'Original');
     `);
     const { db, service, actor, entitySchema } = fixture;
-    const notesKey = entitySchema.getEntityTypeOrThrow("Document").embeddings![0].foreignKeys[0];
-    const tagsKey = entitySchema.getEntityTypeOrThrow("Note").embeddings![0].foreignKeys[0];
+    const notesKey = entitySchema.getEntityTypeOrThrow("Document").metadata.embeddings![0].foreignKeys[0];
+    const tagsKey = entitySchema.getEntityTypeOrThrow("Note").metadata.embeddings![0].foreignKeys[0];
     const save = (id: string, noteId: string, operations: EmbeddedEntitySaveInstruction[]) => service.save(actor, "Document", {
       action: "update",
       key: { id },
@@ -381,7 +386,7 @@ describe(EntityService.name, () => {
       INSERT INTO notes VALUES ('note', 'allowed', 'Original');
     `);
     const { db, entitySchema, service, actor } = fixture;
-    const foreignKey = entitySchema.getEntityTypeOrThrow("Document").embeddings![0].foreignKeys[0];
+    const foreignKey = entitySchema.getEntityTypeOrThrow("Document").metadata.embeddings![0].foreignKeys[0];
     const children = [{ field: "notes", foreignKey, operations: [{
       action: "update" as const,
       key: { id: "note" },
@@ -414,7 +419,7 @@ describe(EntityService.name, () => {
       INSERT INTO notes VALUES ('note', 'allowed', 'Original');
     `);
     const { db, entitySchema, service, actor } = fixture;
-    const foreignKey = entitySchema.getEntityTypeOrThrow("Document").embeddings![0].foreignKeys[0];
+    const foreignKey = entitySchema.getEntityTypeOrThrow("Document").metadata.embeddings![0].foreignKeys[0];
     const edit = { action: "update" as const, key: { id: "note" }, data: { title: "Changed" } };
     const create = { action: "create" as const, data: { id: "lock", title: "Locked" } };
     const remove = { action: "delete" as const, key: { id: "lock" } };
@@ -838,7 +843,7 @@ describe(EntityService.name, () => {
       COMMENT ON TABLE documents IS '@embed(notes as notes)';
     `);
     const { db, entitySchema, service, actor } = fixture;
-    const foreignKey = entitySchema.getEntityTypeOrThrow("Document").embeddings![0].foreignKeys[0];
+    const foreignKey = entitySchema.getEntityTypeOrThrow("Document").metadata.embeddings![0].foreignKeys[0];
     for (const [data, note] of [
       [{ title: "Forbidden root title" }, { id: "note", title: "Allowed" }],
       [{}, { id: "note", title: "Allowed", private: "Forbidden" }],
@@ -875,7 +880,7 @@ describe(EntityService.name, () => {
       COMMENT ON TABLE documents IS '@embed(notes as notes)';
     `);
     const { db, entitySchema, service, actor } = fixture;
-    const foreignKey = entitySchema.getEntityTypeOrThrow("Document").embeddings![0].foreignKeys[0];
+    const foreignKey = entitySchema.getEntityTypeOrThrow("Document").metadata.embeddings![0].foreignKeys[0];
     await expect(service.save(actor, "Document", {
       action: "create",
       children: [{ field: "notes", foreignKey, operations: [{
@@ -1012,7 +1017,7 @@ describe(EntityService.name, () => {
       COMMENT ON TABLE documents IS '@embed(notes as notes)';
       INSERT INTO notes VALUES ('existing', 'allowed', 'Original');
     `);
-    const foreignKey = fixture.entitySchema.getEntityTypeOrThrow("Document").embeddings![0].foreignKeys[0];
+    const foreignKey = fixture.entitySchema.getEntityTypeOrThrow("Document").metadata.embeddings![0].foreignKeys[0];
     return {
       ...fixture,
       save: (...operations: EmbeddedEntitySaveInstruction[]) => fixture.service.save(fixture.actor, "Document", {
@@ -1103,8 +1108,8 @@ describe(EntityService.name, () => {
       INSERT INTO note_tags VALUES ('tag', 'existing', 'Old', 'original');
     `);
     const { entitySchema, service, actor } = fixture;
-    const noteKey = entitySchema.getEntityTypeOrThrow("Document").embeddings![0].foreignKeys[0];
-    const tagKey = entitySchema.getEntityTypeOrThrow("Note").embeddings![0].foreignKeys[0];
+    const noteKey = entitySchema.getEntityTypeOrThrow("Document").metadata.embeddings![0].foreignKeys[0];
+    const tagKey = entitySchema.getEntityTypeOrThrow("Note").metadata.embeddings![0].foreignKeys[0];
     const draft = (fields: { create?: Row; update?: Row; nested?: Row }, data?: Row) => service.save(actor, "Document", {
       action: "update",
       key: { id: "allowed" },

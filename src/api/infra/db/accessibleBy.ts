@@ -3,9 +3,9 @@ import { rulesToCondition } from "@casl/ability/extra";
 import { buildAnd, buildOr, CompoundCondition, type Condition } from "@ucast/core";
 import type { RelationMetadata } from "@ucast/sql";
 import { allInterpreters, createSqlInterpreter, pg } from "@ucast/sql";
-import type { Action, EntityType, ResourceType, ScenarioId, Value } from "../../../app/domain";
+import type { Action, ResourceType, ScenarioId, Value } from "../../../app/domain";
 import { ruleTarget } from "../../../app/inspectAbility";
-import { EntitySchema } from "../../domain/EntitySchema";
+import type { EntitySchema, EntityType } from "../../domain/EntitySchema";
 import { quote } from "./createDbAdapter";
 
 const toSQLWhere = createSqlInterpreter({
@@ -43,7 +43,7 @@ export function accessibleBy(
   }
   const [sql, params] = toSQLWhere(ast, {
     ...pg,
-    alias: options.alias ?? entity.table,
+    alias: options.alias ?? entity.metadata.table,
     escapeIdentifier: quote,
     paramPlaceholder: index => `$${index + (options.offset ?? 0)}`,
     metadata: {
@@ -63,11 +63,12 @@ function relationsFor(entitySchema: EntitySchema, type: string): Record<string, 
   let relations = RELATIONS_PER_TYPE.get(entityType);
   if (relations) return relations;
 
+  const { table, embeddings } = entityType.metadata;
   relations = {};
   const embeddedRelations: Record<string, RelationMetadata> = {};
-  for (const child of entitySchema.getEntityTypes()) {
+  for (const child of entitySchema.listEntityTypeMetadata()) {
     for (const fk of child.foreignKeys) {
-      if (fk.target !== entityType.table) continue;
+      if (fk.target !== table) continue;
       const relation: RelationMetadata = {
         relatedTable: child.table,
         ownField: fk.targetColumns,
@@ -75,11 +76,11 @@ function relationsFor(entitySchema: EntitySchema, type: string): Record<string, 
         metadata: { resolveRelation: name => relationsFor(entitySchema, child.name)[name] },
       };
       relations[child.table] = relation;
-      const short = child.table.startsWith(`${entityType.table.replace(/s$/, "")}_`)
-        ? child.table.slice(entityType.table.replace(/s$/, "").length + 1)
+      const short = child.table.startsWith(`${table.replace(/s$/, "")}_`)
+        ? child.table.slice(table.replace(/s$/, "").length + 1)
         : "";
       if (short) relations[short] = relation;
-      const embedding = entityType.embeddings?.find(item =>
+      const embedding = embeddings?.find(item =>
         item.table === child.table && item.foreignKeys.includes(fk.id));
       if (embedding) embeddedRelations[embedding.field] = relation;
     }

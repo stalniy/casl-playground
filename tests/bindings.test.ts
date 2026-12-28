@@ -5,10 +5,10 @@ import { createPostgresDb } from "./postgres-db";
 import { EntityRepository } from "../src/api/infra/repositories/EntityRepository";
 import { EntitySchemaRepository } from "../src/api/infra/repositories/EntitySchemaRepository";
 import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
-import type { EntityType } from "../src/app/domain";
+import type { EntityTypeMetadata } from "../src/app/domain";
 
 describe("Field bindings", () => {
-  function entity(comment: string): EntityType {
+  function entity(comment: string): EntityTypeMetadata {
     return {
       name: "Document",
       table: "documents",
@@ -63,7 +63,7 @@ describe("Field bindings", () => {
       const schema = resultValue(await new EntitySchemaRepository(db).findEntitySchema());
       const document = schema.getEntityTypeOrThrow("Document");
       const adapter = db.withTrace({ steps: [], sql: [], authorization: [] });
-      const repo = new EntityRepository(adapter, schema);
+      const repo = new EntityRepository(adapter);
       const user = defaultSeeds.users[1];
       const saved = resultValue(await repo.createAggregateRoot(document, {
         action: "create",

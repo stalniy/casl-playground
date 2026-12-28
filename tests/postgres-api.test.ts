@@ -10,7 +10,7 @@ import { SessionService } from "../src/api/app/services/SessionService";
 import { DEFAULT_SCHEMA_SQL, DEFAULT_READONLY_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
 import { getDefaultAbilitySource as defaultAbilitySource } from "../src/api/app/services/PolicyService";
 import type { ExecutionTrace } from "../src/api/app/trace";
-import type { EmbeddedEntitySaveInstruction, EntityType } from "../src/app/domain";
+import type { EmbeddedEntitySaveInstruction, EntityTypeMetadata } from "../src/app/domain";
 
 describe("PostgreSQL API", () => {
   it("loads and traces the acting user only for authorized requests", async () => {
@@ -188,7 +188,7 @@ describe("PostgreSQL API", () => {
         }
       ` });
       expect(policy.status, await policy.clone().text()).toBe(200);
-      const entitySchema = await (await request("/entity-schema")).json() as { entities: EntityType[] };
+      const entitySchema = await (await request("/entity-schema")).json() as { entities: EntityTypeMetadata[] };
       const foreignKey = entitySchema.entities.find(entity => entity.name === "Project")!.embeddings![0].foreignKeys[0];
       const get = async (id: string) => {
         const response = await request(`/entities/Project/${encodeURIComponent(JSON.stringify({ id }))}`);
@@ -306,7 +306,7 @@ describe("PostgreSQL API", () => {
           FOR EACH ROW EXECUTE FUNCTION fail_membership();
         `);
       });
-      const entitySchema = await (await request("/entity-schema")).json() as { entities: EntityType[] };
+      const entitySchema = await (await request("/entity-schema")).json() as { entities: EntityTypeMetadata[] };
       const foreignKey = entitySchema.entities.find(entity => entity.name === "Project")!.embeddings![0].foreignKeys[0];
       const path = `/entities/Project/${encodeURIComponent(JSON.stringify({ id: "atlas" }))}`;
       const before = await (await request(path)).json();
@@ -393,7 +393,6 @@ describe("PostgreSQL API", () => {
       entities: { list: async () => success({
         rows,
         entityType: entitySchema.getEntityTypeOrThrow("Project"),
-        entitySchema,
       }) },
     } as unknown as Parameters<typeof work>[0]));
     const response = await api.request("/entities/Project");

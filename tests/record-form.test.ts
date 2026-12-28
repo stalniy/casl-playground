@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Column, EntityType } from "../src/app/domain";
+import type { Column, EntityTypeMetadata } from "../src/app/domain";
 import { RecordForm, fieldName } from "../src/ui/pm-app/record-form";
 
 describe(RecordForm.name, () => {
@@ -11,7 +11,7 @@ describe(RecordForm.name, () => {
     defaultValue: null,
     enumValues: null,
   });
-  const parent: EntityType = {
+  const parent: EntityTypeMetadata = {
     name: "Team",
     table: "teams",
     key: ["tenant", "code"],
@@ -19,7 +19,7 @@ describe(RecordForm.name, () => {
     foreignKeys: [],
     embeddings: [{ field: "members", entityTypeName: "Member", table: "members", foreignKeys: [1] }],
   };
-  const child: EntityType = {
+  const child: EntityTypeMetadata = {
     name: "Member",
     table: "members",
     key: ["id"],
@@ -27,7 +27,7 @@ describe(RecordForm.name, () => {
     foreignKeys: [{ id: 1, columns: ["tenant", "team"], target: "teams", targetColumns: ["tenant", "code"], unique: false }],
     embeddings: [{ field: "team", entityTypeName: "Team", table: "teams", foreignKeys: [2] }],
   };
-  const entities: EntityType[] = [
+  const entities: EntityTypeMetadata[] = [
     { ...parent, foreignKeys: [{ id: 2, columns: ["lead"], target: "members", targetColumns: ["id"], unique: false }] },
     child,
   ];
@@ -104,7 +104,7 @@ describe(RecordForm.name, () => {
   });
 
   it("serializes array fields and preserves invalid numeric input for validation", () => {
-    const entity: EntityType = {
+    const entity: EntityTypeMetadata = {
       ...parent,
       columns: [...parent.columns, column("scores", "integer[]"), column("ratio", "double precision"), column("payload", "jsonb")],
       embeddings: [],

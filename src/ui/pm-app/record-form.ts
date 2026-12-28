@@ -1,15 +1,15 @@
-import type { Column, EmbeddedEntitySaveInstruction, EntityType, ForeignKey, SaveEntityInstruction, Row, Value } from "../../app/domain";
+import type { Column, EmbeddedEntitySaveInstruction, EntityTypeMetadata, ForeignKey, SaveEntityInstruction, Row, Value } from "../../app/domain";
 import { recordKey } from "../../utils";
 import { embeddedRows, managedFields } from "./references";
 
 export type FormNode = {
   id: number;
-  entity: EntityType;
+  entity: EntityTypeMetadata;
   row?: Row;
   bound?: ForeignKey;
   parent?: FormNode;
   removed?: boolean;
-  sections: { field: string; child: EntityType; fk: ForeignKey; nodes: FormNode[] }[];
+  sections: { field: string; child: EntityTypeMetadata; fk: ForeignKey; nodes: FormNode[] }[];
 };
 export const fieldName = (node: FormNode, field: string) => node.bound ? `${node.id}:${field}` : field;
 
@@ -25,8 +25,8 @@ export class RecordForm {
   #nextId = 0;
 
   constructor(
-    private readonly entities: EntityType[],
-    entity: EntityType,
+    private readonly entities: EntityTypeMetadata[],
+    entity: EntityTypeMetadata,
     row?: Row,
   ) {
     this.root = this.#node(entity, row);
@@ -46,7 +46,7 @@ export class RecordForm {
   }
 
   #node(
-    entity: EntityType,
+    entity: EntityTypeMetadata,
     row?: Row,
     path: string[] = [],
     bound?: ForeignKey,

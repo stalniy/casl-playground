@@ -1,7 +1,7 @@
-import type { EntityType } from "../../app/domain";
+import type { EntityTypeMetadata } from "../../app/domain";
 
 export function recordTitle(
-  entity: EntityType,
+  entity: EntityTypeMetadata,
   row: Record<string, unknown>,
   canRead: (field: string) => boolean = () => true,
 ) {

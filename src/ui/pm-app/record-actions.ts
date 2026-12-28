@@ -1,5 +1,5 @@
 import { html, nothing } from "lit";
-import type { EntityType, Row } from "../../app/domain";
+import type { EntityTypeMetadata, Row } from "../../app/domain";
 import { icon } from "../shared/icon";
 import { readableKey, type Can } from "./permissions";
 
@@ -7,12 +7,12 @@ interface Actions {
   can: Can;
   busy: boolean;
   userId?: string;
-  inspect: (entity: EntityType, row: Row) => void;
-  edit: (entity: EntityType, row: Row) => void;
-  remove: (entity: EntityType, row: Row) => void;
+  inspect: (entity: EntityTypeMetadata, row: Row) => void;
+  edit: (entity: EntityTypeMetadata, row: Row) => void;
+  remove: (entity: EntityTypeMetadata, row: Row) => void;
 }
 
-export function recordActions(view: Actions, entity: EntityType, row: Row) {
+export function recordActions(view: Actions, entity: EntityTypeMetadata, row: Row) {
   const keyRestricted = !readableKey(view.can, entity, row);
   const inspect = () => view.inspect(entity, row);
   const edit = () => view.edit(entity, row);
