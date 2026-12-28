@@ -1,4 +1,4 @@
-import { applyModel, validateDraft } from "../src/api/app/services/entitySchemaService";
+import { applyModelToSession, validateDraft } from "../src/api/app/services/entitySchemaService";
 import type { SessionService } from "../src/api/app/services/sessionService";
 import { resultValue } from "./result-value";
 import { describe, expect, it } from "vitest";
@@ -189,16 +189,14 @@ describe("PostgreSQL schema", () => {
     await using fixture = setup(new SessionService());
     const { sessions } = fixture;
     await sessions.use("enum-test", async () => undefined);
-    const before = resultValue(await sessions.use("enum-test", tx => new EntitySchemaRepository(tx).findEntitySchema()));
+    const before = resultValue(await sessions.use("enum-test", ({ entitySchemaRepository }) => entitySchemaRepository.findEntitySchema()));
     await expect(
-      applyModel(
-        sessions,
-        "enum-test",
-        "CREATE TYPE role AS ENUM ('viewer', );",
-        { users: defaultSeeds.users },
-      ),
+      sessions.useResult("enum-test", services =>
+        applyModelToSession(services, "CREATE TYPE role AS ENUM ('viewer', );", {
+          users: defaultSeeds.users,
+        })),
     ).resolves.toMatchObject({ ok: false });
-    expect((resultValue(await sessions.use("enum-test", tx => new EntitySchemaRepository(tx).findEntitySchema()))).toJSON()).toEqual(before.toJSON());
+    expect((resultValue(await sessions.use("enum-test", ({ entitySchemaRepository }) => entitySchemaRepository.findEntitySchema()))).toJSON()).toEqual(before.toJSON());
   }, 30000);
 
   it("rejects invalid ID defaults without replacing data", async () => {
@@ -207,7 +205,7 @@ describe("PostgreSQL schema", () => {
     const { sessions } = fixture;
     const initial = await sessions.use(
       "test",
-      async db =>
+      async ({ db }) =>
         (
           await db.query<{ name: string }>(
             "SELECT name FROM users WHERE id = 'alice'",
@@ -215,23 +213,20 @@ describe("PostgreSQL schema", () => {
         ).rows[0].name,
     );
     expect(initial).toBe("Alice Morgan");
-    const snapshot = resultValue(await sessions.use("test", tx => new EntitySchemaRepository(tx).findEntitySchema()));
+    const snapshot = resultValue(await sessions.use("test", ({ entitySchemaRepository }) => entitySchemaRepository.findEntitySchema()));
     await expect(
-      applyModel(
-        sessions,
-        "test",
-        "CREATE TABLE bad (id TEXT PRIMARY KEY);",
-        {
+      sessions.useResult("test", services =>
+        applyModelToSession(services, "CREATE TABLE bad (id TEXT PRIMARY KEY);", {
           users: defaultSeeds.users,
-        },
-      ),
+        })),
     ).resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("UUID-generating default") } });
     await expect(
-      applyModel(sessions, "test", "CREATE TYPE role AS ENUM ('viewer', );", {
-        users: defaultSeeds.users,
-      }),
+      sessions.useResult("test", services =>
+        applyModelToSession(services, "CREATE TYPE role AS ENUM ('viewer', );", {
+          users: defaultSeeds.users,
+        })),
     ).resolves.toMatchObject({ ok: false });
-    expect((resultValue(await sessions.use("test", tx => new EntitySchemaRepository(tx).findEntitySchema()))).toJSON()).toEqual(snapshot.toJSON());
+    expect((resultValue(await sessions.use("test", ({ entitySchemaRepository }) => entitySchemaRepository.findEntitySchema()))).toJSON()).toEqual(snapshot.toJSON());
   }, 30000);
 
   it("introspects composite foreign key mappings", async () => {

@@ -12,8 +12,7 @@ import { registerPutAbility } from "./http/routes/put-ability";
 import { registerDeleteAbility } from "./http/routes/delete-ability";
 import { registerListUsers } from "./http/routes/list-users";
 import { registerEntities } from "./http/routes/entities";
-import { registerGetModel, registerApplyModel, registerGenerateSeeds } from "./http/routes/model";
-import { registerPostResetAll } from "./http/routes/post-reset-all";
+import { registerGetSchema, registerApplySchema, registerGenerateSeeds, registerResetEverything } from "./http/routes/model";
 import { registerGetDatabase } from "./http/routes/get-database";
 
 export function createApi(basePath: string, sessions: SessionService) {
@@ -51,10 +50,10 @@ export function createApi(basePath: string, sessions: SessionService) {
   registerDeleteAbility(app, use);
   registerListUsers(app, use);
   registerEntities(app, useAuthorized);
-  registerGetModel(app, use);
-  registerApplyModel(app, sessions);
+  registerGetSchema(app, use);
+  registerApplySchema(app, sessions);
   registerGenerateSeeds(app);
-  registerPostResetAll(app, sessions);
+  registerResetEverything(app, use);
   registerGetDatabase(app, useAuthorized);
 
   return app;

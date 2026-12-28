@@ -5,7 +5,7 @@ import { errorResponse } from "../error-response";
 
 export function registerGetDatabase(app: Api, useAuthorized: UseAuthorizedSession) {
   app.get("/database", async (c) => {
-    const result = await useAuthorized(c, async ({ dbAdapter }) => success(await dbAdapter.dump()));
+    const result = await useAuthorized(c, async ({ db }) => success(await db.dump()));
     if (!result.ok) return errorResponse(c, result.error);
 
     return new Response(result.value.stream(), {

@@ -3,14 +3,14 @@ import { describe, expect, it, vi } from "vitest";
 import { openDatabase } from "../../src/api/infra/db/createDbAdapter";
 import { SessionService } from "../../src/api/app/services/sessionService";
 import { createApi } from "../../src/api/createApi";
-import { applyModel } from "../../src/api/app/services/entitySchemaService";
+import { applyModelToSession } from "../../src/api/app/services/entitySchemaService";
 import { defaultSeeds } from "../../src/api/infra/seeds/defaultSeeds";
 import { DEFAULT_SCHEMA_SQL } from "../../src/api/infra/seeds/defaultEntitySchema";
 import { resultValue } from "../result-value";
 import { persistenceHeader } from "../../src/app/protocol";
 
-const name = (sessions: SessionService, session: string) => sessions.use(session, async tx =>
-  (await tx.query<{ name: string }>("SELECT name FROM projects WHERE id = 'atlas'")).rows[0].name);
+const name = (sessions: SessionService, session: string) => sessions.use(session, async ({ db }) =>
+  (await db.query<{ name: string }>("SELECT name FROM projects WHERE id = 'atlas'")).rows[0].name);
 
 describe("PGlite IndexedDB sessions", () => {
   it("persists changes across reopen and isolates session IDs", async () => {
@@ -23,12 +23,13 @@ describe("PGlite IndexedDB sessions", () => {
       expect(await name(sessions, session)).toBe("Atlas API");
       const dataDir = (await openDb.mock.results[0].value).dataDir;
       expect(dataDir).toBe(`idb://casl-playground-${session}`);
-      await sessions.use(session, tx => tx.query("UPDATE projects SET name = 'Native edit' WHERE id = 'atlas'"));
+      await sessions.use(session, ({ db }) => db.query("UPDATE projects SET name = 'Native edit' WHERE id = 'atlas'"));
       await sessions.close();
       sessions = open();
       expect(await name(sessions, session)).toBe("Native edit");
       expect(await name(sessions, otherSession)).toBe("Atlas API");
-      await sessions.resetAll(session);
+      resultValue(await sessions.useResult(session, services =>
+        applyModelToSession(services, DEFAULT_SCHEMA_SQL, defaultSeeds, false)));
       await sessions.close();
       sessions = open();
       expect(await name(sessions, session)).toBe("Atlas API");
@@ -54,12 +55,12 @@ describe("PGlite IndexedDB sessions", () => {
       expect(await name(sessions, session)).toBe("Atlas API");
       expect((await request()).headers.get(persistenceHeader)).toBe("ok");
       sync.mockRejectedValue(new Error("Storage quota"));
-      await sessions.use(session, tx => tx.query("UPDATE projects SET name = 'Unsaved' WHERE id = 'atlas'"));
+      await sessions.use(session, ({ db }) => db.query("UPDATE projects SET name = 'Unsaved' WHERE id = 'atlas'"));
       expect(await name(sessions, session)).toBe("Unsaved");
       const response = await request();
       expect(response.status).toBe(200);
       expect(response.headers.get(persistenceHeader)).toBe("failed");
-      await sessions.use(session, tx => tx.query("UPDATE projects SET name = 'Still working' WHERE id = 'atlas'"));
+      await sessions.use(session, ({ db }) => db.query("UPDATE projects SET name = 'Still working' WHERE id = 'atlas'"));
       expect(await name(sessions, session)).toBe("Still working");
       sync.mockRestore();
       expect((await request()).headers.get(persistenceHeader)).toBe("ok");
@@ -73,31 +74,29 @@ describe("PGlite IndexedDB sessions", () => {
     }
   });
 
-  it("publishes a new generation durably after persistence recovers", async () => {
+  it("persists an applied model after persistence recovers", async () => {
     const session = crypto.randomUUID();
     const openDb = vi.fn(openDatabase);
     let sessions = new SessionService(openDb);
     const sync = vi.spyOn(IdbFs.prototype, "syncToFs");
     try {
       expect(await name(sessions, session)).toBe("Atlas API");
-      openDb.mockImplementationOnce(async (id, reportPersistence) => {
-        const candidate = await openDatabase(id, reportPersistence);
-        sync.mockRejectedValue(new Error("Storage quota"));
-        return candidate;
-      });
+      sync.mockRejectedValue(new Error("Storage quota"));
       const seeds = {
         ...defaultSeeds,
-        projects: defaultSeeds.projects.map(row => ({ ...row, name: "New generation" })),
+        projects: defaultSeeds.projects.map(row => ({ ...row, name: "Applied model" })),
       };
-      resultValue(await applyModel(sessions, session, DEFAULT_SCHEMA_SQL, seeds));
-      expect(await name(sessions, session)).toBe("New generation");
+      resultValue(await sessions.useResult(session, services =>
+        applyModelToSession(services, DEFAULT_SCHEMA_SQL, seeds)));
+      expect(await name(sessions, session)).toBe("Applied model");
+      expect(openDb).toHaveBeenCalledTimes(1);
       expect(sessions.persistenceFailed(session)).toBe(true);
       sync.mockRestore();
-      expect(await name(sessions, session)).toBe("New generation");
+      expect(await name(sessions, session)).toBe("Applied model");
       expect(sessions.persistenceFailed(session)).toBe(false);
       await sessions.close();
       sessions = new SessionService();
-      expect(await name(sessions, session)).toBe("New generation");
+      expect(await name(sessions, session)).toBe("Applied model");
     }
     finally {
       sync.mockRestore();
@@ -112,7 +111,7 @@ describe("PGlite IndexedDB sessions", () => {
     try {
       expect(await name(sessions, session)).toBe("Atlas API");
       expect(sessions.persistenceFailed(session)).toBe(true);
-      await sessions.use(session, tx => tx.query("UPDATE projects SET name = 'In memory' WHERE id = 'atlas'"));
+      await sessions.use(session, ({ db }) => db.query("UPDATE projects SET name = 'In memory' WHERE id = 'atlas'"));
       expect(await name(sessions, session)).toBe("In memory");
       expect(sessions.persistenceFailed(session)).toBe(true);
     }
