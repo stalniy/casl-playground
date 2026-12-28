@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { SessionService } from "../../app/services/sessionService";
+import type { SessionService } from "../../app/services/SessionService";
 import type { UseSession } from "../session";
 import type { Api } from "../context";
 import { body } from "../validation";

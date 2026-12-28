@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
 import { EntitySchemaRepository } from "../src/api/infra/repositories/EntitySchemaRepository";
 import { createPostgresDb } from "./postgres-db";
-import { traceAuthorization } from "../src/api/app/authorization";
+import { traceAuthorization } from "../src/api/app/traceAuthorization";
 import { EntityRepository } from "../src/api/infra/repositories/EntityRepository";
 import { entitiesService } from "../src/api/app/services/entitiesService";
 import type { ExecutionTrace } from "../src/api/app/trace";

@@ -2,7 +2,7 @@ import { applyEntitySchemaToSession } from "../src/api/app/services/entitySchema
 import { resultValue } from "./result-value";
 import { describe, expect, it, vi } from "vitest";
 import { createApi } from "../src/api/createApi";
-import { SessionService } from "../src/api/app/services/sessionService";
+import { SessionService } from "../src/api/app/services/SessionService";
 import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
 import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
 import * as compiler from "../src/api/app/compileAbilitySource";

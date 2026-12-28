@@ -1,7 +1,7 @@
 import { IdbFs } from "@electric-sql/pglite";
 import { describe, expect, it, vi } from "vitest";
 import { openDatabase } from "../../src/api/infra/db/createDbAdapter";
-import { SessionService } from "../../src/api/app/services/sessionService";
+import { SessionService } from "../../src/api/app/services/SessionService";
 import { createApi } from "../../src/api/createApi";
 import { applyEntitySchemaToSession } from "../../src/api/app/services/entitySchemaService";
 import { defaultSeeds } from "../../src/api/infra/seeds/defaultSeeds";

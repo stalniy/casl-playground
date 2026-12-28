@@ -1,9 +1,9 @@
 import type { AnyAbility } from "@casl/ability";
 import type { Identity } from "../../app/domain";
-import { traceAuthorization } from "../app/authorization";
+import { traceAuthorization } from "../app/traceAuthorization";
 import { entitiesService as createEntitiesService } from "../app/services/entitiesService";
 import { PolicyService } from "../app/services/PolicyService";
-import type { SessionService, SessionServices } from "../app/services/sessionService";
+import type { SessionService, SessionServices } from "../app/services/SessionService";
 import { failure, success, type DomainError, type Result } from "../domain/result";
 import { EntityRepository } from "../infra/repositories/EntityRepository";
 import { PolicyRepository } from "../infra/repositories/PolicyRepository";

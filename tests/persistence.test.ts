@@ -2,7 +2,7 @@ import { applyEntitySchemaToSession, validateDraft } from "../src/api/app/servic
 import { resultValue } from "./result-value";
 import { describe, expect, it, vi } from "vitest";
 import { openTemporaryDatabase } from "../src/api/infra/db/createDbAdapter";
-import { SessionService } from "../src/api/app/services/sessionService";
+import { SessionService } from "../src/api/app/services/SessionService";
 import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
 import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
 import { persistentSessions } from "./persistent-sessions";
