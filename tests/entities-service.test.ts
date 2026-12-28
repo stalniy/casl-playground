@@ -4,11 +4,11 @@ import { openTemporaryDatabase } from "../src/api/infra/db/createDbAdapter";
 import { describe, expect, it } from "vitest";
 import type { EmbeddedEntitySaveInstruction, Row, ScenarioId } from "../src/app/domain";
 import { DEFAULT_READONLY_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
-import { entitiesService } from "../src/api/app/services/entitiesService";
+import { EntityService } from "../src/api/app/services/EntityService";
 import { createEntitySchemaService } from "./postgres-db";
 import type { ExecutionTrace } from "../src/api/app/trace";
 
-describe(entitiesService.name, () => {
+describe(EntityService.name, () => {
   const permissions = (update: boolean, remove: boolean) => ({
     read: { allowed: true, defaultFieldAllowed: true, fields: {} },
     update: { allowed: update, defaultFieldAllowed: update, fields: {} },
@@ -1058,9 +1058,10 @@ describe(entitiesService.name, () => {
       const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
       const builder = new AbilityBuilder(createMongoAbility);
       rules(builder);
-      const service = entitiesService(db.withTrace(trace), entitySchemaService, scenario, trace);
+      const service = new EntityService(db.withTrace(trace), entitySchemaService, trace);
       const actor = {
         identity: { id: "alice", name: "Alice", role: "admin", tenantId: "a" },
+        scenarioId: scenario,
         ability: builder.build(),
       };
       return {

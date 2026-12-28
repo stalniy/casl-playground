@@ -3,7 +3,7 @@ import { AbilityBuilder, createMongoAbility } from "@casl/ability";
 import { describe, expect, it } from "vitest";
 import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
 import { createEntitySchemaService, createPostgresDb } from "./postgres-db";
-import { entitiesService } from "../src/api/app/services/entitiesService";
+import { EntityService } from "../src/api/app/services/EntityService";
 import type { ExecutionTrace } from "../src/api/app/trace";
 
 describe("Entity CRUD", () => {
@@ -47,8 +47,8 @@ CREATE TABLE children (id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text, name
       can("create", "Child");
       return {
         db,
-        service: entitiesService(adapter, createEntitySchemaService(db), "abac", trace),
-        actor: { identity: defaultSeeds.users[0], ability: build() },
+        service: new EntityService(adapter, createEntitySchemaService(db), trace),
+        actor: { identity: defaultSeeds.users[0], scenarioId: "abac" as const, ability: build() },
         async [Symbol.asyncDispose]() {
           await db.close();
         },

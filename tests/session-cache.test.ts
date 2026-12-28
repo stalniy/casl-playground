@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createApi } from "../src/api/createApi";
 import { SessionService } from "../src/api/app/services/SessionService";
 import { EntitySchemaService } from "../src/api/app/services/EntitySchemaService";
-import { entitiesService } from "../src/api/app/services/entitiesService";
+import { EntityService, type EntityActor } from "../src/api/app/services/EntityService";
 import { PolicyService, getDefaultAbilitySource as defaultAbilitySource } from "../src/api/app/services/PolicyService";
 import { EntitySchemaRepository } from "../src/api/infra/repositories/EntitySchemaRepository";
 import { PolicyRepository } from "../src/api/infra/repositories/PolicyRepository";
@@ -351,9 +351,10 @@ describe("Session entity schema caching", () => {
     const { sessions, loadActiveSchema, findSchema } = fixture;
     await sessions.use("cache", async ({ db, entitySchemaService }) => {
       const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
-      const entities = entitiesService(db.withTrace(trace), entitySchemaService, "abac", trace);
-      const actor = {
+      const entities = new EntityService(db.withTrace(trace), entitySchemaService, trace);
+      const actor: EntityActor = {
         identity: defaultSeeds.users[0],
+        scenarioId: "abac",
         ability: createMongoAbility([{ action: "manage", subject: "all" }]),
       };
       expect(loadActiveSchema).not.toHaveBeenCalled();

@@ -63,27 +63,28 @@ describe("Field bindings", () => {
       const schema = resultValue(await new EntitySchemaRepository(db).findEntitySchema());
       const document = schema.getEntityTypeOrThrow("Document");
       const adapter = db.withTrace({ steps: [], sql: [], authorization: [] });
-      const repo = new EntityRepository(adapter, schema, defaultSeeds.users[1]);
+      const repo = new EntityRepository(adapter, schema);
+      const user = defaultSeeds.users[1];
       const saved = resultValue(await repo.createAggregateRoot(document, {
         action: "create",
         data: { title: "Bound" },
-      }));
+      }, user));
       expect(saved).toMatchObject({ tenantId: "tenant-2", owner: "noah" });
       await expect(repo.createAggregateRoot(document, {
         action: "create",
         data: { title: "Spoofed", owner: "alice" },
-      })).resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("Bound field \"owner\"") } });
+      }, user)).resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("Bound field \"owner\"") } });
       await expect(repo.updateAggregateRoot(document, {
         action: "update",
         key: { id: saved.id },
         data: { owner: "alice" },
-      })).resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("Bound field \"owner\"") } });
+      }, user)).resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("Bound field \"owner\"") } });
       await expect(repo.updateAggregateRoot(document, {
         action: "update",
         key: { id: saved.id },
         data: { title: "Edited" },
-      })).resolves.toMatchObject({ ok: true, value: { title: "Edited", tenantId: "tenant-2", owner: "noah" } });
-      await expect(new EntityRepository(adapter, schema).createAggregateRoot(document, {
+      }, user)).resolves.toMatchObject({ ok: true, value: { title: "Edited", tenantId: "tenant-2", owner: "noah" } });
+      await expect(repo.createAggregateRoot(document, {
         action: "create",
         data: { title: "Anonymous" },
       })).resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("require an acting user") } });
