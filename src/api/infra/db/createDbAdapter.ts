@@ -104,19 +104,26 @@ function adapterFor(database: PGlite, db: PGlite | Transaction, trace?: Executio
       return result;
     },
     async dump() {
-      const path = (await query<{ search_path: string }>("SHOW search_path")).rows[0].search_path;
-      const copy = await PGlite.create({
-        loadDataDir: await database.dumpDataDir("none"),
+      const transaction = 'transaction' in db ? db.transaction.bind(db) : (async <T>(work: (tx: Transaction) => Promise<T>) => work(db));
+      const { snapshot, path } = await transaction(async (tx) => {
+        const { rows: configRows } = await tx.query<{ search_path: string }>("SHOW search_path");
+        const path = configRows[0].search_path;
+        const snapshot = await database.dumpDataDir("none");
+
+        return { snapshot, path };
+      });
+      const dbCopy = await PGlite.create({
+        loadDataDir: snapshot,
       });
       try {
-        const dumpFile = await pgDump({ pg: copy });
+        const dumpFile = await pgDump({ pg: dbCopy });
         return new Blob([
           dumpFile,
           `\nSELECT pg_catalog.set_config('search_path', '${path.replaceAll("'", "''")}', false);\n`,
         ]);
       }
       finally {
-        await copy.close();
+        await dbCopy.close();
       }
     },
   };
@@ -131,10 +138,11 @@ export async function openDatabase(
   session: string,
   reportPersistence: (persisted: boolean) => void,
 ): Promise<DbConnection> {
-  const dataDir = `idb://casl-playground-${session}`;
   let db: PGlite;
   try {
-    db = await PGlite.create(dataDir);
+    db = await PGlite.create({
+      dataDir: `idb://casl-playground-${session}`,
+    });
   }
   catch (error) {
     console.warn("Could not open IndexedDB persistence", error);
