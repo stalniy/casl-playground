@@ -1,12 +1,12 @@
 import { failure, success } from "../../domain/result";
-import type { EntitySchema } from "../../domain/EntitySchema";
 import type { DbAdapter } from "../../infra/db/createDbAdapter";
 import { EntitySchemaRepository, type EntitySchemaSeeds } from "../../infra/repositories/EntitySchemaRepository";
 import { PolicyRepository } from "../../infra/repositories/PolicyRepository";
 import { UserRepository } from "../../infra/repositories/UserRepository";
 import { DEFAULT_READONLY_SCHEMA_SQL } from "../../infra/seeds/defaultEntitySchema";
 import { generateSeeds } from "../../infra/seeds/generateSeeds";
-import type { SessionStore, SessionStoreValues } from "../SessionStore";
+import type { SessionStore } from "../../infra/SessionStore";
+import type { SessionStoreValues } from "../SessionStoreValues";
 
 export class EntitySchemaService {
   readonly #db: DbAdapter;
@@ -81,7 +81,7 @@ export class EntitySchemaService {
   async get() {
     const [schema, metadata] = await Promise.all([
       this.load(),
-      this.#repository.getEntitySchemaMetadata()
+      this.#repository.getEntitySchemaMetadata(),
     ]);
     return success({
       ...schema.toJSON(),

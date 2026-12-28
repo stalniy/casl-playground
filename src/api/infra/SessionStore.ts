@@ -1,12 +1,3 @@
-import type { EntitySchema } from "../domain/EntitySchema";
-import type { CreateAppAbility } from "./compileAbilitySource";
-
-export type SessionStoreValues = {
-  policySources: string | null;
-  abilityFactories: CreateAppAbility;
-  entitySchemas: EntitySchema | Promise<EntitySchema>;
-};
-
 export class SessionStore<Values extends object> {
   readonly #namespaces: {
     [Name in keyof Values]: { capacity: number; entries: Map<string, Values[Name]> };

@@ -3,7 +3,8 @@ import { findScenario } from "../../../app/scenarios";
 import { failure, success } from "../../domain/result";
 import type { PolicyRepository } from "../../infra/repositories/PolicyRepository";
 import { compileAbilitySource } from "../compileAbilitySource";
-import type { SessionStore, SessionStoreValues } from "../SessionStore";
+import type { SessionStore } from "../../infra/SessionStore";
+import type { SessionStoreValues } from "../SessionStoreValues";
 
 export type PolicyStoreValues = Pick<SessionStoreValues, "policySources" | "abilityFactories">;
 

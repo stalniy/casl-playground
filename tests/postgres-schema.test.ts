@@ -1,5 +1,6 @@
 import { EntitySchemaService } from "../src/api/app/services/EntitySchemaService";
-import { SessionStore, type SessionStoreValues } from "../src/api/app/SessionStore";
+import { SessionStore } from "../src/api/infra/SessionStore";
+import type { SessionStoreValues } from "../src/api/app/SessionStoreValues";
 import { openTemporaryDatabase } from "../src/api/infra/db/createDbAdapter";
 import type { SessionService } from "../src/api/app/services/SessionService";
 import { resultValue } from "./result-value";

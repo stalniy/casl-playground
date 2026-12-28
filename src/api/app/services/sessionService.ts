@@ -4,7 +4,8 @@ import { EntitySchemaRepository } from "../../infra/repositories/EntitySchemaRep
 import { DEFAULT_SCHEMA_SQL } from "../../infra/seeds/defaultEntitySchema";
 import { defaultSeeds } from "../../infra/seeds/defaultSeeds";
 import { scenarios } from "../../../app/scenarios";
-import { SessionStore, type SessionStoreValues } from "../SessionStore";
+import { SessionStore } from "../../infra/SessionStore";
+import type { SessionStoreValues } from "../SessionStoreValues";
 import { EntitySchemaService } from "./EntitySchemaService";
 
 export interface SessionServices {

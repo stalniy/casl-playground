@@ -1,7 +1,7 @@
 import { resultValue } from "./result-value";
 import { describe, expect, it, vi } from "vitest";
 import { PolicyService, getDefaultAbilitySource as defaultAbilitySource, type PolicyStoreValues } from "../src/api/app/services/PolicyService";
-import { SessionStore } from "../src/api/app/SessionStore";
+import { SessionStore } from "../src/api/infra/SessionStore";
 import type { DbAdapter } from "../src/api/infra/db/createDbAdapter";
 import { PolicyRepository } from "../src/api/infra/repositories/PolicyRepository";
 
