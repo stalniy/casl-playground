@@ -1,12 +1,11 @@
 import { resultValue } from "./result-value";
 import { AbilityBuilder, createMongoAbility } from "@casl/ability";
-import { PGlite } from "@electric-sql/pglite";
+import { openTemporaryDatabase } from "../src/api/infrastructure/db/createDbAdapter";
 import { describe, expect, it } from "vitest";
 import type { EmbeddedEntitySaveInstruction, Row, ScenarioId } from "../src/app/domain";
-import { createDbAdapter } from "../src/api/infrastructure/db/createDbAdapter";
 import { entityRepository } from "../src/api/infrastructure/repositories/entity-repository";
 import { findEntitySchema } from "../src/api/infrastructure/repositories/entity-schema-repository";
-import { readonlyDefaultSql } from "../src/api/infrastructure/db/postgres-schema";
+import { readonlyDefaultSql } from "../src/api/infrastructure/seeds/default-model";
 import { traceAuthorization } from "../src/api/application/authorization";
 import { entitiesService } from "../src/api/application/entitiesService";
 import type { ExecutionTrace } from "../src/api/application/trace";
@@ -1031,7 +1030,7 @@ describe(entitiesService.name, () => {
     scenario: ScenarioId = "rebac",
     extraSql = "",
   ) {
-    const db = await PGlite.create();
+    const db = await openTemporaryDatabase();
     try {
       await db.exec(readonlyDefaultSql);
       await db.exec(`
@@ -1061,7 +1060,7 @@ describe(entitiesService.name, () => {
       const builder = new AbilityBuilder(createMongoAbility);
       rules(builder);
       const service = entitiesService(
-        entityRepository(createDbAdapter(db, trace), model),
+        entityRepository(db.withTrace(trace), model),
         model,
         builder.build(),
         traceAuthorization(scenario, trace, model),

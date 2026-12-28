@@ -1,12 +1,163 @@
-import type { PGlite, Transaction } from "@electric-sql/pglite";
+import { quote, type DbAdapter } from "../db/createDbAdapter";
+import { DATABASE_INPUT_ERRORS, invalidDatabaseInput } from "../db/input-error";
+import { readonlyDefaultSql } from "../seeds/default-model";
 import type { Column, EntityType, ForeignKey, Identity } from "../../../app/domain";
 
-import { parseTableMetadata } from "../db/parseTableMetadata";
+import { parseTableMetadata } from "../../domain/parseTableMetadata";
 import { EntitySchema } from "../../domain/EntitySchema";
 import { failure, success, type Result, type DomainError } from "../../domain/result";
 
+export type ModelSeeds = Record<string, Record<string, unknown>[]>;
+
+export async function schemaExists(db: DbAdapter) {
+  const { rows } = await db.query<{ initialized: boolean }>(
+    "SELECT to_regclass('public.playground_model') IS NOT NULL AS initialized",
+  );
+  return rows[0].initialized;
+}
+
+export async function getModelMetadata(db: DbAdapter) {
+  const { rows } = await db.query<{ sql: string; seeds: string }>(
+    "SELECT sql, seeds FROM playground_model WHERE id = 1",
+  );
+  return rows[0];
+}
+
+export async function getPublishedDatabaseId(db: DbAdapter) {
+  const { rows } = await db.query<{ database_id: string | null }>(`
+    SELECT to_jsonb(model)->>'active_database' AS database_id
+    FROM public.playground_model model WHERE id = 1
+  `);
+  return rows[0].database_id;
+}
+
+export function setPublishedDatabaseId(db: DbAdapter, databaseId: string) {
+  return db.transaction(async (tx) => {
+    await tx.exec("ALTER TABLE public.playground_model ADD COLUMN IF NOT EXISTS active_database TEXT");
+    await tx.query("UPDATE public.playground_model SET active_database = $1 WHERE id = 1", [databaseId]);
+    return success(undefined);
+  });
+}
+
+export function initializeEntitySchema(db: DbAdapter, sql: string, seeds: ModelSeeds) {
+  return db.transaction(tx => initializeSchema(tx, sql, seeds));
+}
+
+export function applySeeds(db: DbAdapter, seeds: ModelSeeds) {
+  return db.transaction(tx => insertSeeds(tx, seeds));
+}
+
+async function initializeSchema(
+  tx: DbAdapter,
+  sql: string,
+  seeds: ModelSeeds,
+) {
+  await tx.exec(readonlyDefaultSql);
+  try {
+    await tx.execScript(sql);
+  }
+  catch (error) {
+    return invalidDatabaseInput(error, DATABASE_INPUT_ERRORS.modelSql);
+  }
+  const ids = await tx.query<{
+    table_name: string;
+    data_type: string;
+    column_default: string | null;
+  }>(`
+    SELECT c.table_name, c.data_type, c.column_default
+    FROM information_schema.columns c
+    JOIN information_schema.table_constraints t ON t.table_schema = c.table_schema
+      AND t.table_name = c.table_name AND t.constraint_type = 'PRIMARY KEY'
+    JOIN information_schema.key_column_usage k ON k.constraint_schema = t.constraint_schema
+      AND k.constraint_name = t.constraint_name AND k.table_name = t.table_name
+      AND k.column_name = c.column_name
+    WHERE c.table_schema = 'public' AND c.column_name = 'id'
+      AND (SELECT count(*) FROM information_schema.key_column_usage p
+          WHERE p.constraint_schema = t.constraint_schema AND p.constraint_name = t.constraint_name
+            AND p.table_name = t.table_name) = 1`);
+  for (const id of ids.rows) {
+    if (
+      !["text", "character varying"].includes(id.data_type)
+      || !id.column_default
+    )
+      return failure("invalid", `${id.table_name}.id must be text with a UUID-generating default.`);
+    let sample: { first: string; second: string };
+    try {
+      sample = (await tx.query<{ first: string; second: string }>(
+        `SELECT (${id.column_default})::text AS first, (${id.column_default})::text AS second`,
+      )).rows[0];
+    }
+    catch (error) {
+      return invalidDatabaseInput(error, DATABASE_INPUT_ERRORS.idDefaultExpression);
+    }
+    const uuid
+      = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (
+      !uuid.test(sample.first)
+      || !uuid.test(sample.second)
+      || sample.first === sample.second
+    )
+      return failure("invalid", `${id.table_name}.id must be text with a UUID-generating default.`);
+  }
+  try {
+    await tx.exec(`
+    CREATE TABLE playground_model (id INTEGER PRIMARY KEY CHECK (id = 1), sql TEXT NOT NULL, seeds TEXT NOT NULL);
+    CREATE TABLE playground_policy (scenario_id TEXT PRIMARY KEY, source TEXT NOT NULL);
+  `);
+    await tx.query("INSERT INTO playground_model VALUES (1, $1, $2)", [
+      sql,
+      "{}",
+    ]);
+  }
+  catch (error) {
+    return invalidDatabaseInput(error, DATABASE_INPUT_ERRORS.modelMetadata);
+  }
+  return insertSeeds(tx, seeds);
+}
+
+async function insertSeeds(
+  db: DbAdapter,
+  seeds: ModelSeeds,
+) {
+  await db.query("UPDATE playground_model SET seeds = $1 WHERE id = 1", [JSON.stringify(seeds)]);
+  for (const [table, records] of Object.entries(seeds)) {
+    const columns = await db.query<{ column_name: string; data_type: string }>(
+      "SELECT column_name, data_type FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1",
+      [table],
+    );
+    for (const record of records) {
+      const fields = Object.keys(record);
+      const names = fields.map(
+        field =>
+          columns.rows.find(column => column.column_name === field)
+            ?.column_name
+            ?? columns.rows.find(
+              column =>
+                column.column_name.toLowerCase() === field.toLowerCase(),
+            )?.column_name
+            ?? field,
+      );
+      const placeholders = names.map((name, index) =>
+        columns.rows.find(column => column.column_name === name)?.data_type === "bytea"
+        && typeof record[fields[index]] === "string"
+          ? `$${index + 1}::text::bytea`
+          : `$${index + 1}`);
+      try {
+        await db.query(
+          `INSERT INTO ${quote(table)} (${names.map(quote).join(", ")}) VALUES (${placeholders.join(", ")})`,
+          Object.values(record),
+        );
+      }
+      catch (error) {
+        return invalidDatabaseInput(error, DATABASE_INPUT_ERRORS.seedInsert);
+      }
+    }
+  }
+  return success(undefined);
+}
+
 export async function findEntitySchema(
-  db: PGlite | Transaction,
+  db: DbAdapter,
 ): Promise<Result<EntitySchema, DomainError>> {
   const tables = await db.query<TableRow>(`
     SELECT

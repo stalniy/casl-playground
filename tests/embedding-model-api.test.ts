@@ -1,9 +1,9 @@
 import { resultValue } from "./result-value";
 import { describe, expect, it } from "vitest";
-import { PGlite } from "@electric-sql/pglite";
+import { openTemporaryDatabase } from "../src/api/infrastructure/db/createDbAdapter";
 import { createApi } from "../src/api/createApi";
 import { persistentSessions } from "./persistent-sessions";
-import { postgresDefaultSql } from "../src/api/infrastructure/db/postgres-schema";
+import { postgresDefaultSql } from "../src/api/infrastructure/seeds/default-model";
 import { defaultSeeds } from "../src/api/infrastructure/seeds/default-data";
 import { findEntitySchema } from "../src/api/infrastructure/repositories/entity-schema-repository";
 import type { EntitySchema } from "../src/app/domain";
@@ -47,7 +47,7 @@ describe("Embedding model API", () => {
     expect((await model()).entities.find(entity => entity.table === "projects")?.embeddings?.map(item => item.field))
       .toEqual(["members", "notes"]);
     const exported = await (await request("/database")).text();
-    await using restored = await PGlite.create();
+    await using restored = await openTemporaryDatabase();
     await restored.exec(exported);
     expect((resultValue(await findEntitySchema(restored))).getEntityTypes().find(entity => entity.table === "projects")?.comment)
       .toBe("Description @embed(project_memberships as members, notes as notes)");

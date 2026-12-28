@@ -2,12 +2,9 @@ import { resultValue } from "./result-value";
 import { faker } from "@faker-js/faker/locale/en";
 import { describe, expect, it } from "vitest";
 import { generateSeeds } from "../src/api/infrastructure/seeds/generate-seeds";
-import { findEntitySchema } from "../src/api/infrastructure/repositories/entity-schema-repository";
-import {
-  applySeeds,
-  createPostgresDb,
-  postgresDefaultSql,
-} from "../src/api/infrastructure/db/postgres-schema";
+import { applySeeds, findEntitySchema } from "../src/api/infrastructure/repositories/entity-schema-repository";
+import { createPostgresDb } from "./postgres-db";
+import { postgresDefaultSql } from "../src/api/infrastructure/seeds/default-model";
 
 describe(generateSeeds.name, () => {
   it("generates unique membership pairs that reference existing seed records", async () => {

@@ -1,9 +1,10 @@
+import { applyModel } from "../src/api/application/model";
 import { resultValue } from "./result-value";
 import { describe, expect, it, vi } from "vitest";
 import { createApi } from "../src/api/createApi";
-import { PostgresSessions } from "../src/api/infrastructure/db/postgres-sessions";
+import { SessionService } from "../src/api/application/sessionService";
 import * as schema from "../src/api/infrastructure/repositories/entity-schema-repository";
-import { postgresDefaultSql } from "../src/api/infrastructure/db/postgres-schema";
+import { postgresDefaultSql } from "../src/api/infrastructure/seeds/default-model";
 import { defaultSeeds } from "../src/api/infrastructure/seeds/default-data";
 import * as compiler from "../src/api/application/compileAbilitySource";
 import { defaultAbilitySource } from "../src/api/application/defaultAbilitySource";
@@ -11,7 +12,7 @@ import type { ExecutionTrace } from "../src/api/application/trace";
 
 describe("Session cache", () => {
   it("caches schema and compiled policy factories through commits and invalidates replacements", async () => {
-    const sessions = new PostgresSessions();
+    const sessions = new SessionService();
     const api = createApi("/api", sessions);
     const evaluate = vi.spyOn(compiler, "compileAbilitySource");
     const introspect = vi.spyOn(schema, "findEntitySchema");
@@ -70,7 +71,7 @@ describe("Session cache", () => {
       evaluate.mockClear();
       await request("/entities/Project");
       expect(evaluate).not.toHaveBeenCalled();
-      resultValue(await sessions.apply("cache", postgresDefaultSql, defaultSeeds));
+      resultValue(await applyModel(sessions, "cache", postgresDefaultSql, defaultSeeds));
       introspect.mockClear();
       await request("/model");
       await request("/model");

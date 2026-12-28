@@ -1,7 +1,7 @@
 import type { ScenarioId } from "../../app/domain";
 import { failure, success } from "../domain/result";
 import { type DbAdapter } from "../infrastructure/db/createDbAdapter";
-import type { SessionCache } from "../infrastructure/session-cache";
+import type { SessionCache } from "./session-cache";
 
 export function policyService(
   query: DbAdapter["query"],
@@ -47,4 +47,20 @@ export function policyService(
       cache.setCreateAbility(scenarioId, null);
     },
   };
+}
+
+export async function getSavedPolicies(query: DbAdapter["query"]) {
+  const { rows } = await query<{ scenario_id: ScenarioId; source: string }>(
+    "SELECT scenario_id, source FROM playground_policy",
+  );
+  return rows;
+}
+
+export async function restoreSavedPolicies(
+  query: DbAdapter["query"],
+  policies: Awaited<ReturnType<typeof getSavedPolicies>>,
+) {
+  for (const { scenario_id, source } of policies) {
+    await query("INSERT INTO playground_policy (scenario_id, source) VALUES ($1, $2)", [scenario_id, source]);
+  }
 }

@@ -3,8 +3,7 @@ import { AbilityBuilder, createMongoAbility } from "@casl/ability";
 import { describe, expect, it } from "vitest";
 import { defaultSeeds } from "../src/api/infrastructure/seeds/default-data";
 import { findEntitySchema } from "../src/api/infrastructure/repositories/entity-schema-repository";
-import { createPostgresDb } from "../src/api/infrastructure/db/postgres-schema";
-import { createDbAdapter } from "../src/api/infrastructure/db/createDbAdapter";
+import { createPostgresDb } from "./postgres-db";
 import { traceAuthorization } from "../src/api/application/authorization";
 import { entityRepository } from "../src/api/infrastructure/repositories/entity-repository";
 import { entitiesService } from "../src/api/application/entitiesService";
@@ -43,7 +42,7 @@ CREATE TABLE children (id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text, name
     try {
       const model = resultValue(await findEntitySchema(db));
       const trace: ExecutionTrace = { steps: [], sql: [], authorization: [] };
-      const adapter = createDbAdapter(db, trace);
+      const adapter = db.withTrace(trace);
       const use = () => {
         const { can, build } = new AbilityBuilder(createMongoAbility);
         can("read", ["Parent", "Child"]);

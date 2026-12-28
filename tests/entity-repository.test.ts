@@ -1,7 +1,7 @@
 import { resultValue } from "./result-value";
 import { describe, expect, it, vi } from "vitest";
-import { createDbAdapter } from "../src/api/infrastructure/db/createDbAdapter";
-import { createPostgresDb, quote } from "../src/api/infrastructure/db/postgres-schema";
+import { createPostgresDb } from "./postgres-db";
+import { quote } from "../src/api/infrastructure/db/createDbAdapter";
 import {
   entityRepository,
   type RecordPredicate,
@@ -131,7 +131,7 @@ describe(entityRepository.name, () => {
     try {
       const schema = resultValue(await findEntitySchema(db));
       const trace: ExecutionTrace = { steps: [], sql: [], authorization: [] };
-      const repository = entityRepository(createDbAdapter(db, trace), schema);
+      const repository = entityRepository(db.withTrace(trace), schema);
       const parent = schema.getEntityTypeOrThrow("parents");
       const child = schema.getEntityTypeOrThrow("children");
       const childData = { id: "created", tenant: "a", parent_code: "new", owner_id: "one", title: "Changed" };
@@ -240,7 +240,7 @@ describe(entityRepository.name, () => {
       const trace: ExecutionTrace = { steps: [], sql: [], authorization: [] };
       return {
         entity: schema.getEntityTypeOrThrow("Document"),
-        repository: entityRepository(createDbAdapter(db, trace), schema),
+        repository: entityRepository(db.withTrace(trace), schema),
         trace,
         async [Symbol.asyncDispose]() { await db.close(); },
       };

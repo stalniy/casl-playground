@@ -1,21 +1,27 @@
 import { IdbFs } from "@electric-sql/pglite";
 import { describe, expect, it, vi } from "vitest";
-import { PostgresSessions } from "../../src/api/infrastructure/db/postgres-sessions";
+import { openDatabase } from "../../src/api/infrastructure/db/createDbAdapter";
+import { SessionService } from "../../src/api/application/sessionService";
 import { createApi } from "../../src/api/createApi";
+import { applyModel } from "../../src/api/application/model";
+import { defaultSeeds } from "../../src/api/infrastructure/seeds/default-data";
+import { postgresDefaultSql } from "../../src/api/infrastructure/seeds/default-model";
+import { resultValue } from "../result-value";
 import { persistenceHeader } from "../../src/app/protocol";
 
-const name = (sessions: PostgresSessions, session: string) => sessions.use(session, async tx =>
+const name = (sessions: SessionService, session: string) => sessions.use(session, async tx =>
   (await tx.query<{ name: string }>("SELECT name FROM projects WHERE id = 'atlas'")).rows[0].name);
 
 describe("PGlite IndexedDB sessions", () => {
   it("persists changes across reopen and isolates session IDs", async () => {
     const session = crypto.randomUUID();
     const otherSession = crypto.randomUUID();
-    const open = () => new PostgresSessions();
+    const openDb = vi.fn(openDatabase);
+    const open = () => new SessionService(openDb);
     let sessions = open();
     try {
       expect(await name(sessions, session)).toBe("Atlas API");
-      const dataDir = await sessions.use(session, async (_tx, _cache, db) => db.dataDir);
+      const dataDir = (await openDb.mock.results[0].value).dataDir;
       expect(dataDir).toBe(`idb://casl-playground-${session}`);
       await sessions.use(session, tx => tx.query("UPDATE projects SET name = 'Native edit' WHERE id = 'atlas'"));
       await sessions.close();
@@ -34,7 +40,7 @@ describe("PGlite IndexedDB sessions", () => {
 
   it("keeps committed data in memory and reports persistence failures until storage recovers", async () => {
     const session = crypto.randomUUID();
-    const open = () => new PostgresSessions();
+    const open = () => new SessionService();
     let sessions = open();
     const sync = vi.spyOn(IdbFs.prototype, "syncToFs");
     const request = () => createApi("/api", sessions).fetch(new Request(`${location.origin}/api/model`, {
@@ -67,9 +73,41 @@ describe("PGlite IndexedDB sessions", () => {
     }
   });
 
+  it("publishes a new generation durably after persistence recovers", async () => {
+    const session = crypto.randomUUID();
+    const openDb = vi.fn(openDatabase);
+    let sessions = new SessionService(openDb);
+    const sync = vi.spyOn(IdbFs.prototype, "syncToFs");
+    try {
+      expect(await name(sessions, session)).toBe("Atlas API");
+      openDb.mockImplementationOnce(async (id, reportPersistence) => {
+        const candidate = await openDatabase(id, reportPersistence);
+        sync.mockRejectedValue(new Error("Storage quota"));
+        return candidate;
+      });
+      const seeds = {
+        ...defaultSeeds,
+        projects: defaultSeeds.projects.map(row => ({ ...row, name: "New generation" })),
+      };
+      resultValue(await applyModel(sessions, session, postgresDefaultSql, seeds));
+      expect(await name(sessions, session)).toBe("New generation");
+      expect(sessions.persistenceFailed(session)).toBe(true);
+      sync.mockRestore();
+      expect(await name(sessions, session)).toBe("New generation");
+      expect(sessions.persistenceFailed(session)).toBe(false);
+      await sessions.close();
+      sessions = new SessionService();
+      expect(await name(sessions, session)).toBe("New generation");
+    }
+    finally {
+      sync.mockRestore();
+      await sessions.close();
+    }
+  });
+
   it("starts an in-memory session when IndexedDB cannot be opened", async () => {
     const session = crypto.randomUUID();
-    const sessions = new PostgresSessions();
+    const sessions = new SessionService();
     const sync = vi.spyOn(IdbFs.prototype, "initialSyncFs").mockRejectedValueOnce(new Error("Storage unavailable"));
     try {
       expect(await name(sessions, session)).toBe("Atlas API");

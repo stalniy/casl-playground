@@ -74,8 +74,8 @@ The atomic save body uses `action` (`create` or `update`), an existing record `k
 - `src/ui/pm-app/` renders generated entity navigation, tables, forms, and resource dialogs.
 - `src/ui/playground/` owns scenario selection, Settings, Monaco editors, and browser state.
 - `src/ui/request-inspector/` renders captured requests and trace details.
-- `src/api/db/` owns PostgreSQL schema creation, introspection, seed generation, predicates, and session databases.
-- `src/api/services/` owns authorization, policy validation, and generic entity operations.
+- `src/api/infrastructure/` owns PostgreSQL database mechanics, repositories, seed generation, and predicates.
+- `src/api/application/` owns session lifecycle, model workflows, authorization, policies, and entity operations.
 - `src/runtime/` registers and runs the Service Worker.
 
-Each session database has one active Service Worker owner. Use distinct session IDs for separate Service Worker registrations on the same origin. PGlite serializes request transactions and persists its filesystem directly to IndexedDB. Model replacement and session reset run in transactions, and draft validation uses a temporary in-memory database. If IndexedDB fails, the playground continues in memory and displays a persistence warning.
+Each session database has one active Service Worker owner. Use distinct session IDs for separate Service Worker registrations on the same origin. PGlite serializes request transactions and persists its filesystem directly to IndexedDB. Model replacement and session reset initialize a fresh database and publish it under the same session ID after the transaction commits. Draft validation uses a temporary in-memory database. If IndexedDB fails, the playground continues in memory and displays a persistence warning.

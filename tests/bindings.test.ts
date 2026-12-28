@@ -1,8 +1,7 @@
 import { resultValue } from "./result-value";
 import { describe, expect, it } from "vitest";
-import { parseTableMetadata } from "../src/api/infrastructure/db/parseTableMetadata";
-import { createDbAdapter } from "../src/api/infrastructure/db/createDbAdapter";
-import { createPostgresDb } from "../src/api/infrastructure/db/postgres-schema";
+import { parseTableMetadata } from "../src/api/domain/parseTableMetadata";
+import { createPostgresDb } from "./postgres-db";
 import { entityRepository } from "../src/api/infrastructure/repositories/entity-repository";
 import { findEntitySchema } from "../src/api/infrastructure/repositories/entity-schema-repository";
 import { defaultSeeds } from "../src/api/infrastructure/seeds/default-data";
@@ -63,7 +62,7 @@ describe("Field bindings", () => {
     try {
       const schema = resultValue(await findEntitySchema(db));
       const document = schema.getEntityTypeOrThrow("Document");
-      const adapter = createDbAdapter(db, { steps: [], sql: [], authorization: [] });
+      const adapter = db.withTrace({ steps: [], sql: [], authorization: [] });
       const repo = entityRepository(adapter, schema, defaultSeeds.users[1]);
       const saved = resultValue(await repo.createAggregateRoot(document, {
         action: "create",

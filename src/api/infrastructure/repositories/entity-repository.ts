@@ -1,6 +1,5 @@
 import type { SaveEntityInstruction, EmbeddedEntitySaveInstruction, EntityType, Identity, Row, CreateEntityInstruction } from "../../../app/domain";
-import type { DbAdapter } from "../db/createDbAdapter";
-import { quote } from "../db/postgres-schema";
+import { quote, type DbAdapter } from "../db/createDbAdapter";
 import {
   hasRecordKey,
   validateUnchangedBindings,

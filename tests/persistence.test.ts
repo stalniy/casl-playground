@@ -1,12 +1,13 @@
+import { applyModel, validateDraft } from "../src/api/application/model";
 import { resultValue } from "./result-value";
 import { describe, expect, it, vi } from "vitest";
-import { PGlite } from "@electric-sql/pglite";
-import { PostgresSessions } from "../src/api/infrastructure/db/postgres-sessions";
+import { openTemporaryDatabase, type openDatabase } from "../src/api/infrastructure/db/createDbAdapter";
+import { SessionService } from "../src/api/application/sessionService";
 import { defaultSeeds } from "../src/api/infrastructure/seeds/default-data";
-import { postgresDefaultSql } from "../src/api/infrastructure/db/postgres-schema";
+import { postgresDefaultSql } from "../src/api/infrastructure/seeds/default-model";
 import { persistentSessions } from "./persistent-sessions";
 
-const name = (sessions: PostgresSessions, session = "test") => sessions.use(session, async tx =>
+const name = (sessions: SessionService, session = "test") => sessions.use(session, async tx =>
   (await tx.query<{ name: string }>("SELECT name FROM projects WHERE id = 'atlas'")).rows[0].name);
 
 describe("Session persistence", () => {
@@ -31,8 +32,8 @@ describe("Session persistence", () => {
   });
 
   it("opens one database for concurrent requests and serializes whole transactions", async () => {
-    const open = vi.fn(() => PGlite.create());
-    const sessions = new PostgresSessions(open);
+    const open = vi.fn(openTemporaryDatabase);
+    const sessions = new SessionService(open);
     try {
       let release!: () => void;
       let started!: () => void;
@@ -65,13 +66,80 @@ describe("Session persistence", () => {
   });
 
   it("retries opening a session after a failed warmup", async () => {
-    const open = vi.fn(() => PGlite.create())
+    const open = vi.fn(openTemporaryDatabase)
       .mockRejectedValueOnce(new Error("Database unavailable"));
-    const sessions = new PostgresSessions(open);
+    const sessions = new SessionService(open);
     try {
       await expect(sessions.warmup("test")).rejects.toThrow("Database unavailable");
       expect(await name(sessions)).toBe("Atlas API");
       expect(open).toHaveBeenCalledTimes(2);
+    }
+    finally {
+      await sessions.close();
+    }
+  });
+
+  it("serves the previous generation while a replacement opens and publishes the latest policies", async () => {
+    const open = vi.fn<typeof openDatabase>(openTemporaryDatabase);
+    const sessions = new SessionService(open);
+    let release!: () => void;
+    let started!: () => void;
+    const paused = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const opening = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    try {
+      expect(await name(sessions)).toBe("Atlas API");
+      open.mockImplementationOnce(async () => {
+        started();
+        await paused;
+        return openTemporaryDatabase();
+      });
+      const seeds = {
+        ...defaultSeeds,
+        projects: defaultSeeds.projects.map(row => ({ ...row, name: "Applied" })),
+      };
+      const applied = applyModel(sessions, "test", postgresDefaultSql, seeds);
+      await opening;
+      expect(await name(sessions)).toBe("Atlas API");
+      await sessions.use("test", db =>
+        db.query("INSERT INTO playground_policy VALUES ('abac', 'saved during application')"));
+      release();
+      resultValue(await applied);
+      expect(open).toHaveBeenCalledTimes(2);
+      expect(open.mock.calls[0][0]).toBe("test");
+      expect(open.mock.calls[1][0]).toMatch(/^test\./);
+      expect(await name(sessions)).toBe("Applied");
+      expect((await sessions.use("test", db => db.query("SELECT source FROM playground_policy"))).rows)
+        .toEqual([{ source: "saved during application" }]);
+      await sessions.resetAll("test");
+      expect(open).toHaveBeenCalledTimes(3);
+      expect(open.mock.calls[2][0]).not.toBe(open.mock.calls[1][0]);
+      expect(await name(sessions)).toBe("Atlas API");
+      expect((await sessions.use("test", db => db.query("SELECT source FROM playground_policy"))).rows)
+        .toEqual([]);
+    }
+    finally {
+      release();
+      await sessions.close();
+    }
+  });
+
+  it("keeps a published replacement active if disposal of the previous database fails", async () => {
+    const open = vi.fn(openTemporaryDatabase);
+    const sessions = new SessionService(open);
+    try {
+      await sessions.warmup("test");
+      resultValue(await applyModel(sessions, "test", postgresDefaultSql, defaultSeeds));
+      const previous = await open.mock.results[1].value;
+      const close = vi.spyOn(previous, "close").mockRejectedValueOnce(new Error("Close failed"));
+      await sessions.resetAll("test");
+      expect(close).toHaveBeenCalledOnce();
+      expect(await name(sessions)).toBe("Atlas API");
+      await sessions.close();
+      expect(close).toHaveBeenCalledTimes(2);
     }
     finally {
       await sessions.close();
@@ -86,16 +154,16 @@ describe("Session persistence", () => {
         ...defaultSeeds,
         projects: defaultSeeds.projects.map(row => ({ ...row, name: "Applied" })),
       };
-      resultValue(await sessions.apply("test", postgresDefaultSql, seeds, false));
+      resultValue(await validateDraft(postgresDefaultSql, seeds));
       expect(await name(sessions)).toBe("Atlas API");
-      resultValue(await sessions.apply("test", postgresDefaultSql, seeds));
+      resultValue(await applyModel(sessions, "test", postgresDefaultSql, seeds));
       expect(await name(sessions)).toBe("Applied");
-      await expect(sessions.apply("test", "COMMIT; CREATE TABLE example (code text primary key)", seeds))
+      await expect(applyModel(sessions, "test", "COMMIT; CREATE TABLE example (code text primary key)", seeds))
         .resolves.toMatchObject({ ok: false });
       expect(await name(sessions)).toBe("Applied");
       const restarted = await storage.reload();
       expect(await name(restarted)).toBe("Applied");
-      resultValue(await restarted.apply("unrelated", postgresDefaultSql, seeds));
+      resultValue(await applyModel(restarted, "unrelated", postgresDefaultSql, seeds));
       await restarted.resetAll("test");
       expect(await name(restarted)).toBe("Atlas API");
       expect(await name(restarted, "unrelated")).toBe("Applied");

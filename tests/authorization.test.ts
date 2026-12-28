@@ -4,9 +4,9 @@ import { describe, expect, it } from "vitest";
 import type { Action, ResourceType, Scenario, ScenarioId } from "../src/app/domain";
 import { inspectAbility } from "../src/app/inspectAbility";
 import { accessibleBy } from "../src/api/infrastructure/db/accessibleBy";
-import { createPostgresDb, postgresDefaultSql } from "../src/api/infrastructure/db/postgres-schema";
+import { createPostgresDb } from "./postgres-db";
+import { postgresDefaultSql } from "../src/api/infrastructure/seeds/default-model";
 import { findEntitySchema } from "../src/api/infrastructure/repositories/entity-schema-repository";
-import { createDbAdapter } from "../src/api/infrastructure/db/createDbAdapter";
 import { entityRepository } from "../src/api/infrastructure/repositories/entity-repository";
 import { entitiesService } from "../src/api/application/entitiesService";
 import { traceAuthorization } from "../src/api/application/authorization";
@@ -92,7 +92,7 @@ describe("Authorization", () => {
           const ability = compileAbilitySource(scenario.abilitySource)(user);
           const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
           const service = entitiesService(
-            entityRepository(createDbAdapter(db, trace), model),
+            entityRepository(db.withTrace(trace), model),
             model,
             ability,
             traceAuthorization(scenario.id, trace, model),

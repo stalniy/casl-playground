@@ -1,25 +1,23 @@
-import type { PGlite, Transaction } from "@electric-sql/pglite";
 import type { Identity } from "../../app/domain";
 import { failure, success, type DomainError, type Result } from "../domain/result";
 import type { ApiContext } from "./context";
-import { createDbAdapter } from "../infrastructure/db/createDbAdapter";
+import type { DbAdapter } from "../infrastructure/db/createDbAdapter";
 import { entityRepository } from "../infrastructure/repositories/entity-repository";
-import { findEntitySchema } from "../infrastructure/repositories/entity-schema-repository";
-import type { SessionCache } from "../infrastructure/session-cache";
-import type { PostgresSessions } from "../infrastructure/db/postgres-sessions";
+import type { SessionCache } from "../application/session-cache";
+import type { SessionService } from "../application/sessionService";
 import { traceAuthorization } from "../application/authorization";
 import { entitiesService as createEntitiesService } from "../application/entitiesService";
 import { policyService } from "../application/policyService";
 import { usersService } from "../application/usersService";
 import type { AnyAbility } from "@casl/ability";
 
-export function bindSession(sessions: PostgresSessions) {
+export function bindSession(sessions: SessionService) {
   function use<T>(
     c: ApiContext,
     work: (services: RequestServices) => Result<T, DomainError> | Promise<Result<T, DomainError>>,
   ) {
-    return sessions.useResult(c.get("session"), async (db, cache, database) =>
-      work(await requestServices(c, db, database, cache)));
+    return sessions.useResult(c.get("session"), async (db, cache) =>
+      work(await requestServices(c, db, cache)));
   }
 
   function useAuthorized<T>(
@@ -27,8 +25,8 @@ export function bindSession(sessions: PostgresSessions) {
     work: (services: AuthorizedRequestServices) =>
       Result<T, DomainError> | Promise<Result<T, DomainError>>,
   ) {
-    return sessions.useResult(c.get("session"), async (db, cache, database) => {
-      const services = await requestServices(c, db, database, cache);
+    return sessions.useResult(c.get("session"), async (db, cache) => {
+      const services = await requestServices(c, db, cache);
       const user = await loadActingUser(c, services.users);
       if (!user.ok) return user;
       const userDependentServices = await authorizedRequestServices(c, services, cache, user.value);
@@ -44,20 +42,14 @@ export type UseAuthorizedSession = ReturnType<typeof bindSession>["useAuthorized
 
 async function requestServices(
   c: ApiContext,
-  db: Transaction,
-  database: PGlite,
+  db: DbAdapter,
   cache: SessionCache,
 ) {
   const trace = c.env.trace;
-  const dbAdapter = createDbAdapter(db, trace, database);
-  if (!cache.entitySchema) {
-    const schema = await findEntitySchema(db);
-    if (!schema.ok) throw new Error(schema.error.message);
-    cache.entitySchema = schema.value;
-  }
+  const dbAdapter = db.withTrace(trace);
   return {
     dbAdapter,
-    entitySchema: cache.entitySchema,
+    entitySchema: await cache.getEntitySchema(db),
     users: usersService(dbAdapter.query),
     policy: policyService(dbAdapter.query, cache),
   };
