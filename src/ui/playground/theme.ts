@@ -67,7 +67,6 @@ export const theme = css`
     --danger: var(--casl-danger, var(--p-danger));
     --danger-bg: var(--casl-danger-background, var(--p-danger-bg));
     font: 1rem/1.45 var(--casl-font, var(--p-font));
-    background: var(--bg);
     color: var(--text);
   }
 `;

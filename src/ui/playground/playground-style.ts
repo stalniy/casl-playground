@@ -2,7 +2,8 @@ import { css } from "lit";
 
 export const playgroundStyle = css`
   .shell {
-    min-height: 100dvh
+    min-height: 100dvh;
+    background: var(--bg)
   }
   :host([mode=compact]) .shell {
     min-height: auto;
@@ -42,19 +43,8 @@ export const playgroundStyle = css`
     align-items: start;
     min-height: 490px;
   }
-  .settings-slot {
+  .area {
     min-width: 0
-  }
-  .result {
-    margin-bottom: .65rem
-  }
-  .tools {
-    margin-top: .85rem;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: .5rem;
-    flex-wrap: wrap
   }
   .mobile-tabs {
     display: none;
@@ -75,21 +65,12 @@ export const playgroundStyle = css`
   :host([mode=compact]) .layout {
     grid-template-columns: minmax(0, 1fr)
   }
-  :host([mode=compact]) :is(casl-dynamic-app, casl-request-inspector)[data-active=false] {
-    display: none
-  }
-  :host([mode=compact]) .settings-slot[data-active=false] {
+  :host([mode=compact]) .area[data-active=false] {
     display: none
   }
   @media (prefers-reduced-motion: no-preference) {
-    .modal[open] {
-      animation: tab-enter 140ms ease-out both
-    }
-    .tab-enter,
-    .settings-slot > casl-tabs > [data-active=true],
-    :host([mode=compact]) .panel[data-active=true],
-    :host([mode=compact]) :is(casl-dynamic-app, casl-request-inspector)[data-active=true] {
-      animation: tab-enter 180ms ease-out both;
+    :host([mode=compact]) .area[data-active=true] {
+      animation: tab-enter 180ms ease-out both
     }
   }
   @keyframes tab-enter {
@@ -112,14 +93,11 @@ export const playgroundStyle = css`
     .layout {
       grid-template-columns: minmax(0, 1fr)
     }
-    :is(casl-dynamic-app, casl-request-inspector)[data-active=false] {
-      display: none
-    }
-    .settings-slot[data-active=false] {
+    .area[data-active=false] {
       display: none
     }
     @media (prefers-reduced-motion: no-preference) {
-      .panel[data-active=true], :is(casl-dynamic-app, casl-request-inspector)[data-active=true] {
+      .area[data-active=true] {
         animation: tab-enter 180ms ease-out both
       }
     }

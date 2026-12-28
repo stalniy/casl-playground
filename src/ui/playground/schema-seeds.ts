@@ -1,6 +1,9 @@
 import { LitElement, html, css, nothing } from "lit";
 import { sharedStyles, panelStyles } from "../shared/styles";
 import "./schema-editor";
+import { SchemaDrafts } from "./schema-drafts";
+import type { RequestDraft } from "../services/client";
+import type { Theme } from "./chrome";
 
 export interface SchemaSeedsView {
   active: boolean;
@@ -16,9 +19,35 @@ export interface SchemaSeedsView {
   generate: () => void;
   apply: () => void;
 }
+export interface SchemaSeedsContext {
+  scope: () => string;
+  theme: Theme;
+  request: (draft: RequestDraft, operation: string) => Promise<Response>;
+  applied: (response: Response) => Promise<void>;
+  observe: (outcome: "success" | "error") => void;
+}
+
 export class SchemaSeeds extends LitElement {
-  static properties = { view: { attribute: false } };
-  view?: SchemaSeedsView;
+  static properties = { context: { attribute: false } };
+  context?: SchemaSeedsContext;
+  readonly #drafts = new SchemaDrafts({
+    scope: () => this.context!.scope(),
+    request: (draft, operation) => this.context!.request(draft, operation),
+    applied: response => this.context!.applied(response),
+    observe: outcome => this.context!.observe(outcome),
+    update: () => this.requestUpdate(),
+  });
+
+  load(scope: string, model: { sql: string; readonlySql: string; seeds: string }) {
+    this.#drafts.load(scope, model);
+    this.requestUpdate();
+  }
+
+  reset() {
+    this.#drafts.reset();
+    this.requestUpdate();
+  }
+
   static styles = [
     sharedStyles,
     panelStyles,
@@ -51,8 +80,8 @@ export class SchemaSeeds extends LitElement {
   ];
 
   render() {
-    const view = this.view;
-    if (!view) return nothing;
+    if (!this.context) return nothing;
+    const view = this.#drafts.view(true, this.context.theme);
     return html`
       <section
         class="schema-seeds"
@@ -97,3 +126,9 @@ export class SchemaSeeds extends LitElement {
   }
 }
 if (!customElements.get("casl-schema-seeds")) customElements.define("casl-schema-seeds", SchemaSeeds);
+
+declare global {
+  interface HTMLElementTagNameMap {
+    "casl-schema-seeds": SchemaSeeds;
+  }
+}

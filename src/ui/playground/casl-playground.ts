@@ -1,5 +1,5 @@
 import { ContextProvider } from "@lit/context";
-import { LitElement, html, nothing, type PropertyValues } from "lit";
+import { LitElement, html, type PropertyValues } from "lit";
 import { Ability, createMongoAbility, type AnyAbility } from "@casl/ability";
 import { Client, readResponse, type RequestDraft, type Selection } from "../services/client";
 import type {
@@ -12,32 +12,27 @@ import type {
 import { defaultApiBase, persistenceHeader, type HttpTrace } from "../../app/protocol";
 import { connectRuntime } from "../serviceWorker/register";
 import { findScenario, scenarios } from "../../app/scenarios";
-import "../pm-app/dynamic-app";
-import { EntityRecords, recordList } from "../pm-app/entity-records";
-import "../shared/tabs";
+import { recordList } from "../pm-app/entity-records";
+import { type ApplicationView } from "../pm-app/dynamic-application";
+import "../pm-app/dynamic-application";
+import { type SchemaSeedsContext } from "./schema-seeds";
 import "./schema-seeds";
-import "./header";
-import { SchemaDrafts } from "./schema-drafts";
+import "./settings-panel";
+import "./playground-layout";
+import { type SessionActionsView } from "./session-actions";
+import "./session-actions";
+import type { Area } from "./playground-layout";
 import {
   type InspectorRequestEvent,
   type InspectorRefreshEvent,
 } from "../request-inspector/request-inspector";
 import "../request-inspector/request-inspector";
-import { downloadResponse } from "../shared/download-response";
-import { sharedStyles, panelStyles, dialogStyles } from "../shared/styles";
 import { clientContext } from "../shared/client-context";
 import { json } from "../shared/json";
 import { type AuthorizationRequestEvent, type AuthorizationAppliedEvent, type AuthorizationView } from "./authorization";
 import "./authorization";
-import { tools, type RuntimeState, type Theme } from "./chrome";
-import { confirmation, modal, syncDialog, type DialogActions, type DialogContent } from "./dialog";
-import { playgroundStyle } from "./playground-style";
+import type { RuntimeState, Theme } from "./chrome";
 import { theme } from "./theme";
-
-type Area = "Application" | "Settings" | "Inspector";
-type Dialog =
-  | { kind: "reset-session" }
-  | { kind: "restore-ability" };
 
 export type CaslObserveDetail =
   | { event: "scenario-used"; scenario: ScenarioId }
@@ -46,13 +41,7 @@ export type CaslObserveDetail =
   | { event: "request"; scenario: ScenarioId; operation: "compose" | "replay" };
 
 export class CaslPlayground extends LitElement {
-  static styles = [
-    theme,
-    sharedStyles,
-    panelStyles,
-    dialogStyles,
-    playgroundStyle,
-  ];
+  static styles = theme;
 
   static properties = {
     scenario: { reflect: true, useDefault: true },
@@ -68,12 +57,7 @@ export class CaslPlayground extends LitElement {
     _persistenceWarning: { state: true },
     _loading: { state: true },
     _directory: { state: true },
-    _area: { state: true },
     _entitySchema: { state: true },
-    _settingsTab: { state: true },
-    _dialog: { state: true },
-    _dialogBusy: { state: true },
-    _dialogError: { state: true },
   };
 
   scenario: ScenarioId = "abac";
@@ -90,33 +74,7 @@ export class CaslPlayground extends LitElement {
   private _persistenceWarning = false;
   private _loading = true;
   private _directory?: { scope: string; data: UserDirectory };
-  private _area: Area = "Application";
-  private _settingsTab: "Authorization" | "Schema & Seeds" = "Authorization";
   private _entitySchema: EntitySchema = { entities: [], rootEntityTypes: [] };
-  readonly #records = new EntityRecords({
-    source: () => ({
-      ...this._entitySchema,
-      scope: json([this.#abilityKey, this.identity]),
-      blocked: this.#rulesEvaluationError !== undefined,
-      listRecords: this.#recordList(),
-    }),
-    refreshing: () => this._loading,
-    hasError: () => !!this._error,
-    clearError: () => { this._error = ""; },
-    update: () => this.requestUpdate(),
-  });
-
-  readonly #schema = new SchemaDrafts({
-    scope: () => this.#databaseScopeKey,
-    observe: outcome => this.#observe({ event: "schema-seeds-changed", outcome }),
-    request: (draft, operation) => this.#request(draft, operation),
-    applied: async (response) => {
-      this.#inspector?.select(response.headers.get("x-request-id") ?? undefined);
-      await this.#refresh("context");
-    },
-    update: () => this.requestUpdate(),
-  });
-
   #client = new Client(this.apiBase);
   readonly #clientContext = new ContextProvider(this, {
     context: clientContext,
@@ -125,19 +83,27 @@ export class CaslPlayground extends LitElement {
 
   #observedScenario?: ScenarioId;
   #approvedContextChange = false;
-  private _dialog?: Dialog;
-  private _dialogBusy = false;
-  private _dialogError = "";
 
   readonly #instance = `embed-${crypto.getRandomValues(new Uint32Array(4)).join("-")}`;
   #connection = 0;
   #load?: AbortController;
-  #opToken?: symbol;
   #listeners?: AbortController;
   #online?: string;
   #loadedAbility?: { key: string; value: AnyAbility; rulesEvaluationError?: string };
   #schemaCurrent = false;
   #directoryCurrent = false;
+
+  get #application() {
+    return this.renderRoot.querySelector("casl-dynamic-application");
+  }
+
+  get #schema() {
+    return this.renderRoot.querySelector("casl-schema-seeds");
+  }
+
+  get #sessionActions() {
+    return this.renderRoot.querySelector("casl-session-actions");
+  }
 
   get #inspector() {
     return this.renderRoot.querySelector("casl-request-inspector");
@@ -220,13 +186,10 @@ export class CaslPlayground extends LitElement {
   disconnectedCallback() {
     this.#listeners?.abort();
     this.#load?.abort();
-    this.#records.cancel();
+    this.#application?.cancel();
     this.#online = undefined;
-    this.#opToken = undefined;
-    this._dialogBusy = false;
     this.#authorization?.cancel();
-    this.#closeDialog();
-    this.renderRoot.querySelector("dialog")?.close();
+    this.#sessionActions?.cancel();
     this.#connection++;
     super.disconnectedCallback();
   }
@@ -274,10 +237,8 @@ export class CaslPlayground extends LitElement {
       this.#authorization?.invalidate();
     }
     if (selectionChanged || runtimeChanged) {
-      this.#opToken = undefined;
-      this._dialogBusy = false;
       this.#authorization?.cancel();
-      this.#closeDialog();
+      this.#sessionActions?.cancel();
     }
     if (runtimeChanged || this.#connection === 0) {
       void this.#start();
@@ -286,23 +247,6 @@ export class CaslPlayground extends LitElement {
       if (this.#ready) void this.#refresh(scenarioChanged || sessionChanged ? "context" : "identity");
       else if (this.#online && this._runtime === "starting") void this.#start();
     }
-    syncDialog(this.renderRoot, !!this._dialog);
-  }
-
-  #openDialog(dialog: Dialog) {
-    this.#inspector?.closeComposer();
-    this._dialogError = "";
-    this._dialog = dialog;
-  }
-
-  #closeDialog() {
-    this._dialog = undefined;
-    this._dialogError = "";
-  }
-
-  #dismissDialog(event?: Event) {
-    event?.preventDefault();
-    if (!this._dialogBusy && !this.#authorization?.restoreState.busy) this.#closeDialog();
   }
 
   #emit(name: string, value: Record<string, unknown> = {}) {
@@ -334,7 +278,7 @@ export class CaslPlayground extends LitElement {
     const key = this.#connectionKey;
     this.#online = undefined;
     this.#load?.abort();
-    this.#records.cancel();
+    this.#application?.cancel();
     this._runtime = "starting";
     this._error = "";
     this._loading = true;
@@ -413,7 +357,7 @@ export class CaslPlayground extends LitElement {
     connecting?: number,
   ) {
     this.#load?.abort();
-    this.#records.beginRefresh(reason === "mutation");
+    this.#application?.beginRefresh(reason === "mutation");
     const controller = new AbortController();
     this.#load = controller;
     this._loading = true;
@@ -469,7 +413,7 @@ export class CaslPlayground extends LitElement {
           entities: [...model.entities].sort(compareEntities),
           rootEntityTypes: [...model.rootEntityTypes].sort(compareEntities),
         };
-        this.#schema.load(this.#databaseScopeKey, model);
+        this.#schema?.load(this.#databaseScopeKey, model);
         this.#schemaCurrent = true;
       }
       this.#loadedAbility = {
@@ -480,11 +424,11 @@ export class CaslPlayground extends LitElement {
         rulesEvaluationError: policy.rulesEvaluationError,
       };
       this.#authorization?.load(scope, policy);
-      await this.#records.refresh();
+      await this.#application?.refresh(this.#applicationView());
     }
     catch (error) {
       if (controller.signal.aborted) return;
-      this.#records.beginRefresh(false);
+      this.#application?.beginRefresh(false);
       if (connecting !== undefined) throw error;
       this._error = error instanceof Error ? error.message : String(error);
     }
@@ -499,273 +443,130 @@ export class CaslPlayground extends LitElement {
     );
   }
 
-  async #resetSession() {
-    if (!this.#ready || this.#opToken || this.#authorization?.busy) return;
-    const op = Symbol();
-    this.#opToken = op;
-    this._dialogBusy = true;
-    this._dialogError = "";
-    try {
-      const response = await this.#request({ method: "POST", path: "/reset-all" }, "reset-all");
-      if (this.#opToken === op) {
-        this.#inspector?.select(response.headers.get("x-request-id") ?? undefined);
-      }
-      await readResponse(response);
-      if (this.#opToken !== op || !this.isConnected) return;
-      this.#schema.reset();
-      await this.#refresh();
-      if (this.#opToken === op) this.#closeDialog();
-    }
-    catch (error) {
-      if (this.#opToken === op)
-        this._dialogError = error instanceof Error ? error.message : String(error);
-    }
-    finally {
-      if (this.#opToken === op) {
-        this.#opToken = undefined;
-        this._dialogBusy = false;
-      }
-    }
-  }
-
-  async #download() {
-    try {
-      await downloadResponse(
-        await this.#request({ method: "GET", path: "/database" }, "download"),
-      );
-    }
-    catch (error) {
-      this._error = error instanceof Error ? error.message : String(error);
-    }
+  #selectResponse(response: Response) {
+    this.#inspector?.select(response.headers.get("x-request-id") ?? undefined);
   }
 
   async #authorizationApplied({ response, restore }: AuthorizationAppliedEvent["detail"]) {
-    this.#inspector?.select(response.headers.get("x-request-id") ?? undefined);
-    if (restore) this.#closeDialog();
+    this.#selectResponse(response);
+    if (restore) this.#authorization?.closeRestore();
     await this.#refresh();
   }
 
   async #entityRequest(draft: RequestDraft, operation: string) {
     const scope = this.#databaseScopeKey;
     const response = await this.#request(draft, operation);
-    this.#inspector?.select(response.headers.get("x-request-id") ?? undefined);
+    this.#selectResponse(response);
     await readResponse(response);
     if (scope === this.#databaseScopeKey && this.isConnected && this.#ready) {
       void this.#refresh("mutation");
     }
   }
 
-  #dialogContent(dialog: Dialog, view: DialogActions): DialogContent {
-    switch (dialog.kind) {
-      case "reset-session": {
-        return {
-          title: "Reset session?",
-          confirm: true,
-          body: confirmation(
-            view,
-            "Restore the default schema, seed data, and policies for this session.",
-            "Confirm reset",
-            () => this.#resetSession(),
-          ),
-        };
-      }
-      case "restore-ability":
-        return {
-          title: "Restore default ability?",
-          confirm: true,
-          body: confirmation(
-            view,
-            "Replace the saved policy with the default ability. Your project data will be kept.",
-            "Restore default",
-            () => void this.#authorization?.restore(),
-          ),
-        };
-    }
+  #applicationView(): ApplicationView {
+    return {
+      active: true,
+      ...this._entitySchema,
+      refreshing: this._loading,
+      scope: json([this.#scopeKey, this.identity]),
+      recordScope: json([this.#abilityKey, this.identity]),
+      blocked: this.#rulesEvaluationError !== undefined,
+      hasError: !!this._error,
+      clearError: () => { this._error = ""; },
+      listRecords: this.#recordList(),
+      users: this.#users,
+      user: this.#user,
+      ability: this.#ability,
+      scenario: this.#scenario.id,
+      busy: !this.#ready || this._loading,
+      selectIdentity: (id) => { this.identity = id; },
+      request: (draft, operation) => this.#entityRequest(draft, operation),
+    };
   }
 
-  #keepFocusVisible(event: FocusEvent) {
-    const target = event.target;
-    if (!(target instanceof HTMLElement)) return;
-    requestAnimationFrame(() => {
-      if (!target.matches(":focus-visible")) return;
-      const topbar = this.renderRoot.querySelector("casl-playground-header");
-      if (
-        topbar
-        && target.getBoundingClientRect().top < topbar.getBoundingClientRect().bottom + 4
-      ) {
-        target.scrollIntoView({ block: "center", inline: "nearest" });
-      }
-    });
+  #selectScenario(event: CustomEvent<ScenarioId>) {
+    const id = event.detail;
+    if (this.#scenario.id === id) return;
+    if (!this.#confirmDiscard()) {
+      event.preventDefault();
+      return;
+    }
+    this.#approvedContextChange = true;
+    this.scenario = id;
   }
 
   render() {
-    const scenario = this.#scenario;
-    const user = this.#user;
-    const ability = this.#ability;
-    const rulesEvaluationError = this.#rulesEvaluationError;
-    const error = this._error || this.#records.error;
-    const dialog = this._dialog;
-    const dialogView = {
-      ready: this.#ready,
-      busy: this._dialogBusy || !!this.#authorization?.restoreState.busy,
-      dismiss: (event?: Event) => this.#dismissDialog(event),
-    };
     return html`
       <div class="shell">
-        <casl-playground-header
-          sw-state=${this._runtime}
-          theme=${this.theme}
-          @theme-change=${(event: CustomEvent<Theme>) => {
-            this.theme = event.detail;
-          }}
-        ></casl-playground-header>
-        <main class="main" @focusin=${this.#keepFocusVisible}>
-          <div class="intro">
-            <div>
-              <h1>Define permissions once. Enforce them everywhere.</h1>
-              <p>Inspect the same CASL rules in the UI, API, and PostgreSQL.</p>
-            </div>
-          </div>
-          ${error
-            ? html`
-              <div class="error group result" role="alert">
-                ${error}
-                ${this._runtime === "error"
-                  ? html`<button class="btn" @click=${() => this.#start()}>Retry</button>`
-                  : nothing}
-              </div>
-              `
-            : nothing}
-          ${rulesEvaluationError !== undefined
-            ? html`<div class="error group result" role="alert">
-                Unable to evaluate ability rules. ${rulesEvaluationError}
-              </div>`
-            : nothing}
-          ${this._persistenceWarning
-            ? html`<div class="error group result" role="alert">
-                IndexedDB persistence failed. Changes are kept in memory and may be lost when the Service Worker restarts.
-              </div>`
-            : nothing}
-          <casl-tabs
-            class="mobile-tabs"
-            .items=${["Application", "Settings", "Inspector"]}
-            .selected=${this._area}
-            label="Playground area"
-            @tab-change=${(event: CustomEvent<Area>) => {
-              const area = event.detail;
-              if (this._area !== area) {
-                this._area = area;
-              }
-              this.#emit("inspector", { interaction: "area", area });
-            }}
-          ></casl-tabs>
-          <div class="layout">
-            <casl-dynamic-app
-              data-active=${this._area === "Application"}
+        <casl-playground-layout .mode=${this.mode} .theme=${this.theme} .runtime=${this._runtime}
+          .error=${this._error || this.#application?.error || ""} .rulesError=${this.#rulesEvaluationError}
+          .persistenceWarning=${this._persistenceWarning} .retry=${() => this.#start()}
+          @theme-change=${(event: CustomEvent<Theme>) => { this.theme = event.detail; }}
+          @area-change=${(event: CustomEvent<Area>) => {
+            this.#emit("inspector", { interaction: "area", area: event.detail });
+          }}>
+          <casl-dynamic-application slot="application" .view=${this.#applicationView()}
+            @records-error-change=${() => this.requestUpdate()}></casl-dynamic-application>
+          <casl-settings-panel slot="settings">
+            <casl-authorization slot="authorization"
+              @authorization-state-change=${() => this.requestUpdate()}
+              @authorization-request=${(event: AuthorizationRequestEvent) => {
+                const { draft, operation } = event.detail;
+                event.response = this.#saveScenario(draft, operation);
+              }}
+              @authorization-applied=${(event: AuthorizationAppliedEvent) => {
+                event.completion = this.#authorizationApplied(event.detail);
+              }}
+              @authorization-restore=${() => this.#inspector?.closeComposer()}
+              @scenario-select=${this.#selectScenario}
               .view=${{
-                active: this._area === "Application",
+                active: true,
+                ready: this.#ready,
+                editorDeferred: this._runtime === "starting",
+                ability: this.#ability,
                 ...this._entitySchema,
-                records: this.#records.records,
-                selected: this.#records.selected,
-                selectEntity: (table: string) => this.#records.select(table),
-                loading: this._loading || this.#records.loading,
-                refreshing: this._loading,
-                scope: json([this.#scopeKey, this.identity]),
-                listRecords: this.#recordList(),
-                users: this.#users,
-                user,
-                ability,
-                scenario: scenario.id,
-                busy: !this.#ready || this._loading || this.#records.loading,
-                selectIdentity: (id: string) => {
-                  this.identity = id;
-                },
-                request: (draft: RequestDraft, operation: string) =>
-                  this.#entityRequest(draft, operation),
-              }}
-            ></casl-dynamic-app>
-            <div class="panel settings-slot" data-active=${this._area === "Settings"}>
-              <casl-tabs
-                .items=${["Authorization", "Schema & Seeds"]}
-                .selected=${this._settingsTab}
-                label="Settings"
-                @tab-change=${(event: CustomEvent<"Authorization" | "Schema & Seeds">) => {
-                  this._settingsTab = event.detail;
-                }}
-              >
-                <casl-authorization
-                  data-active=${this._settingsTab === "Authorization"}
-                  @authorization-state-change=${() => this.requestUpdate()}
-                  @authorization-request=${(event: AuthorizationRequestEvent) => {
-                    const { draft, operation } = event.detail;
-                    event.response = this.#saveScenario(draft, operation);
-                  }}
-                  @authorization-applied=${(event: AuthorizationAppliedEvent) => {
-                    event.completion = this.#authorizationApplied(event.detail);
-                  }}
-                  @authorization-restore=${() => this.#openDialog({ kind: "restore-ability" })}
-                  @scenario-select=${(event: CustomEvent<ScenarioId>) => {
-                    const id = event.detail;
-                    if (this.#scenario.id === id) return;
-                    if (!this.#confirmDiscard()) {
-                      event.preventDefault();
-                      return;
-                    }
-                    this.#approvedContextChange = true;
-                    this.scenario = id;
-                  }}
-                  .view=${{
-                    active: this._settingsTab === "Authorization",
-                    ready: this.#ready,
-                    editorDeferred: this._runtime === "starting",
-                    ability,
-                    ...this._entitySchema,
-                    theme: this.theme,
-                    scenario,
-                    scope: this.#scopeKey,
-                    blocked: !!this.#opToken,
-                  } satisfies AuthorizationView}
-                ></casl-authorization>
-                <casl-schema-seeds
-                  data-active=${this._settingsTab === "Schema & Seeds"}
-                  .view=${this.#schema.view(this._settingsTab === "Schema & Seeds", this.theme)}
-                ></casl-schema-seeds>
-              </casl-tabs>
-            </div>
-            <casl-request-inspector
-              data-active=${this._area === "Inspector"}
-              .apiBase=${this.apiBase}
-              .runtimeKey=${this.#connectionKey}
-              .selection=${this.#selection}
-              .ready=${this.#ready}
-              .users=${this.#users}
-              @inspector-request=${(event: InspectorRequestEvent) => {
-                const { draft, operation, selection } = event.detail;
-                event.response = this.#request(draft, operation, undefined, selection);
-              }}
-              @inspector-refresh=${(event: InspectorRefreshEvent) => {
-                event.completion = this.#refresh();
-              }}
-              @inspector-capture=${(event: CustomEvent<HttpTrace>) =>
-                this.#emit("request", { trace: event.detail })}
-              @inspector-interaction=${(event: CustomEvent<Record<string, unknown>>) =>
-                this.#emit("inspector", event.detail)}
-            ></casl-request-inspector>
-          </div>
-          ${tools(
-            this.#ready,
-            () => this.#openDialog({ kind: "reset-session" }),
-            () => void this.#download(),
-          )}
-        </main>
-        ${modal(
-          dialog?.kind,
-          dialog && this.#dialogContent(dialog, dialogView),
-          dialog?.kind === "restore-ability" ? this.#authorization?.restoreState.error ?? "" : this._dialogError,
-          dialogView,
-        )}
-      </div>
-    `;
+                theme: this.theme,
+                scenario: this.#scenario,
+                scope: this.#scopeKey,
+                blocked: !!this.#sessionActions?.busy,
+              } satisfies AuthorizationView}></casl-authorization>
+            <casl-schema-seeds slot="schema" .context=${{
+              scope: () => this.#databaseScopeKey,
+              theme: this.theme,
+              request: (draft: RequestDraft, operation: string) => this.#request(draft, operation),
+              applied: async (response: Response) => {
+                this.#selectResponse(response);
+                await this.#refresh("context");
+              },
+              observe: (outcome: "success" | "error") => this.#observe({ event: "schema-seeds-changed", outcome }),
+            } satisfies SchemaSeedsContext}></casl-schema-seeds>
+          </casl-settings-panel>
+          <casl-request-inspector slot="inspector" .apiBase=${this.apiBase}
+            .runtimeKey=${this.#connectionKey} .selection=${this.#selection} .ready=${this.#ready}
+            .users=${this.#users}
+            @inspector-request=${(event: InspectorRequestEvent) => {
+              const { draft, operation, selection } = event.detail;
+              event.response = this.#request(draft, operation, undefined, selection);
+            }}
+            @inspector-refresh=${(event: InspectorRefreshEvent) => { event.completion = this.#refresh(); }}
+            @inspector-capture=${(event: CustomEvent<HttpTrace>) => this.#emit("request", { trace: event.detail })}
+            @inspector-interaction=${(event: CustomEvent<Record<string, unknown>>) => this.#emit("inspector", event.detail)}
+          ></casl-request-inspector>
+          <casl-session-actions slot="tools" @session-actions-change=${() => this.requestUpdate()}
+            .view=${{
+              ready: this.#ready,
+              blocked: !!this.#authorization?.busy,
+              request: (draft: RequestDraft, operation: string) => this.#request(draft, operation),
+              selectResponse: (response: Response) => this.#selectResponse(response),
+              reset: async () => {
+                this.#schema?.reset();
+                await this.#refresh();
+              },
+              reportError: (message: string) => { this._error = message; },
+              beforeOpen: () => this.#inspector?.closeComposer(),
+            } satisfies SessionActionsView}></casl-session-actions>
+        </casl-playground-layout>
+      </div>`;
   }
 }
 

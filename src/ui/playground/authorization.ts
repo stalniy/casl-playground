@@ -2,11 +2,11 @@ import type { AnyAbility } from "@casl/ability";
 import { LitElement, css, html, nothing } from "lit";
 import type { RequestDraft } from "../services/client";
 import type { AbilityDefinition, EntitySchema, Scenario } from "../../app/domain";
-import { highlighted } from "../shared/code";
-import { docsLink, docsLinkStyles } from "../shared/docs-link";
-import { json } from "../shared/json";
 import { panelStyles, sharedStyles } from "../shared/styles";
-import "./ability-editor";
+import "./permission-source";
+import "./resolved-rules";
+import { type ConfirmationView } from "./confirmation-dialog";
+import "./confirmation-dialog";
 import { AuthorizationDrafts } from "./authorization-drafts";
 import type { Theme } from "./chrome";
 import type { TypeScriptValidation } from "./monaco-setup";
@@ -60,9 +60,10 @@ export class AuthorizationAppliedEvent extends CustomEvent<AuthorizationApplied>
 }
 
 export class Authorization extends LitElement {
-  static properties = { view: { attribute: false } };
+  static properties = { view: { attribute: false }, _restoreOpen: { state: true } };
 
   view!: AuthorizationView;
+  private _restoreOpen = false;
 
   readonly #drafts = new AuthorizationDrafts({
     scope: () => this.view.scope,
@@ -101,7 +102,12 @@ export class Authorization extends LitElement {
     this.#changed();
   }
 
-  cancel() { this.#drafts.cancel(); }
+  cancel() {
+    this.#drafts.cancel();
+    this.closeRestore();
+  }
+
+  closeRestore() { this._restoreOpen = false; }
 
   restore() { return this.#drafts.restore(); }
 
@@ -120,14 +126,13 @@ export class Authorization extends LitElement {
   }
 
   #validationFor(source: string): TypeScriptValidation {
-    const editor = this.renderRoot.querySelector("casl-ability-editor");
+    const editor = this.renderRoot.querySelector("casl-permission-source");
     return editor?.validationFor(source, this.view, this.view.scenario.id) ?? "pending";
   }
 
   static styles = [
     sharedStyles,
     panelStyles,
-    docsLinkStyles,
     css`
       :host {
         display: block;
@@ -140,25 +145,6 @@ export class Authorization extends LitElement {
         padding-bottom: .9rem;
         min-height: 13rem;
       }
-      .code-heading {
-        justify-content: space-between;
-        margin-bottom: .5rem
-      }
-      .code-heading .group {
-        justify-content: flex-end
-      }
-      .policy-feedback {
-        margin-top: .5rem;
-        overflow-wrap: anywhere
-      }
-      .code-details {
-        margin-top: .65rem
-      }
-      summary {
-        cursor: pointer;
-        font-size: .88rem;
-        font-weight: 600
-      }
     `,
   ];
 
@@ -166,7 +152,10 @@ export class Authorization extends LitElement {
     if (!this.view) return nothing;
     const view = this.#drafts.view({
       ...this.view,
-      restore: () => this.#notify("authorization-restore"),
+      restore: () => {
+        this.#notify("authorization-restore");
+        this._restoreOpen = true;
+      },
       inspect: detail => this.#notify("authorization-inspect", detail),
     });
     return html`
@@ -180,90 +169,31 @@ export class Authorization extends LitElement {
             .scenario=${view.scenario}
           ></casl-scenario-picker>
           <div class="tab-enter" ?inert=${this.#drafts.source === null}>
-            ${permissionSource(view, this.view.editorDeferred ?? false, this.#validationFor(view.draft), () => this.requestUpdate())}
-            <details class="code-details" @toggle=${(event: Event) => {
-              if ((event.currentTarget as HTMLDetailsElement).open) view.inspect("rules");
-            }}>
-              <summary>
-                <span>Resolved CASL rules</span>
-                <span style="float: right">
-                  ${docsLink("guide/define-rules/#ability-builder-class", "Define ability rules")}
-                </span>
-              </summary>
-              <pre>${highlighted(json(view.ability.rules), "json")}</pre>
-            </details>
+            <casl-permission-source .view=${view}
+              .editorDeferred=${this.view.editorDeferred ?? false}></casl-permission-source>
+            <casl-resolved-rules .rules=${view.ability.rules}
+              .inspect=${() => view.inspect("rules")}></casl-resolved-rules>
           </div>
         </div>
-      </section>`;
+      </section>
+      <casl-confirmation-dialog .view=${{
+        open: this._restoreOpen,
+        title: "Restore default ability?",
+        description: "Replace the saved policy with the default ability. Your project data will be kept.",
+        label: "Restore default",
+        ready: this.view.ready,
+        busy: this.restoreState.busy,
+        error: this.restoreState.error,
+        confirm: () => void this.restore(),
+        dismiss: (event?: Event) => {
+          event?.preventDefault();
+          if (!this.restoreState.busy) this.closeRestore();
+        },
+      } satisfies ConfirmationView}></casl-confirmation-dialog>`;
   }
 }
 
 if (!customElements.get("casl-authorization")) customElements.define("casl-authorization", Authorization);
-
-const validationFeedback = {
-  pending: "Checking TypeScript…",
-  invalid: "Fix the TypeScript issues in the ability source before saving.",
-  unavailable: "TypeScript validation is unavailable. The ability cannot be saved.",
-  valid: "",
-};
-
-function permissionSource(
-  view: AuthorizationEditorView,
-  editorDeferred: boolean,
-  validation: TypeScriptValidation,
-  onValidationChange: () => void,
-) {
-  const dirty = view.draft !== view.source;
-  return html`
-    <div class="code-heading group">
-      <div class="group">
-        ${dirty
-          ? html`
-            <button
-              class="btn"
-              ?disabled=${view.saving}
-              @click=${view.discard}
-            >Discard changes</button>
-            <button
-              class="btn primary"
-              ?disabled=${!view.ready || view.saving || validation !== "valid"}
-              @click=${view.save}
-            >Save &amp; apply</button>`
-          : nothing}
-        ${view.edited
-          ? html`
-            <button
-              class="btn"
-              aria-haspopup="dialog"
-              ?disabled=${!view.ready || view.saving}
-              @click=${view.restore}
-            >Restore default</button>`
-          : nothing}
-      </div>
-    </div>
-    <casl-ability-editor .value=${view.draft} .applied=${view.source} .theme=${view.theme}
-      .deferred=${editorDeferred}
-      .entities=${view.entities} .rootEntityTypes=${view.rootEntityTypes} .scenario=${view.scenario.id}
-      @ability-input=${(event: CustomEvent<string>) => view.updateDraft(event.detail)}
-      @validation-change=${onValidationChange}></casl-ability-editor>
-    ${dirty && validationFeedback[validation]
-      ? html`<p class="policy-feedback meta" role="status">${validationFeedback[validation]}</p>`
-      : nothing}
-    ${view.error ? html`<p class="policy-feedback error" role="alert">${view.error}</p>` : nothing}
-    ${view.saving
-      ? html`<p
-          class="policy-feedback meta"
-          role="status"
-        >Saving ability…</p>`
-      : nothing}
-    ${view.status
-      ? html`<p
-          class="policy-feedback meta"
-          role="status"
-        >${view.status}</p>`
-      : nothing}
-  `;
-}
 
 declare global {
   interface HTMLElementTagNameMap {

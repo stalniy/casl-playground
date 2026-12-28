@@ -1,0 +1,91 @@
+import { LitElement, html, css } from "lit";
+import { sharedStyles } from "../shared/styles";
+import type { RuntimeState, Theme } from "./chrome";
+import "./header";
+import "./playground-notifications";
+import "../shared/tabs";
+import { playgroundStyle } from "./playground-style";
+
+export type Area = "Application" | "Settings" | "Inspector";
+
+export class PlaygroundLayout extends LitElement {
+  static properties = {
+    mode: { reflect: true },
+    theme: {},
+    runtime: {},
+    error: {},
+    rulesError: {},
+    persistenceWarning: { type: Boolean },
+    retry: { attribute: false },
+    _area: { state: true },
+  };
+
+  static styles = [sharedStyles, playgroundStyle, css`
+    :host {
+      display: block
+    }
+  `];
+
+  mode = "full";
+  theme: Theme = "auto";
+  runtime: RuntimeState = "starting";
+  error = "";
+  rulesError?: string;
+  persistenceWarning = false;
+  retry?: () => void;
+  private _area: Area = "Application";
+
+  #keepFocusVisible(event: FocusEvent) {
+    const target = event.target;
+    if (!(target instanceof HTMLElement)) return;
+    requestAnimationFrame(() => {
+      if (!target.matches(":focus-visible")) return;
+      const topbar = this.renderRoot.querySelector("casl-playground-header");
+      if (topbar
+        && target.getBoundingClientRect().top < topbar.getBoundingClientRect().bottom + 4) {
+        target.scrollIntoView({ block: "center", inline: "nearest" });
+      }
+    });
+  }
+
+  render() {
+    return html`
+      <div class="shell">
+        <casl-playground-header sw-state=${this.runtime} theme=${this.theme}
+          @theme-change=${(event: CustomEvent<Theme>) => {
+            this.dispatchEvent(new CustomEvent("theme-change", { detail: event.detail }));
+          }}></casl-playground-header>
+        <main class="main" @focusin=${this.#keepFocusVisible}>
+          <div class="intro">
+            <div>
+              <h1>Define permissions once. Enforce them everywhere.</h1>
+              <p>Inspect the same CASL rules in the UI, API, and PostgreSQL.</p>
+            </div>
+          </div>
+          <casl-playground-notifications .error=${this.error} .runtime=${this.runtime}
+            .rulesError=${this.rulesError} .persistenceWarning=${this.persistenceWarning}
+            .retry=${this.retry}></casl-playground-notifications>
+          <casl-tabs class="mobile-tabs" .items=${["Application", "Settings", "Inspector"]}
+            .selected=${this._area} label="Playground area" @tab-change=${(event: CustomEvent<Area>) => {
+              this._area = event.detail;
+              this.dispatchEvent(new CustomEvent("area-change", { detail: event.detail }));
+            }}></casl-tabs>
+          <div class="layout">
+            ${(["Application", "Settings", "Inspector"] as const).map(area => html`
+              <div class="area" data-active=${this._area === area}>
+                <slot name=${area.toLowerCase()}></slot>
+              </div>`)}
+          </div>
+          <slot name="tools"></slot>
+        </main>
+      </div>`;
+  }
+}
+
+customElements.define("casl-playground-layout", PlaygroundLayout);
+
+declare global {
+  interface HTMLElementTagNameMap {
+    "casl-playground-layout": PlaygroundLayout;
+  }
+}
