@@ -1,7 +1,7 @@
 import type { ScenarioId } from "../../../app/domain";
 import { failure, success } from "../../domain/result";
 import type { PolicyRepository } from "../../infra/repositories/PolicyRepository";
-import type { SessionCache } from "../session-cache";
+import type { SessionCache } from "../SessionCache";
 
 export class PolicyService {
   readonly #repository: PolicyRepository;

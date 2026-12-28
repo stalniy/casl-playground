@@ -3,7 +3,7 @@ import { openDatabase, type DbAdapter, type DbConnection } from "../../infra/db/
 import { EntitySchemaRepository } from "../../infra/repositories/EntitySchemaRepository";
 import { DEFAULT_SCHEMA_SQL } from "../../infra/seeds/defaultEntitySchema";
 import { defaultSeeds } from "../../infra/seeds/defaultSeeds";
-import { SessionCache } from "../session-cache";
+import { SessionCache } from "../SessionCache";
 
 export interface SessionServices {
   db: DbAdapter;

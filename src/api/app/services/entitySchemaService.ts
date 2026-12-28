@@ -6,7 +6,7 @@ import { PolicyRepository } from "../../infra/repositories/PolicyRepository";
 import { DEFAULT_READONLY_SCHEMA_SQL } from "../../infra/seeds/defaultEntitySchema";
 import { generateSeeds } from "../../infra/seeds/generateSeeds";
 import type { EntitySchema } from "../../domain/EntitySchema";
-import type { SessionServices } from "./sessionService";
+import type { SessionServices } from "./SessionService";
 
 export async function getEntitySchema(db: DbAdapter, entitySchema: EntitySchema) {
   return success({

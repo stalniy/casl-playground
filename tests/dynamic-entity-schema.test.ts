@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
 import { generateSeeds } from "../src/api/infra/seeds/generateSeeds";
 import { recordKey } from "../src/utils";
-import { SessionService } from "../src/api/app/services/sessionService";
+import { SessionService } from "../src/api/app/services/SessionService";
 import { EntitySchemaRepository } from "../src/api/infra/repositories/EntitySchemaRepository";
 import { createPostgresDb } from "./postgres-db";
 import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";

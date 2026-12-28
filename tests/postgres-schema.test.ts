@@ -1,5 +1,5 @@
 import { applyEntitySchemaToSession, validateDraft } from "../src/api/app/services/entitySchemaService";
-import type { SessionService } from "../src/api/app/services/sessionService";
+import type { SessionService } from "../src/api/app/services/SessionService";
 import { resultValue } from "./result-value";
 import { describe, expect, it } from "vitest";
 import { createPostgresDb } from "./postgres-db";
@@ -185,7 +185,7 @@ describe("PostgreSQL schema", () => {
   });
 
   it("keeps the active schema when an enum definition is invalid", async () => {
-    const { SessionService } = await import("../src/api/app/services/sessionService");
+    const { SessionService } = await import("../src/api/app/services/SessionService");
     await using fixture = setup(new SessionService());
     const { sessions } = fixture;
     await sessions.use("enum-test", async () => undefined);
@@ -200,7 +200,7 @@ describe("PostgreSQL schema", () => {
   }, 30000);
 
   it("rejects invalid ID defaults without replacing data", async () => {
-    const { SessionService } = await import("../src/api/app/services/sessionService");
+    const { SessionService } = await import("../src/api/app/services/SessionService");
     await using fixture = setup(new SessionService());
     const { sessions } = fixture;
     const initial = await sessions.use(

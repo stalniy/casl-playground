@@ -6,7 +6,7 @@ import type { EmbeddedEntitySaveInstruction, Row, ScenarioId } from "../src/app/
 import { EntityRepository } from "../src/api/infra/repositories/EntityRepository";
 import { EntitySchemaRepository } from "../src/api/infra/repositories/EntitySchemaRepository";
 import { DEFAULT_READONLY_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
-import { traceAuthorization } from "../src/api/app/authorization";
+import { traceAuthorization } from "../src/api/app/traceAuthorization";
 import { entitiesService } from "../src/api/app/services/entitiesService";
 import type { ExecutionTrace } from "../src/api/app/trace";
 

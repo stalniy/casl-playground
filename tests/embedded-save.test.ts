@@ -7,7 +7,7 @@ import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
 import { EntitySchemaRepository } from "../src/api/infra/repositories/EntitySchemaRepository";
 import { EntityRepository } from "../src/api/infra/repositories/EntityRepository";
 import { entitiesService } from "../src/api/app/services/entitiesService";
-import { traceAuthorization } from "../src/api/app/authorization";
+import { traceAuthorization } from "../src/api/app/traceAuthorization";
 import type { CreateEntityInstruction, EmbeddedEntitySaveInstruction, SaveEntityInstruction } from "../src/app/domain";
 import type { ExecutionTrace } from "../src/api/app/trace";
 

@@ -6,7 +6,7 @@ import { createApi } from "../src/api/createApi";
 import { registerEntities } from "../src/api/http/routes/entities";
 import type { Environment } from "../src/api/http/context";
 import { EntitySchema } from "../src/api/domain/EntitySchema";
-import { SessionService } from "../src/api/app/services/sessionService";
+import { SessionService } from "../src/api/app/services/SessionService";
 import { DEFAULT_SCHEMA_SQL, DEFAULT_READONLY_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
 import { defaultAbilitySource } from "../src/api/app/defaultAbilitySource";
 import type { ExecutionTrace } from "../src/api/app/trace";
