@@ -1,10 +1,10 @@
 import { resultValue } from "./result-value";
 import { describe, expect, it } from "vitest";
 import { parseTableMetadata } from "../src/api/domain/parseTableMetadata";
-import type { EntityType } from "../src/app/domain";
+import type { EntityTypeMetadata } from "../src/app/domain";
 
 describe(parseTableMetadata.name, () => {
-  function entities(comment: string): EntityType[] {
+  function entities(comment: string): EntityTypeMetadata[] {
     return [
       { name: "Parent", table: "parents", comment, key: ["id"], columns: [{ name: "id", type: "text", notNull: true, primaryKey: 1, defaultValue: null, enumValues: null }], foreignKeys: [] },
       { name: "Child", table: "children", key: ["id"], columns: [], foreignKeys: [

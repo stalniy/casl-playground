@@ -5,13 +5,13 @@ import { languages, Range, type editor } from "monaco-editor/editor/editor.api.j
 import { AbilityEditor } from "../../src/ui/playground/ability-editor";
 import { setupEditor } from "./setup-editor";
 import { getTypeScriptWorker } from "monaco-editor/languages/features/typescript/register.js";
-import type { EntityType } from "../../src/app/domain";
+import type { EntityTypeMetadata } from "../../src/app/domain";
 
 const entity = (
   name: string,
   table: string,
   columns: [string, string, string[]?][],
-): EntityType => ({
+): EntityTypeMetadata => ({
   name,
   table,
   key: ["id"],
@@ -219,7 +219,7 @@ function setupColorCompletion() {
   };
 }
 
-function setupAbilityEditor(value: string, entities: EntityType[] = []) {
+function setupAbilityEditor(value: string, entities: EntityTypeMetadata[] = []) {
   return setupEditor(html`<casl-ability-editor
       .value=${value}
       .entities=${entities}

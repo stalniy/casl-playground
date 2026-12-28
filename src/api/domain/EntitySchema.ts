@@ -1,28 +1,33 @@
 import { failure, success, type DomainError, type Result } from "./result";
 import { z } from "zod";
-import type { Column, EntityType, Identity, Row, Value } from "../../app/domain";
+import type { Column, Embedding, EntityTypeMetadata, Identity, Row, Value } from "../../app/domain";
+
+export type { EntityType };
 
 export class EntitySchema {
-  readonly #entityTypes: EntityType[];
+  readonly #metadata: EntityTypeMetadata[];
   readonly #embeddedEntityTypes: Set<string>;
-  readonly #fieldPathsPerType = new WeakMap<EntityType, string[]>();
-  readonly #mutationPathsPerType = new WeakMap<EntityType, string[]>();
-  readonly #createValidationSchemaPerType = new WeakMap<EntityType, z.ZodObject>();
-  readonly #updateValidationSchemaPerType = new WeakMap<EntityType, z.ZodObject>();
-  readonly #embeddedUpdateValidationSchemaPerType = new WeakMap<EntityType, z.ZodObject>();
+  readonly #entityTypes = new WeakMap<EntityTypeMetadata, EntityType>();
 
-  constructor(entityTypes: EntityType[]) {
-    this.#entityTypes = entityTypes;
-    this.#embeddedEntityTypes = new Set(entityTypes.flatMap((entityType) => {
+  constructor(metadata: EntityTypeMetadata[]) {
+    this.#metadata = metadata;
+    this.#embeddedEntityTypes = new Set(metadata.flatMap((entityType) => {
       if (!entityType.embeddings) return [];
       return entityType.embeddings.map(type => type.entityTypeName);
     }));
   }
 
   getEntityType(name: string): EntityType | null {
-    const entityType = this.#entityTypes.find(entity => entity.name === name)
-      ?? this.#entityTypes.find(entity => entity.table === name);
-    return entityType || null;
+    const metadata = this.#metadata.find(entity => entity.name === name)
+      ?? this.#metadata.find(entity => entity.table === name);
+    if (!metadata) return null;
+
+    let entityType = this.#entityTypes.get(metadata);
+    if (!entityType) {
+      entityType = new EntityType(metadata, this);
+      this.#entityTypes.set(metadata, entityType);
+    }
+    return entityType;
   }
 
   getEntityTypeOrThrow(name: string): EntityType {
@@ -31,86 +36,95 @@ export class EntitySchema {
     return entityType;
   }
 
-  getValidationSchema(entityType: EntityType): z.ZodObject {
-    let validationSchema = this.#createValidationSchemaPerType.get(entityType);
-    if (validationSchema) return validationSchema;
-
-    const fields = Object.fromEntries(entityType.columns.map((column) => {
-      const schema = columnSchema(column);
-      return [column.name, (column.notNull ? schema : schema.nullable()).optional()];
-    }));
-    validationSchema = z.strictObject(fields);
-    this.#createValidationSchemaPerType.set(entityType, validationSchema);
-
-    return validationSchema;
-  }
-
-  getUpdateSchema(entityType: EntityType, embedded: boolean): z.ZodObject {
-    const cache = embedded
-      ? this.#embeddedUpdateValidationSchemaPerType
-      : this.#updateValidationSchemaPerType;
-    let schema = cache.get(entityType);
-    if (schema) return schema;
-
-    const immutable = immutableFields(entityType, embedded);
-    for (const binding of entityType.bindings ?? []) immutable.add(binding.column);
-    const { shape } = this.getValidationSchema(entityType);
-    schema = z.object(Object.fromEntries(
-      Object.entries(shape).filter(([field]) => !immutable.has(field)),
-    ));
-    cache.set(entityType, schema);
-    return schema;
-  }
-
-  getFieldPaths(
-    entityType: EntityType,
-    includeEmbeddedRootField = false,
-    ancestors: string[] = [],
-  ): string[] {
-    const cache = includeEmbeddedRootField ? this.#mutationPathsPerType : this.#fieldPathsPerType;
-    let fields = ancestors.length ? undefined : cache.get(entityType);
-    if (fields) return fields;
-
-    const path = [...ancestors, entityType.table];
-    fields = entityType.columns.map(column => column.name);
-    for (const embedding of entityType.embeddings ?? []) {
-      const child = this.getEntityTypeOrThrow(embedding.entityTypeName);
-      if (path.includes(child.table)) continue;
-
-      if (includeEmbeddedRootField) fields.push(embedding.field);
-      for (const nestedField of this.getFieldPaths(child, includeEmbeddedRootField, path)) {
-        fields.push(`${embedding.field}.${nestedField}`);
-      }
-    }
-    if (!ancestors.length) cache.set(entityType, fields);
-    return fields;
-  }
-
-  pickEntityFields(entityType: EntityType, data: Row) {
-    const { shape } = this.getValidationSchema(entityType);
-    return Object.keys(data).filter(field => Object.hasOwn(shape, field));
-  }
-
   isEmbeddedEntity(name: string): boolean {
     return this.#embeddedEntityTypes.has(name);
   }
 
-  rootEntityTypes(): EntityType[] {
-    return this.#entityTypes.filter(type => !this.isEmbeddedEntity(type.name));
-  }
-
   toJSON() {
     return {
-      entities: this.#entityTypes,
-      rootEntityTypes: this.rootEntityTypes(),
+      entities: this.#metadata,
+      rootEntityTypes: this.#metadata.filter(type => !this.isEmbeddedEntity(type.name)),
     };
   }
 
-  getEntityTypes(): readonly Readonly<EntityType>[] {
-    return this.#entityTypes;
+  listEntityTypeMetadata(): readonly Readonly<EntityTypeMetadata>[] {
+    return this.#metadata;
+  }
+}
+
+class EntityType {
+  readonly metadata: EntityTypeMetadata;
+  readonly #schema: EntitySchema;
+  readonly #fieldPaths = new Map<boolean, string[]>();
+  readonly #updateSchemas = new Map<boolean, z.ZodObject>();
+  #validationSchema?: z.ZodObject;
+
+  constructor(metadata: EntityTypeMetadata, schema: EntitySchema) {
+    this.metadata = metadata;
+    this.#schema = schema;
   }
 
-  withBoundValues(entityType: EntityType, data: Row, user?: Identity): Result<Row, DomainError> {
+  resolveEmbeddedType(embedding: Embedding): EntityType {
+    return this.#schema.getEntityTypeOrThrow(embedding.entityTypeName);
+  }
+
+  fieldPaths(includeEmbeddedRootField = false): string[] {
+    let fields = this.#fieldPaths.get(includeEmbeddedRootField);
+    if (!fields) {
+      fields = this.#collectFieldPaths(includeEmbeddedRootField, []);
+      this.#fieldPaths.set(includeEmbeddedRootField, fields);
+    }
+    return fields;
+  }
+
+  #collectFieldPaths(includeEmbeddedRootField: boolean, ancestors: string[]): string[] {
+    const entityType = this.metadata;
+    const path = [...ancestors, entityType.table];
+    const fields = entityType.columns.map(column => column.name);
+    for (const embedding of entityType.embeddings ?? []) {
+      const child = this.resolveEmbeddedType(embedding);
+      if (path.includes(child.metadata.table)) continue;
+
+      if (includeEmbeddedRootField) fields.push(embedding.field);
+      for (const nestedField of child.#collectFieldPaths(includeEmbeddedRootField, path)) {
+        fields.push(`${embedding.field}.${nestedField}`);
+      }
+    }
+    return fields;
+  }
+
+  getValidationSchema(): z.ZodObject {
+    if (this.#validationSchema) return this.#validationSchema;
+
+    const fields = Object.fromEntries(this.metadata.columns.map((column) => {
+      const schema = columnSchema(column);
+      return [column.name, (column.notNull ? schema : schema.nullable()).optional()];
+    }));
+    this.#validationSchema = z.strictObject(fields);
+    return this.#validationSchema;
+  }
+
+  getUpdateSchema(embedded: boolean): z.ZodObject {
+    let schema = this.#updateSchemas.get(embedded);
+    if (schema) return schema;
+
+    const immutable = immutableFields(this.metadata, embedded);
+    for (const binding of this.metadata.bindings ?? []) immutable.add(binding.column);
+    const { shape } = this.getValidationSchema();
+    schema = z.object(Object.fromEntries(
+      Object.entries(shape).filter(([field]) => !immutable.has(field)),
+    ));
+    this.#updateSchemas.set(embedded, schema);
+    return schema;
+  }
+
+  pickEntityFields(data: Row) {
+    const { shape } = this.getValidationSchema();
+    return Object.keys(data).filter(field => Object.hasOwn(shape, field));
+  }
+
+  withBoundValues(data: Row, user?: Identity): Result<Row, DomainError> {
+    const entityType = this.metadata;
     if (!entityType.bindings?.length) return success(data);
     if (!user) return failure("invalid", `${entityType.name}: Field bindings require an acting user.`);
     const values = Object.create(null);
@@ -123,11 +137,15 @@ export class EntitySchema {
   }
 }
 
-export function hasRecordKey(entityType: EntityType, key: Row) {
+export function hasRecordKey(entityType: EntityTypeMetadata, key: Row) {
   return entityType.key.every(field => key[field] != null);
 }
 
-export function validateUnchangedBindings(entityType: EntityType, expected: Row, data: Row) {
+export function validateUnchangedBindings(
+  entityType: EntityTypeMetadata,
+  expected: Row,
+  data: Row,
+) {
   for (const { column } of entityType.bindings ?? []) {
     if (column in data && expected[column] !== data[column]) {
       return failure("invalid", `${entityType.name}: Bound field "${column}" cannot be changed.`);
@@ -137,7 +155,7 @@ export function validateUnchangedBindings(entityType: EntityType, expected: Row,
 }
 
 export function validateUnchangedKeys(
-  entityType: EntityType,
+  entityType: EntityTypeMetadata,
   current: Row,
   data: Row,
   embedded: boolean,
@@ -150,7 +168,7 @@ export function validateUnchangedKeys(
   return success(undefined);
 }
 
-function immutableFields(entityType: EntityType, embedded: boolean) {
+function immutableFields(entityType: EntityTypeMetadata, embedded: boolean) {
   const immutable = new Set(entityType.key);
   if (embedded) {
     for (const fk of entityType.foreignKeys) {

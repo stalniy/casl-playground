@@ -1,5 +1,5 @@
 import type { Faker } from "@faker-js/faker";
-import type { Column, EntityType } from "../../../app/domain";
+import type { Column, EntityTypeMetadata } from "../../../app/domain";
 
 type DateHint = "created" | "updated" | "published" | "start" | "end";
 interface SeedContext {
@@ -14,7 +14,7 @@ export function dateHint(name: string): DateHint | undefined {
 
 export function genColumnValue(
   column: Column,
-  entity: EntityType,
+  entity: EntityTypeMetadata,
   faker: Faker,
   context: SeedContext = {},
 ): unknown {
@@ -94,7 +94,7 @@ function relatedDates(context: SeedContext, faker: Faker) {
   return context.dates;
 }
 
-function textValue(name: string, entity: EntityType, faker: Faker) {
+function textValue(name: string, entity: EntityTypeMetadata, faker: Faker) {
   if (name === "id" || name.endsWith("id") || name === "uuid") return faker.string.uuid();
   if (/email/.test(name)) return faker.internet.email();
   if (/^(firstname|givenname)$/.test(name)) return faker.person.firstName();

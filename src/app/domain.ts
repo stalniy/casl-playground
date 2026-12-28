@@ -55,7 +55,7 @@ export interface FieldBinding {
   column: string;
   userField: keyof Identity;
 }
-export interface EntityType {
+export interface EntityTypeMetadata {
   name: string;
   table: string;
   columns: Column[];
@@ -68,8 +68,8 @@ export interface EntityType {
   bindings?: FieldBinding[];
 }
 export interface EntitySchema {
-  entities: EntityType[];
-  rootEntityTypes: EntityType[];
+  entities: EntityTypeMetadata[];
+  rootEntityTypes: EntityTypeMetadata[];
 }
 
 export type Value = string | number | boolean | null | Value[] | { [key: string]: Value };

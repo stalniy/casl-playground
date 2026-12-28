@@ -2,11 +2,11 @@ import { createMongoAbility } from "@casl/ability";
 import { html } from "lit";
 import { describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-lit/pure";
-import type { EntityType, ForeignKey, Row } from "../../src/app/domain";
+import type { EntityTypeMetadata, ForeignKey, Row } from "../../src/app/domain";
 import { DynamicApp, type DynamicView } from "../../src/ui/pm-app/dynamic-app";
 import { indexAggregateRecords, loadTabRecords } from "../../src/ui/pm-app/references";
 
-function entity(name: string, table: string, fields: string[], key = ["id"]): EntityType {
+function entity(name: string, table: string, fields: string[], key = ["id"]): EntityTypeMetadata {
   return {
     name,
     table,
@@ -202,7 +202,7 @@ describe(DynamicApp.name, () => {
       reference(2, ["owner"], "users", ["email"]),
     ];
     const entities = [source, target, user, unrelated];
-    const list = vi.fn<(type: EntityType, filters?: URLSearchParams) => Promise<Row[]>>();
+    const list = vi.fn<(type: EntityTypeMetadata, filters?: URLSearchParams) => Promise<Row[]>>();
     list.mockImplementation(async (type) => {
       switch (type.table) {
         case "sources": return [
@@ -321,7 +321,7 @@ describe(DynamicApp.name, () => {
   });
 });
 
-function setup(extraMembershipFields: EntityType["columns"] = []) {
+function setup(extraMembershipFields: EntityTypeMetadata["columns"] = []) {
   const project = entity("Project", "projects", ["id", "name", "tenantId"]);
   project.bindings = [{ column: "tenantId", userField: "tenantId" }];
   project.embeddings = [

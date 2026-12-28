@@ -2,7 +2,7 @@ import { LitElement, html, css, nothing, type PropertyValues } from "lit";
 import { map } from "lit/directives/map.js";
 import { repeat } from "lit/directives/repeat.js";
 import { styleMap } from "lit/directives/style-map.js";
-import type { EntityType, Row } from "../../app/domain";
+import type { EntityTypeMetadata, Row } from "../../app/domain";
 import { sharedStyles } from "../shared/styles";
 import { icon } from "../shared/icon";
 import { routeKey } from "./record-route";
@@ -11,16 +11,16 @@ import { recordActions } from "./record-actions";
 import type { Can } from "./permissions";
 
 export interface RecordsTableView {
-  entity?: EntityType;
-  entities: EntityType[];
+  entity?: EntityTypeMetadata;
+  entities: EntityTypeMetadata[];
   records: Record<string, Row[]>;
   loading: boolean;
   busy: boolean;
   userId?: string;
   can: Can;
-  edit: (entity: EntityType, row?: Row) => void;
-  remove: (entity: EntityType, row: Row) => void;
-  inspect: (entity: EntityType, row: Row, navigate?: boolean) => void;
+  edit: (entity: EntityTypeMetadata, row?: Row) => void;
+  remove: (entity: EntityTypeMetadata, row: Row) => void;
+  inspect: (entity: EntityTypeMetadata, row: Row, navigate?: boolean) => void;
 }
 
 export class RecordsTable extends LitElement {

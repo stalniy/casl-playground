@@ -131,7 +131,7 @@ describe("Authorization", () => {
           for (const [action, type, expected] of checks) {
             const { sql, params } = accessibleBy(ability, scenario.id, action, type, entitySchema);
             const actual = (await db.query<{ id: string }>(
-              `SELECT id FROM ${entitySchema.getEntityTypes().find(entity => entity.name === type)!.table} WHERE (${sql}) ORDER BY id`,
+              `SELECT id FROM ${entitySchema.listEntityTypeMetadata().find(entity => entity.name === type)!.table} WHERE (${sql}) ORDER BY id`,
               params,
             )).rows;
             expect(actual.map(row => row.id), `${user.id} ${action} ${type}`).toEqual([...expected].sort());

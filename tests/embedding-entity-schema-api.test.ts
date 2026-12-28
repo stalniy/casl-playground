@@ -58,7 +58,7 @@ describe("Embedding entity schema API", () => {
     const exported = await (await request("/database")).text();
     await using restored = await openTemporaryDatabase();
     await restored.exec(exported);
-    expect((resultValue(await new EntitySchemaRepository(restored).findEntitySchema())).getEntityTypes().find(entity => entity.table === "projects")?.comment)
+    expect((resultValue(await new EntitySchemaRepository(restored).findEntitySchema())).listEntityTypeMetadata().find(entity => entity.table === "projects")?.comment)
       .toBe("Description @embed(project_memberships as members, notes as notes)");
     const unannotated = DEFAULT_SCHEMA_SQL.replace(/^COMMENT ON TABLE .*;$/gm, "");
     expect((await request("/entity-schema", "PUT", { sql: unannotated, seeds: defaultSeeds })).status).toBe(200);

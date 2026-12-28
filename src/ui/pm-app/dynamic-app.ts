@@ -1,6 +1,6 @@
 import { LitElement, html, css, nothing, type PropertyValues } from "lit";
 import type { AnyAbility } from "@casl/ability";
-import type { EntitySchema, EntityType, Identity, Row, ScenarioId } from "../../app/domain";
+import type { EntitySchema, EntityTypeMetadata, Identity, Row, ScenarioId } from "../../app/domain";
 import type { RequestDraft } from "../services/client";
 import { sharedStyles, panelStyles, dialogStyles } from "../shared/styles";
 import { icon } from "../shared/icon";
@@ -90,7 +90,7 @@ export class DynamicApp extends LitElement {
     this.#editor.open(this.view!, mutation);
   }
 
-  #inspect(entity: EntityType, row: Row, navigate?: boolean) {
+  #inspect(entity: EntityTypeMetadata, row: Row, navigate?: boolean) {
     if (this.view?.busy) return;
     if (navigate) this.view?.selectEntity(entity.table);
     this.#editor.close();

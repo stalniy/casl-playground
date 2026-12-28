@@ -1,4 +1,4 @@
-import type { Embedding, EntityType, FieldBinding, Identity } from "../../app/domain";
+import type { Embedding, EntityTypeMetadata, FieldBinding, Identity } from "../../app/domain";
 import { failure, success, type DomainError, type Result } from "./result";
 
 const IDENTIFIER_PATTERN = String.raw`(?:"(?:[^"]|"")+"|[A-Za-z_\u0080-\uFFFF][\w$\u0080-\uFFFF]*)`;
@@ -10,7 +10,7 @@ const USER_FIELDS: readonly (keyof Identity)[] = ["id", "name", "role", "tenantI
 const EMBEDDING_ENTRY_PATTERN = new RegExp(`^\\s*(${IDENTIFIER_PATTERN})\\s+as\\s+(${IDENTIFIER_PATTERN})\\s*`, "i");
 const FORBIDDEN_FIELD_NAMES = new Set(["__proto__", "prototype", "constructor"]);
 
-export function parseTableMetadata(entities: EntityType[]): Result<void, DomainError> {
+export function parseTableMetadata(entities: EntityTypeMetadata[]): Result<void, DomainError> {
   for (const entity of entities) {
     const bindings = parseBindings(entity);
     if (!bindings.ok) return bindings;
@@ -22,7 +22,7 @@ export function parseTableMetadata(entities: EntityType[]): Result<void, DomainE
   return success(undefined);
 }
 
-function parseBindings(entity: EntityType): Result<FieldBinding[], DomainError> {
+function parseBindings(entity: EntityTypeMetadata): Result<FieldBinding[], DomainError> {
   const bindings: FieldBinding[] = [];
   if (!entity.comment) return success(bindings);
 
@@ -58,8 +58,8 @@ function parseBindings(entity: EntityType): Result<FieldBinding[], DomainError> 
 }
 
 function parseEmbeddings(
-  parent: EntityType,
-  entities: EntityType[],
+  parent: EntityTypeMetadata,
+  entities: EntityTypeMetadata[],
 ): Result<Embedding[], DomainError> {
   const embeddings: Embedding[] = [];
   if (!parent.comment) return success(embeddings);

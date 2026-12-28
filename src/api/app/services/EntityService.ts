@@ -1,6 +1,6 @@
 import type { AnyAbility } from "@casl/ability";
 import { failure, success } from "../../domain/result";
-import type { Action, EntityType, Identity, SaveEntityInstruction, Row, ScenarioId } from "../../../app/domain";
+import type { Action, EntityTypeMetadata, Identity, SaveEntityInstruction, Row, ScenarioId } from "../../../app/domain";
 import { ruleTarget } from "../../../app/inspectAbility";
 import { EntityRepository } from "../../infra/repositories/EntityRepository";
 import { traceAuthorization } from "../traceAuthorization";
@@ -8,7 +8,7 @@ import type { ExecutionTrace } from "../trace";
 import type { DbAdapter } from "../../infra/db/createDbAdapter";
 import type { EntitySchemaService } from "./EntitySchemaService";
 
-import { hasRecordKey, type EntitySchema } from "../../domain/EntitySchema";
+import { hasRecordKey, type EntityType } from "../../domain/EntitySchema";
 import { DATABASE_INPUT_ERRORS, invalidDatabaseInput } from "../../infra/db/invalidDatabaseInput";
 import { collectSaveEntityInstructionPaths } from "../../domain/collectSaveEntityInstructionPaths";
 
@@ -22,17 +22,17 @@ type EntityAuthorization = ReturnType<typeof traceAuthorization>
   & Pick<EntityActor, "scenarioId" | "ability">;
 
 export class EntityService {
-  readonly #db: DbAdapter;
+  readonly #entityRepository: EntityRepository;
   readonly #entitySchemaService: EntitySchemaService;
   readonly #trace: ExecutionTrace;
 
   constructor(db: DbAdapter, entitySchemaService: EntitySchemaService, trace: ExecutionTrace) {
-    this.#db = db;
+    this.#entityRepository = new EntityRepository(db);
     this.#entitySchemaService = entitySchemaService;
     this.#trace = trace;
   }
 
-  #hasRelationalConditions(auth: EntityAuthorization, action: Action, entity: EntityType) {
+  #hasRelationalConditions(auth: EntityAuthorization, action: Action, entity: EntityTypeMetadata) {
     const { scenarioId, ability } = auth;
     const target = ruleTarget(scenarioId, action, entity.name);
     return ability.rulesFor(target.action, target.type).some(rule =>
@@ -42,7 +42,7 @@ export class EntityService {
   #fieldPermissions(
     auth: EntityAuthorization,
     action: Action,
-    entity: EntityType,
+    entity: EntityTypeMetadata,
     paths: string[],
   ) {
     const { scenarioId, ability } = auth;
@@ -76,7 +76,7 @@ export class EntityService {
 
   #savePermissions(
     auth: EntityAuthorization,
-    entity: EntityType,
+    entity: EntityTypeMetadata,
     draft: SaveEntityInstruction,
   ) {
     const { scenarioId, ability } = auth;
@@ -101,17 +101,12 @@ export class EntityService {
 
   #permissions(
     auth: EntityAuthorization,
-    entity: EntityType,
-    entitySchema: EntitySchema,
+    entityType: EntityType,
   ) {
+    const entity = entityType.metadata;
     return {
-      read: this.#fieldPermissions(auth, "read", entity, entitySchema.getFieldPaths(entity)),
-      update: this.#fieldPermissions(
-        auth,
-        "update",
-        entity,
-        entitySchema.getFieldPaths(entity, true),
-      ),
+      read: this.#fieldPermissions(auth, "read", entity, entityType.fieldPaths()),
+      update: this.#fieldPermissions(auth, "update", entity, entityType.fieldPaths(true)),
       delete: { allowed: auth.accessibleBy("delete").ofType(entity.name) },
     };
   }
@@ -122,89 +117,90 @@ export class EntityService {
     const entityType = entitySchema.getEntityType(name);
     if (!entityType) return failure("invalid", "Unknown entity.");
 
-    if (entitySchema.isEmbeddedEntity(entityType.name)) {
+    if (entitySchema.isEmbeddedEntity(entityType.metadata.name)) {
       return failure("invalid", "Embedded records must be accessed through their aggregate root.");
     }
     return success({
-      entitySchema,
       entityType,
       auth: {
         ...traceAuthorization(scenarioId, this.#trace, entitySchema, ability),
         scenarioId,
         ability,
       },
-      entityRepository: new EntityRepository(this.#db, entitySchema),
     });
   }
 
   async list(actor: EntityActor, name: string, filters: Record<string, string[]> = {}) {
     const entity = await this.#loadAggregateRoot(name, actor);
     if (!entity.ok) return entity;
-    const { entityRepository, entitySchema, entityType, auth } = entity.value;
+    const { entityType, auth } = entity.value;
+    const metadata = entityType.metadata;
     const columnFilters: [string, string[]][] = [];
     for (const [field, values] of Object.entries(filters)) {
-      if (field === "key" && entityType.key.length !== 1) {
+      if (field === "key" && metadata.key.length !== 1) {
         return failure("invalid", "Filter composite keys by their individual columns.");
       }
-      const column = field === "key" ? entityType.key[0] : field;
-      if (!entityType.columns.some(item => item.name === column)) {
+      const column = field === "key" ? metadata.key[0] : field;
+      if (!metadata.columns.some(item => item.name === column)) {
         return failure("invalid", `Unknown filter column: ${column}.`);
       }
       columnFilters.push([column, values]);
     }
-    const rows = await entityRepository.list(
+    const rows = await this.#entityRepository.list(
       entityType,
-      auth.accessibleBy("read").ofType(entityType.name),
-      this.#permissions(auth, entityType, entitySchema),
+      auth.accessibleBy("read").ofType(metadata.name),
+      this.#permissions(auth, entityType),
       columnFilters,
     );
-    return success({ rows, entityType, entitySchema });
+    return success({ rows, entityType });
   }
 
   async get(actor: EntityActor, name: string, key: Row) {
     const entity = await this.#loadAggregateRoot(name, actor);
     if (!entity.ok) return entity;
-    const { entityRepository, entitySchema, entityType, auth } = entity.value;
-    if (!auth.check("read", entityType.name)) {
+    const { entityType, auth } = entity.value;
+    const metadata = entityType.metadata;
+    if (!auth.check("read", metadata.name)) {
       return failure("denied", "Read denied.");
     }
 
-    if (!hasRecordKey(entityType, key)) return failure("invalid", "Missing record key.");
-    const row = await entityRepository.find(
+    if (!hasRecordKey(metadata, key)) return failure("invalid", "Missing record key.");
+    const row = await this.#entityRepository.find(
       entityType,
       key,
-      auth.accessibleBy("read").ofType(entityType.name),
-      this.#permissions(auth, entityType, entitySchema),
+      auth.accessibleBy("read").ofType(metadata.name),
+      this.#permissions(auth, entityType),
     );
     if (!row) return failure("denied", "Read denied.");
-    return success({ row, entityType, entitySchema });
+    return success({ row, entityType });
   }
 
   async delete(actor: EntityActor, name: string, key: Row) {
     const entity = await this.#loadAggregateRoot(name, actor);
     if (!entity.ok) return entity;
-    const { entityRepository, entityType, auth } = entity.value;
-    if (entityType.table === "users" && key.id != null && String(key.id) === actor.identity.id) {
+    const { entityType, auth } = entity.value;
+    const metadata = entityType.metadata;
+    if (metadata.table === "users" && key.id != null && String(key.id) === actor.identity.id) {
       return failure("invalid", "Cannot delete the acting user.");
     }
 
-    if (!auth.check("delete", entityType.name)) {
+    if (!auth.check("delete", metadata.name)) {
       return failure("denied", "Delete denied.");
     }
 
-    if (!hasRecordKey(entityType, key)) return failure("invalid", "Missing record key.");
-    if (!this.#hasRelationalConditions(auth, "delete", entityType)) {
-      const row = await entityRepository.find(entityType, key);
+    if (!hasRecordKey(metadata, key)) return failure("invalid", "Missing record key.");
+    if (!this.#hasRelationalConditions(auth, "delete", metadata)) {
+      const row = await this.#entityRepository.find(entityType, key);
       if (!row) return failure("not-found", "Record not found.");
-      if (!auth.check("delete", entityType.name, row))
+      if (!auth.check("delete", metadata.name, row))
         return failure("denied", "Delete denied.");
     }
 
     try {
-      const isRemoved = await entityRepository.remove(
+      const isRemoved = await this.#entityRepository.remove(
         entityType,
         key,
-        auth.accessibleBy("delete").ofType(entityType.name),
+        auth.accessibleBy("delete").ofType(metadata.name),
       );
       if (!isRemoved) return failure("denied", "Delete denied.");
       return success(undefined);
@@ -217,20 +213,21 @@ export class EntityService {
   async save(actor: EntityActor, name: string, saveInstruction: SaveEntityInstruction) {
     const entity = await this.#loadAggregateRoot(name, actor);
     if (!entity.ok) return entity;
-    const { entityRepository, entityType, auth } = entity.value;
+    const { entityType, auth } = entity.value;
+    const metadata = entityType.metadata;
     const action = saveInstruction.action;
     const denied = () => failure("denied", action === "create" ? "Create denied." : "Update denied.");
-    if (!auth.check(action, entityType.name)) return denied();
-    const { where, fieldPredicates } = this.#savePermissions(auth, entityType, saveInstruction);
+    if (!auth.check(action, metadata.name)) return denied();
+    const { where, fieldPredicates } = this.#savePermissions(auth, metadata, saveInstruction);
     const saved = action === "create"
-      ? await entityRepository.createAggregateRoot(
+      ? await this.#entityRepository.createAggregateRoot(
           entityType,
           saveInstruction,
           actor.identity,
           where,
           fieldPredicates,
         )
-      : await entityRepository.updateAggregateRoot(
+      : await this.#entityRepository.updateAggregateRoot(
           entityType,
           saveInstruction,
           actor.identity,
@@ -238,6 +235,6 @@ export class EntityService {
           fieldPredicates,
         );
     if (!saved.ok) return saved.error.kind === "denied" ? denied() : saved;
-    return success({ row: saved.value, entityType });
+    return success({ row: saved.value, entityType: metadata });
   }
 }

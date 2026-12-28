@@ -1,16 +1,16 @@
 import { html, nothing } from "lit";
-import type { EntityType, ForeignKey, Row } from "../../app/domain";
+import type { EntityTypeMetadata, ForeignKey, Row } from "../../app/domain";
 import { recordTitle } from "./record-title";
 import { matchesReference } from "./references";
 import { routeKey } from "./record-route";
 import type { Can } from "./permissions";
 
 interface RecordCellView {
-  entities: EntityType[];
+  entities: EntityTypeMetadata[];
   records: Record<string, Row[]>;
   can: Can;
   busy: boolean;
-  inspect: (entity: EntityType, row: Row, navigate?: boolean) => void;
+  inspect: (entity: EntityTypeMetadata, row: Row, navigate?: boolean) => void;
 }
 
 function related(view: RecordCellView, fk: ForeignKey, row: Row) {
@@ -40,7 +40,12 @@ function related(view: RecordCellView, fk: ForeignKey, row: Row) {
     >`;
 }
 
-export function recordCell(view: RecordCellView, entity: EntityType, column: string, row: Row) {
+export function recordCell(
+  view: RecordCellView,
+  entity: EntityTypeMetadata,
+  column: string,
+  row: Row,
+) {
   if (!view.can("read", entity, row, column)) return "Restricted";
   const fk = entity.foreignKeys.find(fk => fk.columns.includes(column));
   if (fk && fk.columns.some(field => !view.can("read", entity, row, field))) {

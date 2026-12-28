@@ -2,7 +2,7 @@ import { html } from "lit";
 import { describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-lit/pure";
 import { Client } from "../../src/ui/services/client";
-import type { AbilityDefinition, EntityType } from "../../src/app/domain";
+import type { AbilityDefinition, EntityTypeMetadata } from "../../src/app/domain";
 import { CaslPlayground } from "../../src/ui/playground/casl-playground";
 import type { DynamicApp } from "../../src/ui/pm-app/dynamic-app";
 
@@ -18,7 +18,7 @@ function deferredResponse() {
 
 describe(CaslPlayground.name + " record refresh", () => {
   it("loads a broken policy at startup and resumes record loading after restoring it", async () => {
-    const project: EntityType = {
+    const project: EntityTypeMetadata = {
       name: "Project",
       table: "projects",
       key: ["id"],
@@ -102,7 +102,7 @@ describe(CaslPlayground.name + " record refresh", () => {
   });
 
   it("keeps the table during a save and loads fresh rows and tenant details for a new actor", async () => {
-    const project: EntityType = {
+    const project: EntityTypeMetadata = {
       name: "Project",
       table: "projects",
       key: ["id"],

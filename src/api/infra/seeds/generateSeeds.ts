@@ -1,6 +1,6 @@
 import type { Faker } from "@faker-js/faker";
 import { faker } from "@faker-js/faker/locale/en";
-import type { EntityType } from "../../../app/domain";
+import type { EntityTypeMetadata } from "../../../app/domain";
 import { EntitySchema } from "../../domain/EntitySchema";
 import { defaultSeeds } from "./defaultSeeds";
 import { dateHint, genColumnValue } from "./genColumnValue";
@@ -8,7 +8,7 @@ import { failure, success } from "../../domain/result";
 
 export async function generateSeeds(schema: EntitySchema) {
   const seeds: Record<string, Record<string, unknown>[]> = {};
-  const entityTypes = schema.getEntityTypes();
+  const entityTypes = schema.listEntityTypeMetadata();
   const remaining = new Set(entityTypes.map(entity => entity.table));
   const byTable = new Map(entityTypes.map(entity => [entity.table, entity]));
   while (remaining.size) {
@@ -39,9 +39,9 @@ export async function generateSeeds(schema: EntitySchema) {
 }
 
 function sampleRows(
-  entity: EntityType,
+  entity: EntityTypeMetadata,
   seeds: Record<string, Record<string, unknown>[]>,
-  byTable: Map<string, EntityType>,
+  byTable: Map<string, EntityTypeMetadata>,
 ) {
   const count = faker.number.int({ min: 3, max: 15 });
   const rows: Record<string, unknown>[] = [];
@@ -59,9 +59,9 @@ function sampleRows(
 }
 
 function sample(
-  entity: EntityType,
+  entity: EntityTypeMetadata,
   seeds: Record<string, Record<string, unknown>[]>,
-  byTable: Map<string, EntityType>,
+  byTable: Map<string, EntityTypeMetadata>,
   faker: Faker,
   defaults: Record<string, unknown> = {},
 ) {

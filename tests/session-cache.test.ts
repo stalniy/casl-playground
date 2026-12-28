@@ -276,8 +276,8 @@ describe("Session entity schema caching", () => {
     await request("/entity-schema");
     const schema = await loadSchema();
     const project = schema.getEntityTypeOrThrow("Project");
-    const paths = schema.getFieldPaths(project);
-    const validator = schema.getValidationSchema(project);
+    const paths = project.fieldPaths();
+    const validator = project.getValidationSchema();
 
     await request("/ability", { identity: "noah", scenario: "rbac" });
     await request("/ability", { method: "PUT", data: { source } });
@@ -291,9 +291,59 @@ describe("Session entity schema caching", () => {
 
     const reused = await loadSchema();
     expect(reused).toBe(schema);
-    expect(reused.getFieldPaths(reused.getEntityTypeOrThrow("Project"))).toBe(paths);
-    expect(reused.getValidationSchema(reused.getEntityTypeOrThrow("Project"))).toBe(validator);
+    const reusedProject = reused.getEntityTypeOrThrow("Project");
+    expect(reusedProject).toBe(project);
+    expect(reusedProject.fieldPaths()).toBe(paths);
+    expect(reusedProject.getValidationSchema()).toBe(validator);
     expect(findSchema).toHaveBeenCalledOnce();
+  });
+
+  it("resolves embedded types in the owning snapshot even when root metadata is shared", () => {
+    const column = (name: string) => ({
+      name,
+      type: "text",
+      notNull: true,
+      primaryKey: name === "id" ? 1 : 0,
+      defaultValue: null,
+      enumValues: null,
+    });
+    const embedding = {
+      field: "tasks",
+      entityTypeName: "Task",
+      table: "tasks",
+      foreignKeys: [1],
+    };
+    const project = {
+      name: "Project",
+      table: "projects",
+      key: ["id"],
+      columns: [column("id")],
+      foreignKeys: [],
+      embeddings: [embedding],
+    };
+    const task = {
+      name: "Task",
+      table: "tasks",
+      key: ["id"],
+      foreignKeys: [{
+        id: 1,
+        columns: ["project_id"],
+        target: "projects",
+        targetColumns: ["id"],
+        unique: false,
+      }],
+    };
+    const columns = [column("id"), column("project_id")];
+    const before = new EntitySchema([project, { ...task, columns: [...columns, column("title")] }]);
+    const after = new EntitySchema([project, { ...task, columns: [...columns, column("summary")] }]);
+    const earlier = before.getEntityTypeOrThrow("Project");
+    const later = after.getEntityTypeOrThrow("Project");
+
+    expect(earlier.metadata).toBe(later.metadata);
+    expect(earlier.resolveEmbeddedType(embedding)).toBe(before.getEntityType("Task"));
+    expect(later.resolveEmbeddedType(embedding)).toBe(after.getEntityType("Task"));
+    expect(earlier.fieldPaths()).toEqual(["id", "tasks.id", "tasks.project_id", "tasks.title"]);
+    expect(later.fieldPaths()).toEqual(["id", "tasks.id", "tasks.project_id", "tasks.summary"]);
   });
 
   it("keeps independent session schemas and loads them again after close", async () => {

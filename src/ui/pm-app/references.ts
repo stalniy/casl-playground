@@ -1,16 +1,21 @@
-import type { EntitySchema, EntityType, ForeignKey, Row } from "../../app/domain";
+import type { EntitySchema, EntityTypeMetadata, ForeignKey, Row } from "../../app/domain";
 import { recordKey } from "../../utils";
 
-type ListRecords = (entity: EntityType, filters?: URLSearchParams) => Promise<Row[]>;
+type ListRecords = (entity: EntityTypeMetadata, filters?: URLSearchParams) => Promise<Row[]>;
 
-export function managedFields(entity: EntityType, bound?: ForeignKey) {
+export function managedFields(entity: EntityTypeMetadata, bound?: ForeignKey) {
   return new Set([
     ...(bound?.columns ?? []),
     ...(entity.bindings?.map(binding => binding.column) ?? []),
   ]);
 }
 
-export function matchesReference(fk: ForeignKey, row: Row, target: EntityType, candidate: Row) {
+export function matchesReference(
+  fk: ForeignKey,
+  row: Row,
+  target: EntityTypeMetadata,
+  candidate: Row,
+) {
   return fk.columns.every((column, i) =>
     row[column] != null && row[column] === candidate[fk.targetColumns[i] || target.key[i]]);
 }
@@ -26,7 +31,7 @@ export function embeddedRows(row: Row | undefined, field: string): Row[] {
 export function indexAggregateRecords(schema: EntitySchema, roots: Record<string, Row[]>) {
   const records = new Map(schema.entities.map(entity =>
     [entity.table, new Map<string | number, Row>()]));
-  function add(entity: EntityType, row: Row) {
+  function add(entity: EntityTypeMetadata, row: Row) {
     const rows = records.get(entity.table)!;
     rows.set(entity.key.some(field => row[field] == null)
       ? rows.size
@@ -44,13 +49,13 @@ export function indexAggregateRecords(schema: EntitySchema, roots: Record<string
 
 export async function loadTabRecords(
   schema: EntitySchema,
-  entity: EntityType,
+  entity: EntityTypeMetadata,
   list: ListRecords,
 ) {
   const rows = await list(entity);
   const records = indexAggregateRecords(schema, { [entity.table]: rows });
   const requests = new Map<string, {
-    target: EntityType;
+    target: EntityTypeMetadata;
     columns: string[];
     references: { fk: ForeignKey; row: Row }[];
   }>();
@@ -91,12 +96,12 @@ export async function loadTabRecords(
 
 export async function loadFormRecords(
   schema: EntitySchema,
-  entity: EntityType,
+  entity: EntityTypeMetadata,
   row: Row | undefined,
   list: ListRecords,
 ) {
-  const targets = new Set<EntityType>();
-  function visit(type: EntityType, path: string[], bound?: ForeignKey) {
+  const targets = new Set<EntityTypeMetadata>();
+  function visit(type: EntityTypeMetadata, path: string[], bound?: ForeignKey) {
     const managed = managedFields(type, bound);
     for (const fk of type.foreignKeys) {
       if (fk.columns.every(column => managed.has(column))) continue;

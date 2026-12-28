@@ -5,8 +5,8 @@ import { body, validate } from "../validation";
 import { success } from "../../domain/result";
 import { errorResponse } from "../error-response";
 import { respondWithResult } from "../respond-with-result";
-import type { EmbeddedEntitySaveInstruction, EntityType, SaveEntityInstruction, Row } from "../../../app/domain";
-import type { EntitySchema } from "../../domain/EntitySchema";
+import type { EmbeddedEntitySaveInstruction, SaveEntityInstruction, Row } from "../../../app/domain";
+import type { EntityType } from "../../domain/EntitySchema";
 import type { RowWithPermissions } from "../../infra/repositories/EntityRepository";
 import { recordKey } from "../../../utils";
 
@@ -53,8 +53,8 @@ export function registerEntities(app: Api, useAuthorized: UseAuthorizedSession) 
       const key = recordKey(saved.value.entityType, saved.value.row) as Row;
       const readBack = await entities.get(actor, name, key);
       if (!readBack.ok) return readBack;
-      const { row, entityType, entitySchema } = readBack.value;
-      return success(readableRecord(row, entityType, entitySchema));
+      const { row, entityType } = readBack.value;
+      return success(readableRecord(row, entityType));
     });
   }));
   app.get("/entities/:entity", respondWithResult((c: ApiContext<"/entities/:entity">) => {
@@ -65,8 +65,8 @@ export function registerEntities(app: Api, useAuthorized: UseAuthorizedSession) 
       const name = c.req.param("entity");
       const result = await entities.list(actor, name, filters);
       if (!result.ok) return result;
-      const { rows, entityType, entitySchema } = result.value;
-      return success(rows.map(row => readableRecord(row, entityType, entitySchema)));
+      const { rows, entityType } = result.value;
+      return success(rows.map(row => readableRecord(row, entityType)));
     });
   }));
   app.get("/entities/:entity/:key", respondWithResult((c: ApiContext<"/entities/:entity/:key">) =>
@@ -76,8 +76,8 @@ export function registerEntities(app: Api, useAuthorized: UseAuthorizedSession) 
       if (!key.ok) return key;
       const result = await entities.get(actor, name, key.value);
       if (!result.ok) return result;
-      const { row, entityType, entitySchema } = result.value;
-      return success(readableRecord(row, entityType, entitySchema));
+      const { row, entityType } = result.value;
+      return success(readableRecord(row, entityType));
     })));
   app.delete("/entities/:entity/:key", async (c) => {
     const result = await useAuthorized(c, async ({ entities, actor }) => {
@@ -89,26 +89,24 @@ export function registerEntities(app: Api, useAuthorized: UseAuthorizedSession) 
   });
 }
 
-function readableRecord(row: RowWithPermissions, entityType: EntityType, schema: EntitySchema) {
+function readableRecord(row: RowWithPermissions, entityType: EntityType) {
   const permissions = row.$permissions;
   const read = permissions?.read;
   const canReadField = (field: string) => !!read?.allowed && (Object.hasOwn(read.fields, field)
     ? read.fields[field]
     : read.defaultFieldAllowed);
-  const paths = schema.getFieldPaths(entityType).filter(canReadField);
+  const paths = entityType.fieldPaths().filter(canReadField);
 
-  function project(record: Row, type: EntityType, prefix = ""): Row {
-    const fields = schema.pickEntityFields(type, record)
+  function project(record: Row, entityType: EntityType, prefix = ""): Row {
+    const fields = entityType.pickEntityFields(record)
       .filter(field => canReadField(`${prefix}${field}`))
       .map(field => [field, record[field]]);
     const result: Row = Object.fromEntries(fields);
-    if (!type.embeddings) return result;
-
-    for (const embedding of type.embeddings) {
+    for (const embedding of entityType.metadata.embeddings ?? []) {
       const nestedPrefix = `${prefix}${embedding.field}.`;
       const value = record[embedding.field];
       if (typeof value !== "object" || !paths.some(path => path.startsWith(nestedPrefix))) continue;
-      const childType = schema.getEntityTypeOrThrow(embedding.entityTypeName);
+      const childType = entityType.resolveEmbeddedType(embedding);
       result[embedding.field] = Array.isArray(value)
         ? (value as Row[]).map(child => project(child, childType, nestedPrefix))
         : value && project(value, childType, nestedPrefix);

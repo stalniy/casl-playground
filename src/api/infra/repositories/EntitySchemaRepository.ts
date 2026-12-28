@@ -1,7 +1,7 @@
 import { quote, type DbAdapter } from "../db/createDbAdapter";
 import { DATABASE_INPUT_ERRORS, invalidDatabaseInput } from "../db/invalidDatabaseInput";
 import { DEFAULT_READONLY_SCHEMA_SQL } from "../seeds/defaultEntitySchema";
-import type { Column, EntityType, ForeignKey, Identity } from "../../../app/domain";
+import type { Column, EntityTypeMetadata, ForeignKey, Identity } from "../../../app/domain";
 
 import { parseTableMetadata } from "../../domain/parseTableMetadata";
 import { EntitySchema } from "../../domain/EntitySchema";
@@ -92,7 +92,7 @@ export class EntitySchemaRepository {
       ORDER BY c.relname
     `.trim());
 
-    const entityTypes: EntityType[] = [];
+    const entityTypes: EntityTypeMetadata[] = [];
     for (const { name, comment } of tables.rows) {
       const result = await this.#db.query<Column>(
         `SELECT
@@ -335,7 +335,7 @@ function entityName(table: string) {
 }
 
 const EXPECTED_USER_COLUMNS: ReadonlyArray<keyof Identity> = ["id", "name", "role", "tenantId"];
-function isValidUserEntityType(entityType: EntityType | undefined) {
+function isValidUserEntityType(entityType: EntityTypeMetadata | undefined) {
   return entityType
     && entityType.key.length === 1
     && entityType.key[0] === "id"
