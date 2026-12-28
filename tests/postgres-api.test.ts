@@ -390,10 +390,11 @@ describe("PostgreSQL API", () => {
     ];
     const api = new Hono<Environment>();
     registerEntities(api, async (_, work) => work({
-      loadEntities: async () => ({
+      entities: { list: async () => success({
+        rows,
+        entityType: entitySchema.getEntityTypeOrThrow("Project"),
         entitySchema,
-        entities: { list: async () => success(rows) },
-      }),
+      }) },
     } as unknown as Parameters<typeof work>[0]));
     const response = await api.request("/entities/Project");
     expect(response.status).toBe(200);

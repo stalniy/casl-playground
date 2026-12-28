@@ -11,7 +11,7 @@ export function registerGetAbility(app: Api, use: UseAuthorizedSession) {
     let rulesEvaluationError: string | undefined;
     let ability: AnyAbility | undefined;
     try {
-      ability = di.ability;
+      ability = di.actor.ability;
     }
     catch (error) {
       ability = new Ability();

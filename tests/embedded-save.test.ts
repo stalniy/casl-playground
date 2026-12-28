@@ -1,14 +1,11 @@
 import { resultValue } from "./result-value";
 import { AbilityBuilder, createMongoAbility } from "@casl/ability";
 import { describe, expect, it } from "vitest";
-import { createPostgresDb } from "./postgres-db";
+import { createEntitySchemaService, createPostgresDb } from "./postgres-db";
 import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
 import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
-import { EntitySchemaRepository } from "../src/api/infra/repositories/EntitySchemaRepository";
-import { EntityRepository } from "../src/api/infra/repositories/EntityRepository";
 import { entitiesService } from "../src/api/app/services/entitiesService";
-import { traceAuthorization } from "../src/api/app/traceAuthorization";
-import type { CreateEntityInstruction, EmbeddedEntitySaveInstruction, SaveEntityInstruction } from "../src/app/domain";
+import type { CreateEntityInstruction, EmbeddedEntitySaveInstruction, Identity, SaveEntityInstruction } from "../src/app/domain";
 import type { ExecutionTrace } from "../src/api/app/trace";
 
 describe("Embedded save", () => {
@@ -19,31 +16,31 @@ describe("Embedded save", () => {
   it("binds actor and parent fields without accepting conflicting values", async () => {
     await using fixture = await setup();
     const { db, context, section } = fixture;
-    const { service } = context(({ can }) => {
+    const { service, actor } = context(({ can }) => {
       can("create", "Project", { tenantId: "tenant-1" });
       can("update", "Project");
     });
-    const created = resultValue(await service.save("Project", {
+    const created = resultValue(await service.save(actor, "Project", {
       action: "create",
       data: { name: "Bound", workspaceId: "platform", status: "active" },
       children: [section("projects", [
         { action: "create", data: { userId: "maya" } },
       ])],
-    }));
+    })).row;
     expect(created).toMatchObject({
       tenantId: "tenant-1",
       members: [{ projectId: created.id, userId: "maya", tenantId: "tenant-1" }],
     });
-    await expect(service.save("Project", {
+    await expect(service.save(actor, "Project", {
       action: "create",
       data: { name: "Spoofed", tenantId: "tenant-2", workspaceId: "platform", status: "active" },
     })).resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("Bound field \"tenantId\"") } });
-    await expect(service.save("Project", {
+    await expect(service.save(actor, "Project", {
       action: "update",
       key: { id: "atlas" },
       data: { tenantId: "tenant-2" },
     })).resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("Bound field \"tenantId\"") } });
-    await expect(service.save("Project", {
+    await expect(service.save(actor, "Project", {
       action: "update",
       key: { id: "orbit-launch" },
       data: { name: "Changed" },
@@ -54,19 +51,50 @@ describe("Embedded save", () => {
     expect((await db.query("SELECT name FROM projects WHERE name = 'Spoofed'")).rows).toEqual([]);
   });
 
+  it("uses each call's actor for permissions, bindings, and self-deletion", async () => {
+    await using fixture = await setup();
+    const { service } = fixture.context();
+    const actorFor = (identity: Identity) => ({
+      identity,
+      ability: createMongoAbility([
+        { action: ["create", "read"], subject: "Project", conditions: { tenantId: identity.tenantId } },
+        { action: "delete", subject: "User" },
+      ]),
+    });
+    const alice = actorFor(defaultSeeds.users[0]);
+    const noah = actorFor(defaultSeeds.users[1]);
+    const draft = (id: string, workspaceId: string, userId: string): CreateEntityInstruction => ({
+      action: "create",
+      data: { id, name: id, workspaceId, status: "active" },
+      children: [fixture.section("projects", [{ action: "create", data: { userId } }])],
+    });
+    resultValue(await service.save(alice, "Project", draft("alice-project", "platform", "alice")));
+    const { row } = resultValue(await service.save(noah, "Project", draft("noah-project", "orbit", "noah")));
+    expect(row).toMatchObject({
+      tenantId: "tenant-2",
+      members: [{ projectId: "noah-project", userId: "noah", tenantId: "tenant-2" }],
+    });
+    await expect(service.get(noah, "Project", { id: "alice-project" }))
+      .resolves.toMatchObject({ ok: false, error: { kind: "denied" } });
+    await expect(service.get(alice, "Project", { id: "alice-project" }))
+      .resolves.toMatchObject({ ok: true, value: { row: { tenantId: "tenant-1" } } });
+    await expect(service.delete(noah, "User", { id: "noah" }))
+      .resolves.toEqual({ ok: false, error: { kind: "invalid", message: "Cannot delete the acting user." } });
+  });
+
   it("binds generated parent keys and applies child defaults with parent create permission", async () => {
     await using fixture = await setup();
     const { db, context, section } = fixture;
-    const { service } = context(({ can }) => {
+    const { service, actor } = context(({ can }) => {
       can("create", "Project");
     });
-    const row = resultValue(await service.save("Project", {
+    const row = resultValue(await service.save(actor, "Project", {
       ...project("Generated"),
       children: [section("projects", [
         { action: "create", data: { tenantId: "tenant-1", userId: "alice" } },
         { action: "create", data: { tenantId: "tenant-1", userId: "maya" } },
       ])],
-    }));
+    })).row;
     expect(row.id).toMatch(/^[a-f0-9-]{36}$/);
     expect((await db.query("SELECT * FROM project_memberships WHERE \"projectId\" = $1", [row.id])).rows)
       .toEqual(expect.arrayContaining([
@@ -78,16 +106,16 @@ describe("Embedded save", () => {
   it("allows child-only changes from either parent without synthetic parent updates", async () => {
     await using fixture = await setup();
     const { context, section } = fixture;
-    const { service, trace } = context(({ can }) => {
+    const { service, actor, trace } = context(({ can }) => {
       can("read", "all");
       can("update", ["Project", "User"]);
     });
-    resultValue(await service.save("Project", {
+    resultValue(await service.save(actor, "Project", {
       action: "update",
       key: { id: "atlas" },
       children: [section("projects", [{ action: "update", key: { projectId: "atlas", userId: "alice" }, data: { role: "viewer" } }])],
     }));
-    resultValue(await service.save("User", {
+    resultValue(await service.save(actor, "User", {
       action: "update",
       key: { id: "alice" },
       children: [section("users", [{ action: "update", key: { projectId: "atlas", userId: "alice" }, data: { role: "projectAdmin" } }])],
@@ -98,14 +126,14 @@ describe("Embedded save", () => {
 
   it("loads embedded rows through readable aggregate roots and rejects standalone operations", async () => {
     await using fixture = await setup();
-    const { service, trace } = fixture.context(({ can, cannot }) => {
+    const { service, actor, trace } = fixture.context(({ can, cannot }) => {
       can(["read", "update"], "Project", { id: "atlas" });
       can("read", "User", { id: "maya" });
       cannot("read", "ProjectMembership");
       can(["update", "delete"], "ProjectMembership");
     });
     const key = { projectId: "atlas", userId: "alice" };
-    expect(resultValue(await service.list("Project"))).toEqual([expect.objectContaining({
+    expect(resultValue(await service.list(actor, "Project")).rows).toEqual([expect.objectContaining({
       id: "atlas",
       members: expect.arrayContaining([expect.objectContaining(key)]),
       $permissions: expect.objectContaining({
@@ -113,14 +141,14 @@ describe("Embedded save", () => {
         delete: false,
       }),
     })]);
-    expect(resultValue(await service.get("User", { id: "maya" }))).toMatchObject({
+    expect(resultValue(await service.get(actor, "User", { id: "maya" })).row).toMatchObject({
       memberships: expect.arrayContaining([expect.objectContaining({ userId: "maya" })]),
     });
-    await expect(service.list("ProjectMembership")).resolves.toMatchObject({ ok: false, error: { kind: "invalid" } });
-    await expect(service.get("ProjectMembership", key)).resolves.toMatchObject({ ok: false, error: { kind: "invalid" } });
-    await expect(service.save("ProjectMembership", { action: "update", key, data: { role: "viewer" } }))
+    await expect(service.list(actor, "ProjectMembership")).resolves.toMatchObject({ ok: false, error: { kind: "invalid" } });
+    await expect(service.get(actor, "ProjectMembership", key)).resolves.toMatchObject({ ok: false, error: { kind: "invalid" } });
+    await expect(service.save(actor, "ProjectMembership", { action: "update", key, data: { role: "viewer" } }))
       .resolves.toMatchObject({ ok: false, error: { kind: "invalid" } });
-    await expect(service.delete("project_memberships", key, "alice"))
+    await expect(service.delete(actor, "project_memberships", key))
       .resolves.toMatchObject({ ok: false, error: { kind: "invalid" } });
     expect(trace.authorization.every(item => item.subject !== "ProjectMembership")).toBe(true);
   });
@@ -132,10 +160,10 @@ describe("Embedded save", () => {
       COMMENT ON TABLE projects IS '@embed(notes as notes)';
       INSERT INTO notes VALUES ('orphan', NULL);
     `);
-    const { service } = fixture.context(({ can }) => can("manage", "Project"));
-    await expect(service.list("Note")).resolves.toMatchObject({ ok: false, error: { kind: "invalid" } });
-    expect(resultValue(await service.get("Project", { id: "atlas" }))).toMatchObject({ notes: [] });
-    await expect(service.save("Project", {
+    const { service, actor } = fixture.context(({ can }) => can("manage", "Project"));
+    await expect(service.list(actor, "Note")).resolves.toMatchObject({ ok: false, error: { kind: "invalid" } });
+    expect(resultValue(await service.get(actor, "Project", { id: "atlas" })).row).toMatchObject({ notes: [] });
+    await expect(service.save(actor, "Project", {
       action: "update",
       key: { id: "atlas" },
       children: [fixture.section("projects", [{ action: "delete", key: { code: "orphan" } }])],
@@ -145,9 +173,9 @@ describe("Embedded save", () => {
 
   it("validates embedded fields before executing any parent or child writes", async () => {
     await using fixture = await setup();
-    const { service, trace } = fixture.context(({ can }) => can("manage", "Project"));
+    const { service, actor, trace } = fixture.context(({ can }) => can("manage", "Project"));
     for (const data of [{ role: "invalid" }, { role: 123 }, { unknown: "value" }] as SaveEntityInstruction["data"][]) {
-      await expect(service.save("Project", {
+      await expect(service.save(actor, "Project", {
         action: "update",
         key: { id: "atlas" },
         data: { name: "Changed" },
@@ -160,8 +188,8 @@ describe("Embedded save", () => {
   it("rolls back the parent and all children on a late database failure", async () => {
     await using fixture = await setup();
     const { db, context, section } = fixture;
-    const { service } = context();
-    await expect(service.save("Project", {
+    const { service, actor } = context();
+    await expect(service.save(actor, "Project", {
       ...project("Rollback"),
       children: [section("projects", [
         { action: "create", data: { tenantId: "tenant-1", userId: "alice" } },
@@ -177,7 +205,7 @@ describe("Embedded save", () => {
   it("allows child writes even when a child rule denies the resulting record", async () => {
     await using fixture = await setup();
     const { db, context, section } = fixture;
-    const { service, trace } = context(({ can, cannot }) => {
+    const { service, actor, trace } = context(({ can, cannot }) => {
       can("create", "Project");
       cannot("create", "ProjectMembership", { role: "viewer" });
     });
@@ -190,13 +218,13 @@ describe("Embedded save", () => {
       CREATE TRIGGER rewrite_membership_role BEFORE INSERT ON project_memberships
         FOR EACH ROW EXECUTE FUNCTION rewrite_membership_role();
     `);
-    const saved = resultValue(await service.save("Project", {
+    const saved = resultValue(await service.save(actor, "Project", {
       ...project("Inherited authorization"),
       children: [section("projects", [
         { action: "create", data: { tenantId: "tenant-1", userId: "alice" } },
         { action: "create", data: { tenantId: "tenant-1", userId: "maya" } },
       ])],
-    }));
+    })).row;
     expect((await db.query("SELECT role FROM project_memberships WHERE \"projectId\" = $1 ORDER BY role", [saved.id])).rows)
       .toEqual([{ role: "viewer" }, { role: "projectAdmin" }]);
     expect(trace.sql.filter(item => item.sql.startsWith("INSERT"))).toHaveLength(3);
@@ -207,13 +235,13 @@ describe("Embedded save", () => {
   it("rejects key changes, moved children and undeclared sections", async () => {
     await using fixture = await setup();
     const { context, section } = fixture;
-    const { service } = context();
+    const { service, actor } = context();
     for (const operation of [
       { action: "update", key: { projectId: "atlas", userId: "alice" }, data: { userId: "bob" } },
       { action: "delete", key: { projectId: "beacon", userId: "alice" } },
       { action: "delete", key: { projectId: "missing", userId: "alice" } },
     ] as EmbeddedEntitySaveInstruction[]) {
-      await expect(service.save("Project", {
+      await expect(service.save(actor, "Project", {
         action: "update",
         key: { id: "atlas" },
         children: [section("projects", [operation])],
@@ -222,7 +250,7 @@ describe("Embedded save", () => {
         error: { kind: "invalid", message: expect.stringMatching(/keys cannot be changed|unavailable/) },
       });
     }
-    await expect(service.save("Workspace", {
+    await expect(service.save(actor, "Workspace", {
       action: "update",
       key: { id: "platform" },
       children: [{ field: "members", foreignKey: 0, operations: [] }],
@@ -232,17 +260,17 @@ describe("Embedded save", () => {
   it("denies child-only operations without parent update permission", async () => {
     await using fixture = await setup();
     const { context, section } = fixture;
-    const { service } = context(({ can }) => {
+    const { service, actor } = context(({ can }) => {
       can("read", "Project");
       can("read", "ProjectMembership", { userId: "alice" });
       can("update", "ProjectMembership", { role: "projectAdmin" });
     });
-    await expect(service.save("Project", {
+    await expect(service.save(actor, "Project", {
       action: "update",
       key: { id: "atlas" },
       children: [section("projects", [{ action: "update", key: { projectId: "atlas", userId: "alice" }, data: { role: "viewer" } }])],
     })).resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("Update denied") } });
-    await expect(service.save("Project", {
+    await expect(service.save(actor, "Project", {
       action: "update",
       key: { id: "beacon" },
       children: [section("projects", [{ action: "delete", key: { projectId: "beacon", userId: "maya" } }])],
@@ -252,11 +280,11 @@ describe("Embedded save", () => {
   it("does not let staged membership additions grant permission", async () => {
     await using fixture = await setup();
     const { context, section } = fixture;
-    const { service } = context(({ can }) => {
+    const { service, actor } = context(({ can }) => {
       can("read", "all");
       can("update", "User", { project_memberships: { $elemMatch: { userId: "eli" } } });
     });
-    await expect(service.save("User", {
+    await expect(service.save(actor, "User", {
       action: "update",
       key: { id: "eli" },
       data: { name: "Granted" },
@@ -267,11 +295,11 @@ describe("Embedded save", () => {
   it("keeps starting-state grants through removal and uses the new state on later saves", async () => {
     await using fixture = await setup();
     const { context, section } = fixture;
-    const { service, trace } = context(({ can }) => {
+    const { service, actor, trace } = context(({ can }) => {
       can("read", "all");
       can("update", "User", { project_memberships: { $elemMatch: { projectId: "atlas" } } });
     });
-    resultValue(await service.save("User", {
+    resultValue(await service.save(actor, "User", {
       action: "update",
       key: { id: "alice" },
       data: { name: "Alice changed" },
@@ -284,7 +312,7 @@ describe("Embedded save", () => {
     expect(updateCheck).toBeGreaterThanOrEqual(0);
     expect(updateCheck).toBeLessThan(firstWrite);
     expect(trace.authorization.every(item => item.subject === "User")).toBe(true);
-    await expect(service.save("User", {
+    await expect(service.save(actor, "User", {
       action: "update",
       key: { id: "alice" },
       data: { name: "Denied" },
@@ -294,10 +322,10 @@ describe("Embedded save", () => {
   it("denies child creates and deletes on read-only parents and preserves untouched rows", async () => {
     await using fixture = await setup();
     const { db, context, section } = fixture;
-    const { service } = context(({ can }) => {
+    const { service, actor } = context(({ can }) => {
       can("read", "Project");
     });
-    await expect(service.save("Project", { action: "update", key: { id: "beacon" } }))
+    await expect(service.save(actor, "Project", { action: "update", key: { id: "beacon" } }))
       .resolves.toMatchObject({ ok: false, error: { kind: "denied", message: "Update denied." } });
     expect((await db.query("SELECT * FROM project_memberships WHERE \"projectId\" = 'beacon'")).rows)
       .toContainEqual({ projectId: "beacon", userId: "maya", tenantId: "tenant-1", role: "projectAdmin" });
@@ -308,7 +336,7 @@ describe("Embedded save", () => {
       { action: "create", data: { tenantId: "tenant-1", userId: "eli" } },
       { action: "delete", key: { projectId: "beacon", userId: "maya" } },
     ] as EmbeddedEntitySaveInstruction[]) {
-      await expect(denied.service.save("Project", {
+      await expect(denied.service.save(denied.actor, "Project", {
         action: "update",
         key: { id: "beacon" },
         children: [section("projects", [operation])],
@@ -320,22 +348,17 @@ describe("Embedded save", () => {
     const recursive = resultValue(await createPostgresDb(`${DEFAULT_SCHEMA_SQL}
     COMMENT ON TABLE workspaces IS '@embed(projects as projects)';`, defaultSeeds));
     try {
-      const repository = new EntitySchemaRepository(recursive);
-      const recursiveEntitySchema = resultValue(await repository.findEntitySchema());
+      const entitySchemaService = createEntitySchemaService(recursive);
+      const recursiveEntitySchema = await entitySchemaService.load();
       const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
-      const service = entitiesService(
-        new EntityRepository(
-          recursive.withTrace(trace),
-          recursiveEntitySchema,
-          defaultSeeds.users[0],
-        ),
-        recursiveEntitySchema,
-        createMongoAbility([{ action: "create", subject: "Workspace" }]),
-        traceAuthorization("rebac", trace, recursiveEntitySchema),
-      );
+      const service = entitiesService(recursive.withTrace(trace), entitySchemaService, "rebac", trace);
+      const actor = {
+        identity: defaultSeeds.users[0],
+        ability: createMongoAbility([{ action: "create", subject: "Workspace" }]),
+      };
       const workspace = recursiveEntitySchema.getEntityTypes().find(entity => entity.table === "workspaces")!;
       const project = recursiveEntitySchema.getEntityTypes().find(entity => entity.table === "projects")!;
-      const row = resultValue(await service.save("Workspace", {
+      const row = resultValue(await service.save(actor, "Workspace", {
         action: "create",
         data: { name: "Recursive workspace", tenantId: "tenant-1" },
         children: [{ field: "projects", foreignKey: workspace.embeddings![0].foreignKeys[0], operations: [{
@@ -345,7 +368,7 @@ describe("Embedded save", () => {
             { action: "create", data: { tenantId: "tenant-1", userId: "eli", role: "viewer" } },
           ] }],
         }] }],
-      }));
+      })).row;
       const projects = (await recursive.query<{ id: string }>("SELECT id FROM projects WHERE \"workspaceId\" = $1", [row.id])).rows;
       expect(projects).toHaveLength(1);
       expect((await recursive.query("SELECT * FROM project_memberships WHERE \"projectId\" = $1", [projects[0].id])).rows)
@@ -362,9 +385,8 @@ describe("Embedded save", () => {
     COMMENT ON TABLE workspaces IS '@embed(projects as projects, users as people)';`, defaultSeeds));
     try {
       await database.query("UPDATE users SET workspace = 'platform' WHERE id IN ('alice', 'eli')");
-      const entitySchema = resultValue(
-        await new EntitySchemaRepository(database).findEntitySchema(),
-      );
+      const entitySchemaService = createEntitySchemaService(database);
+      const entitySchema = await entitySchemaService.load();
       const workspace = entitySchema.getEntityTypes().find(entity => entity.table === "workspaces")!;
       const project = entitySchema.getEntityTypes().find(entity => entity.table === "projects")!;
       const builder = new AbilityBuilder(createMongoAbility);
@@ -373,21 +395,15 @@ describe("Embedded save", () => {
         project_memberships: { $elemMatch: { userId: "alice", projectId: "atlas" } },
       } } });
       const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
-      const records = new EntityRepository(
-        database.withTrace(trace),
-        entitySchema,
-        defaultSeeds.users[0],
-      );
-      const ability = builder.build();
-      const auth = traceAuthorization("rebac", trace, entitySchema);
-      const service = entitiesService(records, entitySchema, ability, auth);
+      const service = entitiesService(database.withTrace(trace), entitySchemaService, "rebac", trace);
+      const actor = { identity: defaultSeeds.users[0], ability: builder.build() };
       const eliAbility = createMongoAbility([
         { action: "read", subject: "all" },
         { action: "update", subject: "Workspace", conditions: {
           projects: { $elemMatch: { project_memberships: { $elemMatch: { userId: "eli", projectId: "atlas" } } } },
         } },
       ]);
-      const eliService = entitiesService(records, entitySchema, eliAbility, auth);
+      const eli = { identity: defaultSeeds.users.find(user => user.id === "eli")!, ability: eliAbility };
       const membership = (op: EmbeddedEntitySaveInstruction) => ({
         field: "members",
         foreignKey: project.embeddings![0].foreignKeys[0],
@@ -411,19 +427,19 @@ describe("Embedded save", () => {
         { removalDraft: [removal, edit], grantDraft: [grant, protectedEdit] },
         { removalDraft: [edit, removal], grantDraft: [protectedEdit, grant] },
       ]) {
-        resultValue(await service.save("Workspace", {
+        resultValue(await service.save(actor, "Workspace", {
           action: "update",
           key: { id: "platform" },
           children: removalDraft,
         }));
-        await expect(service.save("Workspace", {
+        await expect(service.save(actor, "Workspace", {
           action: "update",
           key: { id: "platform" },
           children: [userSection("alice")],
         })).resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("Update denied") } });
         await database.query("INSERT INTO project_memberships (\"projectId\", \"userId\", \"tenantId\") VALUES ('atlas', 'alice', 'tenant-1')");
         await database.query("UPDATE users SET name = 'Alice' WHERE id = 'alice'");
-        await expect(eliService.save("Workspace", {
+        await expect(service.save(eli, "Workspace", {
           action: "update",
           key: { id: "platform" },
           children: grantDraft,
@@ -441,7 +457,8 @@ describe("Embedded save", () => {
     COMMENT ON TABLE users IS '@embed(project_memberships as memberships)';
     ${extraSql}`, defaultSeeds));
     try {
-      const entitySchema = resultValue(await new EntitySchemaRepository(db).findEntitySchema());
+      const entitySchemaService = createEntitySchemaService(db);
+      const entitySchema = await entitySchemaService.load();
       function context(
         rules: (builder: AbilityBuilder<ReturnType<typeof createMongoAbility>>) => void =
           ({ can }) => can("manage", "all"),
@@ -449,13 +466,9 @@ describe("Embedded save", () => {
         const builder = new AbilityBuilder(createMongoAbility);
         rules(builder);
         const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
-        const service = entitiesService(
-          new EntityRepository(db.withTrace(trace), entitySchema, defaultSeeds.users[0]),
-          entitySchema,
-          builder.build(),
-          traceAuthorization("rebac", trace, entitySchema),
-        );
-        return { service, trace };
+        const service = entitiesService(db.withTrace(trace), entitySchemaService, "rebac", trace);
+        const actor = { identity: defaultSeeds.users[0], ability: builder.build() };
+        return { service, actor, trace };
       }
       function section(parent: string, operations: EmbeddedEntitySaveInstruction[]) {
         const entity = entitySchema.getEntityTypes().find(item => item.table === parent)!;
