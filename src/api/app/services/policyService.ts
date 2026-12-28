@@ -1,49 +1,69 @@
 import type { ScenarioId } from "../../../app/domain";
+import { findScenario } from "../../../app/scenarios";
 import { failure, success } from "../../domain/result";
 import type { PolicyRepository } from "../../infra/repositories/PolicyRepository";
-import type { SessionCache } from "../SessionCache";
+import { compileAbilitySource, type CreateAppAbility } from "../compileAbilitySource";
+import type { SessionStore } from "../SessionStore";
+
+export type PolicyStoreValues = {
+  policySources: string | null;
+  abilityFactories: CreateAppAbility;
+};
 
 export class PolicyService {
   readonly #repository: PolicyRepository;
-  readonly #cache: SessionCache;
+  readonly #store: SessionStore<PolicyStoreValues>;
 
-  constructor(repository: PolicyRepository, cache: SessionCache) {
+  constructor(repository: PolicyRepository, store: SessionStore<PolicyStoreValues>) {
     this.#repository = repository;
-    this.#cache = cache;
+    this.#store = store;
   }
 
   async load(scenarioId: ScenarioId) {
-    if (!this.#cache.hasAbilityFactory(scenarioId)) {
-      const source = await this.#repository.findSource(scenarioId);
-      this.#cache.setCreateAbility(scenarioId, source);
+    let savedSource = this.#store.get("policySources", scenarioId);
+    if (savedSource === undefined) {
+      savedSource = await this.#repository.findSource(scenarioId);
+      this.#store.set("policySources", scenarioId, savedSource);
     }
+    const source = savedSource ?? getDefaultAbilitySource(scenarioId);
+    return {
+      source,
+      edited: savedSource !== null,
+      createAbility: this.#factoryFor(source),
+    };
   }
 
-  sourceFor(scenarioId: ScenarioId) {
-    return this.#cache.sourceFor(scenarioId);
+  #factoryFor(source: string) {
+    let factory = this.#store.get("abilityFactories", source);
+    if (!factory) {
+      factory = compileAbilitySource(source);
+      this.#store.set("abilityFactories", source, factory);
+    }
+    return factory;
   }
 
   async save(scenarioId: ScenarioId, source: string) {
-    const currentAbilitySource = this.#cache.sourceFor(scenarioId);
     try {
-      this.#cache.setCreateAbility(scenarioId, source);
+      this.#factoryFor(source);
     }
     catch {
       return failure("invalid", "Invalid ability source");
     }
 
-    try {
-      await this.#repository.save(scenarioId, source);
-    }
-    catch (error) {
-      this.#cache.setCreateAbility(scenarioId, currentAbilitySource);
-      throw error;
-    }
+    await this.#repository.save(scenarioId, source);
+    this.#store.delete("policySources", scenarioId);
     return success({ source });
   }
 
-  async clear(scenarioId: ScenarioId) {
+  async clear(scenarioId: ScenarioId): Promise<void> {
     await this.#repository.remove(scenarioId);
-    this.#cache.setCreateAbility(scenarioId, null);
+    this.#store.delete("policySources", scenarioId);
   }
+}
+
+function getDefaultAbilitySource(id: ScenarioId): string {
+  const scenario = findScenario(id);
+  if (!scenario) throw new Error(`Unknown scenario "${id}".`);
+
+  return scenario.abilitySource;
 }

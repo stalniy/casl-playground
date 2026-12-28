@@ -3,17 +3,21 @@ import { openDatabase, type DbAdapter, type DbConnection } from "../../infra/db/
 import { EntitySchemaRepository } from "../../infra/repositories/EntitySchemaRepository";
 import { DEFAULT_SCHEMA_SQL } from "../../infra/seeds/defaultEntitySchema";
 import { defaultSeeds } from "../../infra/seeds/defaultSeeds";
-import { SessionCache } from "../SessionCache";
+import { scenarios } from "../../../app/scenarios";
+import { SessionStore } from "../SessionStore";
+import type { PolicyStoreValues } from "./PolicyService";
+import { EntitySchemaService } from "./EntitySchemaService";
 
 export interface SessionServices {
   db: DbAdapter;
-  cache: SessionCache;
+  store: SessionStore<PolicyStoreValues>;
   entitySchemaRepository: EntitySchemaRepository;
+  entitySchemaService: EntitySchemaService;
   sessionService: SessionService;
 }
 
 type SessionWork<T> = (services: SessionServices) => Promise<Result<T, DomainError>>;
-type OpenSession = SessionServices & { db: DbConnection };
+type OpenSession = Omit<SessionServices, "entitySchemaService"> & { db: DbConnection };
 
 export class SessionService {
   readonly #openDatabases = new Map<string, Promise<OpenSession>>();
@@ -63,7 +67,10 @@ export class SessionService {
       return {
         db,
         entitySchemaRepository,
-        cache: new SessionCache(),
+        store: new SessionStore<PolicyStoreValues>({
+          policySources: scenarios.length,
+          abilityFactories: 32,
+        }),
         sessionService: this,
       };
     }
@@ -118,31 +125,33 @@ export class SessionService {
     work: SessionWork<T>,
   ) {
     const sessionServices = await this.#get(session);
-    let cacheCleared = false;
+    let sourcesCleared = false;
     try {
       const result = await sessionServices.db.transaction(async (tx) => {
         try {
+          const entitySchemaRepository = sessionServices.entitySchemaRepository.fork(tx);
           const result = await work({
             ...sessionServices,
             db: tx,
-            entitySchemaRepository: sessionServices.entitySchemaRepository.fork(tx),
+            entitySchemaRepository,
+            entitySchemaService: new EntitySchemaService(tx, sessionServices.store),
           });
           if (!result.ok) {
-            sessionServices.cache.clear();
-            cacheCleared = true;
+            sessionServices.store.clear("policySources");
+            sourcesCleared = true;
           }
           return result;
         }
         catch (error) {
-          sessionServices.cache.clear();
+          sessionServices.store.clear("policySources");
           throw error;
         }
       });
-      if (!result.ok && !cacheCleared) sessionServices.cache.clear();
+      if (!result.ok && !sourcesCleared) sessionServices.store.clear("policySources");
       return result;
     }
     catch (error) {
-      sessionServices.cache.clear();
+      sessionServices.store.clear("policySources");
       throw error;
     }
   }

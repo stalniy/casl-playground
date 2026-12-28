@@ -1,78 +1,74 @@
-import type { Identity } from "../../../app/domain";
-import { failure, success, type DomainError, type Result } from "../../domain/result";
-import { openTemporaryDatabase, type DbAdapter } from "../../infra/db/createDbAdapter";
+import { failure, success } from "../../domain/result";
+import type { EntitySchema } from "../../domain/EntitySchema";
+import type { DbAdapter } from "../../infra/db/createDbAdapter";
 import { EntitySchemaRepository, type EntitySchemaSeeds } from "../../infra/repositories/EntitySchemaRepository";
 import { PolicyRepository } from "../../infra/repositories/PolicyRepository";
+import { UserRepository } from "../../infra/repositories/UserRepository";
 import { DEFAULT_READONLY_SCHEMA_SQL } from "../../infra/seeds/defaultEntitySchema";
 import { generateSeeds } from "../../infra/seeds/generateSeeds";
-import type { EntitySchema } from "../../domain/EntitySchema";
-import type { SessionServices } from "./SessionService";
+import type { SessionStore } from "../SessionStore";
+import type { PolicyStoreValues } from "./PolicyService";
 
-export async function getEntitySchema(db: DbAdapter, entitySchema: EntitySchema) {
-  return success({
-    ...entitySchema.toJSON(),
-    ...await new EntitySchemaRepository(db).getEntitySchemaMetadata(),
-    readonlySql: DEFAULT_READONLY_SCHEMA_SQL,
-  });
-}
+export class EntitySchemaService {
+  readonly #db: DbAdapter;
+  readonly #repository: EntitySchemaRepository;
+  readonly #users: UserRepository;
+  readonly #policies: PolicyRepository;
+  readonly #store: SessionStore<PolicyStoreValues>;
 
-export async function validateEntitySchema(db: DbAdapter) {
-  const entitySchema = await new EntitySchemaRepository(db).findEntitySchema();
-  if (!entitySchema.ok) return entitySchema;
-  const users = await db.query<Identity>("SELECT id, name, role, \"tenantId\" FROM users");
-  const hasValidUsers = users.rows.some(user => /^[a-zA-Z0-9_-]{1,80}$/.test(user.id)
-    && [user.name, user.role, user.tenantId].every(value => typeof value === "string" && value.trim()));
-  if (!hasValidUsers) {
-    return failure("invalid", "Provide at least one User with usable id, name, role, and tenantId.");
+  constructor(db: DbAdapter, store: SessionStore<PolicyStoreValues>) {
+    this.#db = db;
+    this.#repository = new EntitySchemaRepository(db);
+    this.#users = new UserRepository(db);
+    this.#policies = new PolicyRepository(db);
+    this.#store = store;
   }
-  return entitySchema;
-}
 
-async function withDraft<T>(work: (candidate: DbAdapter) => Promise<Result<T, DomainError>>) {
-  const candidate = await openTemporaryDatabase();
-  try {
-    return await work(candidate);
+  fork(db: DbAdapter) {
+    return new EntitySchemaService(db, this.#store);
   }
-  finally {
-    await candidate.close();
+
+  validateDraft(sql: string, seeds: EntitySchemaSeeds) {
+    return this.#db.withTemporary(db =>
+      this.fork(db).#initialize(sql, seeds));
   }
-}
 
-export function validateDraft(sql: string, seeds: EntitySchemaSeeds) {
-  return withDraft(db => initializeEntitySchema(db, sql, seeds));
-}
+  generateSeeds(sql: string) {
+    return this.#db.withTemporary(async (db) => {
+      const draft = this.fork(db);
+      const schema = await draft.#repository.initializeAndFindEntitySchema(sql, {});
+      if (!schema.ok) return schema;
+      return generateSeeds(schema.value);
+    });
+  }
 
-export function generateEntitySchemaSeeds(sql: string) {
-  return withDraft(db => db.transaction(async (tx) => {
-    const repository = new EntitySchemaRepository(tx);
-    const initialized = await repository.initializeEntitySchema(sql, {});
-    if (!initialized.ok) return initialized;
-    const schema = await repository.findEntitySchema();
+  async #initialize(sql: string, seeds: EntitySchemaSeeds) {
+    const schema = await this.#repository.initializeAndFindEntitySchema(sql, seeds);
     if (!schema.ok) return schema;
-    return generateSeeds(schema.value);
-  }));
-}
+    const identities = await this.#users.list();
+    const hasValidUsers = identities.some(user => /^[a-zA-Z0-9_-]{1,80}$/.test(user.id)
+      && [user.name, user.role, user.tenantId].every(value => typeof value === "string" && value.trim()));
+    if (!hasValidUsers) {
+      return failure("invalid", "Provide at least one User with usable id, name, role, and tenantId.");
+    }
+    return schema;
+  }
 
-export function initializeEntitySchema(db: DbAdapter, sql: string, seeds: EntitySchemaSeeds) {
-  return db.transaction(async (tx) => {
-    const initialized = await new EntitySchemaRepository(tx).initializeEntitySchema(sql, seeds);
-    if (!initialized.ok) return initialized;
-    return validateEntitySchema(tx);
-  });
-}
+  async get(schema: EntitySchema) {
+    return success({
+      ...schema.toJSON(),
+      ...await this.#repository.getEntitySchemaMetadata(),
+      readonlySql: DEFAULT_READONLY_SCHEMA_SQL,
+    });
+  }
 
-export async function applyEntitySchemaToSession(
-  { db, cache, entitySchemaRepository }: SessionServices,
-  sql: string,
-  seeds: EntitySchemaSeeds,
-  preservePolicies = true,
-) {
-  const policyRepository = new PolicyRepository(db);
-  const policies = preservePolicies ? await policyRepository.list() : [];
-  await entitySchemaRepository.resetSchema();
-  const entitySchema = await initializeEntitySchema(db, sql, seeds);
-  if (!entitySchema.ok) return entitySchema;
-  await policyRepository.restore(policies);
-  cache.clear();
-  return entitySchema;
+  async applySchema(sql: string, seeds: EntitySchemaSeeds, preservePolicies = true) {
+    const policies = preservePolicies ? await this.#policies.list() : [];
+    await this.#repository.resetSchema();
+    const validated = await this.#initialize(sql, seeds);
+    if (!validated.ok) return validated;
+    await this.#policies.restore(policies);
+    this.#store.clear("policySources");
+    return validated;
+  }
 }

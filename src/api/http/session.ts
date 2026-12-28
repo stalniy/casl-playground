@@ -43,19 +43,22 @@ async function requestServices(
   c: ApiContext,
   services: SessionServices,
 ) {
-  const { cache, db, entitySchemaRepository } = services;
+  const { store, db, entitySchemaRepository } = services;
   const trace = c.env.trace;
   const dbAdapter = db.withTrace(trace);
   // TODO: add caching. schema is bound to the current session
   const entitySchemaResult = await entitySchemaRepository.findEntitySchema();
   if (!entitySchemaResult.ok) throw new Error(`Cannot load entitySchema`);
 
+  const usersRepo = new UserRepository(dbAdapter);
+  const policyRepository = new PolicyRepository(dbAdapter);
   return {
     ...services,
     db: dbAdapter,
     entitySchema: entitySchemaResult.value,
-    usersRepo: new UserRepository(dbAdapter),
-    policy: new PolicyService(new PolicyRepository(dbAdapter), cache),
+    usersRepo,
+    policy: new PolicyService(policyRepository, store),
+    entitySchemaService: services.entitySchemaService.fork(dbAdapter),
   };
 }
 
@@ -75,7 +78,7 @@ async function authorizedRequestServices(
   user: Identity,
 ) {
   const scenario = c.get("scenario");
-  await services.policy.load(scenario.id);
+  const effectivePolicy = await services.policy.load(scenario.id);
   const { db, entitySchema } = services;
   const auth = traceAuthorization(scenario.id, c.env.trace, entitySchema);
 
@@ -85,8 +88,9 @@ async function authorizedRequestServices(
   const di = {
     ...services,
     auth,
+    effectivePolicy,
     get ability() {
-      ability ??= services.cache.abilityFor(scenario)(user);
+      ability ??= effectivePolicy.createAbility(user);
       return ability;
     },
     get entities() {

@@ -28,6 +28,15 @@ describe("Embedding entity schema API", () => {
     expect(initialEntitySchema.entities.flatMap(entity => entity.embeddings ?? [])).toHaveLength(1);
     expect(initialEntitySchema.entities.find(entity => entity.table === "users")?.embeddings).toEqual([]);
     const before = await getEntitySchema();
+    const generated = await request("/entity-schema/generate-seeds", "POST", {
+      sql: "CREATE TABLE teams (code text primary key);",
+    });
+    expect(generated.status).toBe(200);
+    expect(await generated.json()).toMatchObject({
+      users: expect.any(Array),
+      teams: expect.any(Array),
+    });
+    expect(await getEntitySchema()).toEqual(before);
     for (const [path, method] of [["/entity-schema/validate", "POST"], ["/entity-schema", "PUT"]]) {
       const result = await request(path, method, {
         sql: `${DEFAULT_SCHEMA_SQL}\nCOMMENT ON TABLE projects IS '@embed(missing as members)';`,

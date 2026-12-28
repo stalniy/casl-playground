@@ -16,6 +16,8 @@ export interface DbAdapter {
   execScript(sql: string): Promise<Results[]>;
   transaction<T>(work: (adapter: DbAdapter) => Promise<Result<T, DomainError>>):
     Promise<Result<T, DomainError>>;
+  withTemporary<T>(work: (adapter: DbAdapter) => Promise<Result<T, DomainError>>):
+    Promise<Result<T, DomainError>>;
   withTrace(trace: ExecutionTrace): DbAdapter;
   dump(): Promise<Blob>;
 }
@@ -78,6 +80,10 @@ function adapterFor(database: PGlite, db: PGlite | Transaction, trace?: Executio
     },
     withTrace(requestTrace) {
       return adapterFor(database, db, requestTrace);
+    },
+    async withTemporary(work) {
+      await using temporary = await openTemporaryDatabase();
+      return await temporary.transaction(work);
     },
     async transaction<T>(work: (adapter: DbAdapter) => Promise<Result<T, DomainError>>) {
       if ("rollback" in db) return work(adapter);
