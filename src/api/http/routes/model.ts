@@ -1,9 +1,9 @@
 import { z } from "zod";
-import type { SessionService } from "../../application/sessionService";
+import type { SessionService } from "../../app/services/sessionService";
 import type { UseSession } from "../session";
 import type { Api } from "../context";
 import { body } from "../validation";
-import { applyModel, generateModelSeeds, getModel, validateDraft } from "../../application/model";
+import { applyModel, generateModelSeeds, getModel, validateDraft } from "../../app/services/entitySchemaService";
 import { respondWithResult } from "../respond-with-result";
 
 const input = z.strictObject({

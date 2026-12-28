@@ -1,4 +1,4 @@
-import type { SessionService } from "../../application/sessionService";
+import type { SessionService } from "../../app/services/sessionService";
 import type { Api } from "../context";
 
 export function registerPostResetAll(app: Api, sessions: SessionService) {

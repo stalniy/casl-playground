@@ -1,6 +1,6 @@
 import type { AnyAbility } from "@casl/ability";
 import type { Action, ResourceType, ScenarioId } from "../../../app/domain";
-import type { ExecutionTrace, PredicateTrace } from "../../application/trace";
+import type { ExecutionTrace, PredicateTrace } from "../../app/trace";
 import { EntitySchema } from "../../domain/EntitySchema";
 import { accessibleBy } from "./accessibleBy";
 

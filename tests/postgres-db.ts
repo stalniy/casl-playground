@@ -1,5 +1,5 @@
-import { openTemporaryDatabase } from "../src/api/infrastructure/db/createDbAdapter";
-import { EntitySchemaRepository, type ModelSeeds } from "../src/api/infrastructure/repositories/EntitySchemaRepository";
+import { openTemporaryDatabase } from "../src/api/infra/db/createDbAdapter";
+import { EntitySchemaRepository, type ModelSeeds } from "../src/api/infra/repositories/EntitySchemaRepository";
 import { success } from "../src/api/domain/result";
 
 export async function createPostgresDb(sql: string, seeds: ModelSeeds) {

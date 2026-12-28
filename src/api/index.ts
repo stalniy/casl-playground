@@ -1,5 +1,5 @@
 export { createApi } from "./createApi";
-export { SessionService } from "./application/sessionService";
+export { SessionService } from "./app/services/sessionService";
 export { identifier } from "./http/validation";
-export type { ExecutionStep, ExecutionTrace } from "./application/trace";
-export type { RowWithPermissions } from "./infrastructure/repositories/EntityRepository";
+export type { ExecutionStep, ExecutionTrace } from "./app/trace";
+export type { RowWithPermissions } from "./infra/repositories/EntityRepository";

@@ -7,7 +7,7 @@ import {
   type EntitySchema,
 } from "../../domain/EntitySchema";
 import { failure, success, type DomainError, type Result } from "../../domain/result";
-import { DATABASE_INPUT_ERRORS, invalidDatabaseInput } from "../db/input-error";
+import { DATABASE_INPUT_ERRORS, invalidDatabaseInput } from "../db/invalidDatabaseInput";
 
 export type RecordPredicate = (alias: string, offset: number) => {
   sql: string;

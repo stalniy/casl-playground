@@ -1,14 +1,14 @@
-import { applyModel } from "../src/api/application/model";
+import { applyModel } from "../src/api/app/services/entitySchemaService";
 import { resultValue } from "./result-value";
 import { describe, expect, it, vi } from "vitest";
 import { createApi } from "../src/api/createApi";
-import { SessionService } from "../src/api/application/sessionService";
-import { EntitySchemaRepository } from "../src/api/infrastructure/repositories/EntitySchemaRepository";
-import { DEFAULT_SCHEMA_SQL } from "../src/api/infrastructure/seeds/defaultEntitySchema";
-import { defaultSeeds } from "../src/api/infrastructure/seeds/defaultSeeds";
-import * as compiler from "../src/api/application/compileAbilitySource";
-import { defaultAbilitySource } from "../src/api/application/defaultAbilitySource";
-import type { ExecutionTrace } from "../src/api/application/trace";
+import { SessionService } from "../src/api/app/services/sessionService";
+import { EntitySchemaRepository } from "../src/api/infra/repositories/EntitySchemaRepository";
+import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
+import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
+import * as compiler from "../src/api/app/compileAbilitySource";
+import { defaultAbilitySource } from "../src/api/app/defaultAbilitySource";
+import type { ExecutionTrace } from "../src/api/app/trace";
 
 describe("Session cache", () => {
   it("caches schema and compiled policy factories through commits and invalidates replacements", async () => {

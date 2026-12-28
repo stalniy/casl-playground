@@ -3,7 +3,7 @@ import { faker } from "@faker-js/faker/locale/en";
 import type { EntityType } from "../../../app/domain";
 import { EntitySchema } from "../../domain/EntitySchema";
 import { defaultSeeds } from "./defaultSeeds";
-import { dateHint, seedValue } from "./seed-value";
+import { dateHint, genColumnValue } from "./genColumnValue";
 import { failure, success } from "../../domain/result";
 
 export async function generateSeeds(schema: EntitySchema) {
@@ -89,7 +89,7 @@ function sample(
     const labels = choices ? [...choices].map(match => match[1].replaceAll("''", "'")) : [];
     row[column.name] = labels.length
       ? faker.helpers.arrayElement(labels)
-      : seedValue(column, entity, faker, context);
+      : genColumnValue(column, entity, faker, context);
   }
   for (const fk of entity.foreignKeys) {
     const target = byTable.get(fk.target);

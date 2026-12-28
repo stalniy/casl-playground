@@ -1,14 +1,14 @@
 import { resultValue } from "./result-value";
 import { AbilityBuilder, createMongoAbility } from "@casl/ability";
-import { openTemporaryDatabase } from "../src/api/infrastructure/db/createDbAdapter";
+import { openTemporaryDatabase } from "../src/api/infra/db/createDbAdapter";
 import { describe, expect, it } from "vitest";
 import type { EmbeddedEntitySaveInstruction, Row, ScenarioId } from "../src/app/domain";
-import { EntityRepository } from "../src/api/infrastructure/repositories/EntityRepository";
-import { EntitySchemaRepository } from "../src/api/infrastructure/repositories/EntitySchemaRepository";
-import { DEFAULT_READONLY_SCHEMA_SQL } from "../src/api/infrastructure/seeds/defaultEntitySchema";
-import { traceAuthorization } from "../src/api/application/authorization";
-import { entitiesService } from "../src/api/application/entitiesService";
-import type { ExecutionTrace } from "../src/api/application/trace";
+import { EntityRepository } from "../src/api/infra/repositories/EntityRepository";
+import { EntitySchemaRepository } from "../src/api/infra/repositories/EntitySchemaRepository";
+import { DEFAULT_READONLY_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
+import { traceAuthorization } from "../src/api/app/authorization";
+import { entitiesService } from "../src/api/app/services/entitiesService";
+import type { ExecutionTrace } from "../src/api/app/trace";
 
 describe(entitiesService.name, () => {
   const permissions = (update: boolean, remove: boolean) => ({

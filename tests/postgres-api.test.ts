@@ -6,10 +6,10 @@ import { createApi } from "../src/api/createApi";
 import { registerEntities } from "../src/api/http/routes/entities";
 import type { Environment } from "../src/api/http/context";
 import { EntitySchema } from "../src/api/domain/EntitySchema";
-import { SessionService } from "../src/api/application/sessionService";
-import { DEFAULT_SCHEMA_SQL, DEFAULT_READONLY_SCHEMA_SQL } from "../src/api/infrastructure/seeds/defaultEntitySchema";
-import { defaultAbilitySource } from "../src/api/application/defaultAbilitySource";
-import type { ExecutionTrace } from "../src/api/application/trace";
+import { SessionService } from "../src/api/app/services/sessionService";
+import { DEFAULT_SCHEMA_SQL, DEFAULT_READONLY_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
+import { defaultAbilitySource } from "../src/api/app/defaultAbilitySource";
+import type { ExecutionTrace } from "../src/api/app/trace";
 import type { EmbeddedEntitySaveInstruction, EntityType } from "../src/app/domain";
 
 describe("PostgreSQL API", () => {

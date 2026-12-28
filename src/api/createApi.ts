@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { errorResponse, unexpectedErrorResponse } from "./http/error-response";
-import type { SessionService } from "./application/sessionService";
+import type { SessionService } from "./app/services/sessionService";
 import { findScenario } from "../app/scenarios";
 import { persistenceHeader } from "../app/protocol";
 import { bindSession } from "./http/session";
