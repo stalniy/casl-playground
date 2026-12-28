@@ -2,7 +2,7 @@ import type { Faker } from "@faker-js/faker";
 import { faker } from "@faker-js/faker/locale/en";
 import type { EntityType } from "../../../app/domain";
 import { EntitySchema } from "../../domain/EntitySchema";
-import { defaultSeeds } from "./default-data";
+import { defaultSeeds } from "./defaultSeeds";
 import { dateHint, seedValue } from "./seed-value";
 import { failure, success } from "../../domain/result";
 

@@ -4,7 +4,7 @@ import type { UseSession } from "../session";
 import type { Api } from "../context";
 import { body } from "../validation";
 import { applyModel, generateModelSeeds, getModel, validateDraft } from "../../application/model";
-import { respondWithResult } from "./respond-with-result";
+import { respondWithResult } from "../respond-with-result";
 
 const input = z.strictObject({
   sql: z.string().min(1).max(100_000),

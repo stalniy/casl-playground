@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { createApi } from "../src/api/createApi";
 import { persistentSessions } from "./persistent-sessions";
-import { postgresDefaultSql } from "../src/api/infrastructure/seeds/default-model";
-import { defaultSeeds } from "../src/api/infrastructure/seeds/default-data";
+import { DEFAULT_SCHEMA_SQL } from "../src/api/infrastructure/seeds/defaultEntitySchema";
+import { defaultSeeds } from "../src/api/infrastructure/seeds/defaultSeeds";
 import type { ScenarioId } from "../src/app/domain";
 import { scenarios } from "../src/app/scenarios";
 import { compileAbilitySource } from "../src/api/application/compileAbilitySource";
@@ -106,7 +106,7 @@ describe("Shared scenario database", () => {
     const rbac = policy("can('read', 'Project', { status: 'active' });");
     for (const [scenario, source] of [["abac", abac], ["rbac", rbac]] as const)
       expect((await app.request("/ability", scenario, "PUT", { source })).status).toBe(200);
-    const sql = `${postgresDefaultSql}\nCREATE TABLE notes (code TEXT PRIMARY KEY, body TEXT);`;
+    const sql = `${DEFAULT_SCHEMA_SQL}\nCREATE TABLE notes (code TEXT PRIMARY KEY, body TEXT);`;
     expect((await app.request("/model", "abac", "PUT", { sql, seeds: defaultSeeds })).status).toBe(200);
     for (const [scenario, source] of [["abac", abac], ["rbac", rbac]] as const) {
       expect((await (await app.request("/model", scenario)).json()).entities.some((entity: { table: string }) => entity.table === "notes")).toBe(true);

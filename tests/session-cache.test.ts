@@ -3,9 +3,9 @@ import { resultValue } from "./result-value";
 import { describe, expect, it, vi } from "vitest";
 import { createApi } from "../src/api/createApi";
 import { SessionService } from "../src/api/application/sessionService";
-import * as schema from "../src/api/infrastructure/repositories/entity-schema-repository";
-import { postgresDefaultSql } from "../src/api/infrastructure/seeds/default-model";
-import { defaultSeeds } from "../src/api/infrastructure/seeds/default-data";
+import { EntitySchemaRepository } from "../src/api/infrastructure/repositories/EntitySchemaRepository";
+import { DEFAULT_SCHEMA_SQL } from "../src/api/infrastructure/seeds/defaultEntitySchema";
+import { defaultSeeds } from "../src/api/infrastructure/seeds/defaultSeeds";
 import * as compiler from "../src/api/application/compileAbilitySource";
 import { defaultAbilitySource } from "../src/api/application/defaultAbilitySource";
 import type { ExecutionTrace } from "../src/api/application/trace";
@@ -15,7 +15,7 @@ describe("Session cache", () => {
     const sessions = new SessionService();
     const api = createApi("/api", sessions);
     const evaluate = vi.spyOn(compiler, "compileAbilitySource");
-    const introspect = vi.spyOn(schema, "findEntitySchema");
+    const introspect = vi.spyOn(EntitySchemaRepository.prototype, "findEntitySchema");
     const source = `import { AbilityBuilder, createMongoAbility } from '@casl/ability';
     export function defineAbility(user) {
       const { can, build } = new AbilityBuilder(createMongoAbility);
@@ -71,7 +71,7 @@ describe("Session cache", () => {
       evaluate.mockClear();
       await request("/entities/Project");
       expect(evaluate).not.toHaveBeenCalled();
-      resultValue(await applyModel(sessions, "cache", postgresDefaultSql, defaultSeeds));
+      resultValue(await applyModel(sessions, "cache", DEFAULT_SCHEMA_SQL, defaultSeeds));
       introspect.mockClear();
       await request("/model");
       await request("/model");

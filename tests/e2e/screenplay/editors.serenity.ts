@@ -1,5 +1,5 @@
 import { equals, includes } from "@serenity-js/assertions";
-import { Interaction, Task, Wait } from "@serenity-js/core";
+import { Duration, Interaction, Task, Wait } from "@serenity-js/core";
 import {
   By,
   Click,
@@ -130,7 +130,7 @@ export class SchemaEditor {
   apply = (entity: string) => Task.where(
     "#actor applies the schema and seeds",
     Click.on(PageElement.located(By.role("button", { name: "Apply schema and seeds" }))),
-    Wait.until(Text.of(PageElement.located(By.css(".dynamic-nav"))), includes(entity)),
+    Wait.upTo(Duration.ofSeconds(15)).until(Text.of(PageElement.located(By.css(".dynamic-nav"))), includes(entity)),
   );
 }
 

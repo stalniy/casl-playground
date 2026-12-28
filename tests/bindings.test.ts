@@ -2,9 +2,9 @@ import { resultValue } from "./result-value";
 import { describe, expect, it } from "vitest";
 import { parseTableMetadata } from "../src/api/domain/parseTableMetadata";
 import { createPostgresDb } from "./postgres-db";
-import { entityRepository } from "../src/api/infrastructure/repositories/entity-repository";
-import { findEntitySchema } from "../src/api/infrastructure/repositories/entity-schema-repository";
-import { defaultSeeds } from "../src/api/infrastructure/seeds/default-data";
+import { EntityRepository } from "../src/api/infrastructure/repositories/EntityRepository";
+import { EntitySchemaRepository } from "../src/api/infrastructure/repositories/EntitySchemaRepository";
+import { defaultSeeds } from "../src/api/infrastructure/seeds/defaultSeeds";
 import type { EntityType } from "../src/app/domain";
 
 describe("Field bindings", () => {
@@ -60,10 +60,10 @@ describe("Field bindings", () => {
       COMMENT ON TABLE documents IS '@bind("tenantId" = actor.tenantId, owner = actor.id)';
     `, { users: defaultSeeds.users }));
     try {
-      const schema = resultValue(await findEntitySchema(db));
+      const schema = resultValue(await new EntitySchemaRepository(db).findEntitySchema());
       const document = schema.getEntityTypeOrThrow("Document");
       const adapter = db.withTrace({ steps: [], sql: [], authorization: [] });
-      const repo = entityRepository(adapter, schema, defaultSeeds.users[1]);
+      const repo = new EntityRepository(adapter, schema, defaultSeeds.users[1]);
       const saved = resultValue(await repo.createAggregateRoot(document, {
         action: "create",
         data: { title: "Bound" },
@@ -83,7 +83,7 @@ describe("Field bindings", () => {
         key: { id: saved.id },
         data: { title: "Edited" },
       })).resolves.toMatchObject({ ok: true, value: { title: "Edited", tenantId: "tenant-2", owner: "noah" } });
-      await expect(entityRepository(adapter, schema).createAggregateRoot(document, {
+      await expect(new EntityRepository(adapter, schema).createAggregateRoot(document, {
         action: "create",
         data: { title: "Anonymous" },
       })).resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("require an acting user") } });

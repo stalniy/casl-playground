@@ -2,10 +2,10 @@ import { resultValue } from "./result-value";
 import { AbilityBuilder, createMongoAbility } from "@casl/ability";
 import { describe, expect, it } from "vitest";
 import { createPostgresDb } from "./postgres-db";
-import { postgresDefaultSql } from "../src/api/infrastructure/seeds/default-model";
-import { defaultSeeds } from "../src/api/infrastructure/seeds/default-data";
-import { findEntitySchema } from "../src/api/infrastructure/repositories/entity-schema-repository";
-import { entityRepository } from "../src/api/infrastructure/repositories/entity-repository";
+import { DEFAULT_SCHEMA_SQL } from "../src/api/infrastructure/seeds/defaultEntitySchema";
+import { defaultSeeds } from "../src/api/infrastructure/seeds/defaultSeeds";
+import { EntitySchemaRepository } from "../src/api/infrastructure/repositories/EntitySchemaRepository";
+import { EntityRepository } from "../src/api/infrastructure/repositories/EntityRepository";
 import { entitiesService } from "../src/api/application/entitiesService";
 import { traceAuthorization } from "../src/api/application/authorization";
 import type { CreateEntityInstruction, EmbeddedEntitySaveInstruction, SaveEntityInstruction } from "../src/app/domain";
@@ -317,13 +317,14 @@ describe("Embedded save", () => {
   });
 
   it("saves new descendants recursively using each generated enclosing key", async () => {
-    const recursive = resultValue(await createPostgresDb(`${postgresDefaultSql}
+    const recursive = resultValue(await createPostgresDb(`${DEFAULT_SCHEMA_SQL}
     COMMENT ON TABLE workspaces IS '@embed(projects as projects)';`, defaultSeeds));
     try {
-      const recursiveModel = resultValue(await findEntitySchema(recursive));
+      const repository = new EntitySchemaRepository(recursive);
+      const recursiveModel = resultValue(await repository.findEntitySchema());
       const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
       const service = entitiesService(
-        entityRepository(recursive.withTrace(trace), recursiveModel, defaultSeeds.users[0]),
+        new EntityRepository(recursive.withTrace(trace), recursiveModel, defaultSeeds.users[0]),
         recursiveModel,
         createMongoAbility([{ action: "create", subject: "Workspace" }]),
         traceAuthorization("rebac", trace, recursiveModel),
@@ -352,12 +353,12 @@ describe("Embedded save", () => {
   });
 
   it("uses starting-state parent relationships for sibling operations in both draft orders", async () => {
-    const database = resultValue(await createPostgresDb(`${postgresDefaultSql}
+    const database = resultValue(await createPostgresDb(`${DEFAULT_SCHEMA_SQL}
     ALTER TABLE users ADD workspace text REFERENCES workspaces(id);
     COMMENT ON TABLE workspaces IS '@embed(projects as projects, users as people)';`, defaultSeeds));
     try {
       await database.query("UPDATE users SET workspace = 'platform' WHERE id IN ('alice', 'eli')");
-      const dataModel = resultValue(await findEntitySchema(database));
+      const dataModel = resultValue(await new EntitySchemaRepository(database).findEntitySchema());
       const workspace = dataModel.getEntityTypes().find(entity => entity.table === "workspaces")!;
       const project = dataModel.getEntityTypes().find(entity => entity.table === "projects")!;
       const builder = new AbilityBuilder(createMongoAbility);
@@ -366,7 +367,7 @@ describe("Embedded save", () => {
         project_memberships: { $elemMatch: { userId: "alice", projectId: "atlas" } },
       } } });
       const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
-      const records = entityRepository(
+      const records = new EntityRepository(
         database.withTrace(trace),
         dataModel,
         defaultSeeds.users[0],
@@ -430,11 +431,11 @@ describe("Embedded save", () => {
   });
 
   async function setup(extraSql = "") {
-    const db = resultValue(await createPostgresDb(`${postgresDefaultSql}
+    const db = resultValue(await createPostgresDb(`${DEFAULT_SCHEMA_SQL}
     COMMENT ON TABLE users IS '@embed(project_memberships as memberships)';
     ${extraSql}`, defaultSeeds));
     try {
-      const model = resultValue(await findEntitySchema(db));
+      const model = resultValue(await new EntitySchemaRepository(db).findEntitySchema());
       function context(
         rules: (builder: AbilityBuilder<ReturnType<typeof createMongoAbility>>) => void =
           ({ can }) => can("manage", "all"),
@@ -443,7 +444,7 @@ describe("Embedded save", () => {
         rules(builder);
         const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
         const service = entitiesService(
-          entityRepository(db.withTrace(trace), model, defaultSeeds.users[0]),
+          new EntityRepository(db.withTrace(trace), model, defaultSeeds.users[0]),
           model,
           builder.build(),
           traceAuthorization("rebac", trace, model),

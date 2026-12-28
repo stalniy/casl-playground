@@ -1,11 +1,11 @@
 import { openTemporaryDatabase } from "../src/api/infrastructure/db/createDbAdapter";
-import { initializeEntitySchema, type ModelSeeds } from "../src/api/infrastructure/repositories/entity-schema-repository";
+import { EntitySchemaRepository, type ModelSeeds } from "../src/api/infrastructure/repositories/EntitySchemaRepository";
 import { success } from "../src/api/domain/result";
 
 export async function createPostgresDb(sql: string, seeds: ModelSeeds) {
   const db = await openTemporaryDatabase();
   try {
-    const result = await initializeEntitySchema(db, sql, seeds);
+    const result = await new EntitySchemaRepository(db).initializeEntitySchema(sql, seeds);
     if (result.ok) return success(db);
     await db.close();
     return result;

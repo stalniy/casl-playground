@@ -3,9 +3,9 @@ import type { SessionService } from "../src/api/application/sessionService";
 import { resultValue } from "./result-value";
 import { describe, expect, it } from "vitest";
 import { createPostgresDb } from "./postgres-db";
-import { postgresDefaultSql } from "../src/api/infrastructure/seeds/default-model";
-import { defaultSeeds } from "../src/api/infrastructure/seeds/default-data";
-import { findEntitySchema } from "../src/api/infrastructure/repositories/entity-schema-repository";
+import { DEFAULT_SCHEMA_SQL } from "../src/api/infrastructure/seeds/defaultEntitySchema";
+import { defaultSeeds } from "../src/api/infrastructure/seeds/defaultSeeds";
+import { EntitySchemaRepository } from "../src/api/infrastructure/repositories/EntitySchemaRepository";
 
 describe("PostgreSQL schema", () => {
   it("supports explicit enum conversion after foreign keys and user inserts", async () => {
@@ -28,7 +28,7 @@ describe("PostgreSQL schema", () => {
     try {
       const result = await db.query<{ role: string }>("SELECT role FROM users ORDER BY id");
       expect(result.rows).toEqual([{ role: "reader" }, { role: "editor" }]);
-      const model = resultValue(await findEntitySchema(db));
+      const model = resultValue(await new EntitySchemaRepository(db).findEntitySchema());
       expect(
         model.getEntityTypes().find(entity => entity.table === "notes")?.foreignKeys,
       ).toEqual(expect.arrayContaining([
@@ -45,9 +45,9 @@ describe("PostgreSQL schema", () => {
   });
 
   it("introspects the seeded PostgreSQL schema and enum labels", async () => {
-    const db = resultValue(await createPostgresDb(postgresDefaultSql, defaultSeeds));
+    const db = resultValue(await createPostgresDb(DEFAULT_SCHEMA_SQL, defaultSeeds));
     try {
-      const model = resultValue(await findEntitySchema(db));
+      const model = resultValue(await new EntitySchemaRepository(db).findEntitySchema());
       expect(
         model.getEntityTypes()
           .find(entity => entity.table === "users")
@@ -126,7 +126,7 @@ describe("PostgreSQL schema", () => {
       { users: [{ id: "alice", name: "Alice", role: "custom", tenantId: "anywhere" }] },
     ));
     try {
-      const model = resultValue(await findEntitySchema(db));
+      const model = resultValue(await new EntitySchemaRepository(db).findEntitySchema());
       for (const field of ["role", "tenantId"]) {
         expect(model.getEntityTypes().find(entity => entity.table === "users")?.columns
           .find(column => column.name === field)).toMatchObject({ type: "text" });
@@ -138,7 +138,7 @@ describe("PostgreSQL schema", () => {
   });
 
   it("rejects seed labels excluded by explicit enum conversion", async () => {
-    await expect(createPostgresDb(postgresDefaultSql, {
+    await expect(createPostgresDb(DEFAULT_SCHEMA_SQL, {
       users: [{ id: "alice", name: "Alice", role: "unknown", tenantId: "tenant-1" }],
     })).resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("invalid input value for enum role") } });
   });
@@ -172,7 +172,7 @@ describe("PostgreSQL schema", () => {
       },
     ));
     try {
-      const model = resultValue(await findEntitySchema(db));
+      const model = resultValue(await new EntitySchemaRepository(db).findEntitySchema());
       expect(
         model.getEntityTypes()
           .find(entity => entity.table === "users")
@@ -189,7 +189,7 @@ describe("PostgreSQL schema", () => {
     await using fixture = setup(new SessionService());
     const { sessions } = fixture;
     await sessions.use("enum-test", async () => undefined);
-    const before = resultValue(await sessions.use("enum-test", tx => findEntitySchema(tx)));
+    const before = resultValue(await sessions.use("enum-test", tx => new EntitySchemaRepository(tx).findEntitySchema()));
     await expect(
       applyModel(
         sessions,
@@ -198,7 +198,7 @@ describe("PostgreSQL schema", () => {
         { users: defaultSeeds.users },
       ),
     ).resolves.toMatchObject({ ok: false });
-    expect((resultValue(await sessions.use("enum-test", tx => findEntitySchema(tx)))).toJSON()).toEqual(before.toJSON());
+    expect((resultValue(await sessions.use("enum-test", tx => new EntitySchemaRepository(tx).findEntitySchema()))).toJSON()).toEqual(before.toJSON());
   }, 30000);
 
   it("rejects invalid ID defaults without replacing data", async () => {
@@ -215,7 +215,7 @@ describe("PostgreSQL schema", () => {
         ).rows[0].name,
     );
     expect(initial).toBe("Alice Morgan");
-    const snapshot = resultValue(await sessions.use("test", tx => findEntitySchema(tx)));
+    const snapshot = resultValue(await sessions.use("test", tx => new EntitySchemaRepository(tx).findEntitySchema()));
     await expect(
       applyModel(
         sessions,
@@ -231,7 +231,7 @@ describe("PostgreSQL schema", () => {
         users: defaultSeeds.users,
       }),
     ).resolves.toMatchObject({ ok: false });
-    expect((resultValue(await sessions.use("test", tx => findEntitySchema(tx)))).toJSON()).toEqual(snapshot.toJSON());
+    expect((resultValue(await sessions.use("test", tx => new EntitySchemaRepository(tx).findEntitySchema()))).toJSON()).toEqual(snapshot.toJSON());
   }, 30000);
 
   it("introspects composite foreign key mappings", async () => {
@@ -246,7 +246,7 @@ CREATE TABLE group_labels (group_id text references groups(id), category text, c
       group_labels: [{ group_id: "named", category: "kind", code: "one" }],
     }));
     try {
-      const model = resultValue(await findEntitySchema(db));
+      const model = resultValue(await new EntitySchemaRepository(db).findEntitySchema());
       expect(
         model.getEntityTypes().find(entity => entity.table === "group_labels")
           ?.foreignKeys,

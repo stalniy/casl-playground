@@ -1,11 +1,6 @@
-import { defaultSeeds } from "../infrastructure/seeds/default-data";
-import { postgresDefaultSql } from "../infrastructure/seeds/default-model";
-import {
-  getPublishedDatabaseId,
-  initializeEntitySchema,
-  schemaExists,
-  setPublishedDatabaseId,
-} from "../infrastructure/repositories/entity-schema-repository";
+import { defaultSeeds } from "../infrastructure/seeds/defaultSeeds";
+import { DEFAULT_SCHEMA_SQL } from "../infrastructure/seeds/defaultEntitySchema";
+import { EntitySchemaRepository } from "../infrastructure/repositories/EntitySchemaRepository";
 import { openDatabase, type DbAdapter, type DbConnection } from "../infrastructure/db/createDbAdapter";
 import { SessionCache } from "./session-cache";
 import { success, type DomainError, type Result } from "../domain/result";
@@ -55,8 +50,9 @@ export class SessionService {
     const session = await this.#openConnection(id);
     try {
       const initialized = await session.db.transaction(async (db) => {
-        if (await schemaExists(db)) return success(undefined);
-        return initializeEntitySchema(db, postgresDefaultSql, defaultSeeds);
+        const repository = new EntitySchemaRepository(db);
+        if (await repository.schemaExists()) return success(undefined);
+        return repository.initializeEntitySchema(DEFAULT_SCHEMA_SQL, defaultSeeds);
       });
       if (!initialized.ok) throw new Error(initialized.error.message);
       return session;
@@ -70,7 +66,7 @@ export class SessionService {
   async #open(id: string): Promise<SessionState> {
     const root = await this.#openInitialized(id);
     try {
-      const published = await getPublishedDatabaseId(root.db) ?? id;
+      const published = await new EntitySchemaRepository(root.db).getPublishedDatabaseId() ?? id;
       const current = published === id ? root : await this.#openInitialized(published);
       this.#currentIds.set(id, current.id);
       return { root, current, published, requests: new Set(), replacement: Promise.resolve() };
@@ -105,7 +101,8 @@ export class SessionService {
 
   async #persistPublication(state: SessionState, candidate: Session) {
     if (state.published === candidate.id || this.#failedPersistence.has(candidate.id)) return;
-    const result = await setPublishedDatabaseId(state.root.db, candidate.id);
+    const repository = new EntitySchemaRepository(state.root.db);
+    const result = await repository.setPublishedDatabaseId(candidate.id);
     if (!result.ok) throw new Error(result.error.message);
     if (!this.#failedPersistence.has(state.root.id)) state.published = candidate.id;
   }
@@ -230,7 +227,7 @@ export class SessionService {
 
   async resetAll(session: string) {
     const result = await this.replace(session, db =>
-      initializeModel(db, postgresDefaultSql, defaultSeeds));
+      initializeModel(db, DEFAULT_SCHEMA_SQL, defaultSeeds));
     if (!result.ok) throw new Error(result.error.message);
   }
 

@@ -7,7 +7,7 @@ import { registerEntities } from "../src/api/http/routes/entities";
 import type { Environment } from "../src/api/http/context";
 import { EntitySchema } from "../src/api/domain/EntitySchema";
 import { SessionService } from "../src/api/application/sessionService";
-import { postgresDefaultSql, readonlyDefaultSql } from "../src/api/infrastructure/seeds/default-model";
+import { DEFAULT_SCHEMA_SQL, DEFAULT_READONLY_SCHEMA_SQL } from "../src/api/infrastructure/seeds/defaultEntitySchema";
 import { defaultAbilitySource } from "../src/api/application/defaultAbilitySource";
 import type { ExecutionTrace } from "../src/api/application/trace";
 import type { EmbeddedEntitySaveInstruction, EntityType } from "../src/app/domain";
@@ -341,7 +341,7 @@ describe("PostgreSQL API", () => {
         "x-playground-identity": "eli",
         "content-type": "application/json",
       },
-      body: JSON.stringify({ sql: postgresDefaultSql, seeds: {} }),
+      body: JSON.stringify({ sql: DEFAULT_SCHEMA_SQL, seeds: {} }),
     }), { trace: { sql: [], steps: [], authorization: [] } });
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual({ error: "Playground database request failed. Database unavailable" });
@@ -483,8 +483,8 @@ describe("PostgreSQL API", () => {
     expect(modelResult.status, await modelResult.clone().text()).toBe(200);
 
     expect(await modelResult.json()).toMatchObject({
-      sql: postgresDefaultSql,
-      readonlySql: readonlyDefaultSql,
+      sql: DEFAULT_SCHEMA_SQL,
+      readonlySql: DEFAULT_READONLY_SCHEMA_SQL,
     });
 
     const abilityResult = await request("/ability", "GET", undefined, "unknown");

@@ -5,13 +5,13 @@ import type { Action, ResourceType, Scenario, ScenarioId } from "../src/app/doma
 import { inspectAbility } from "../src/app/inspectAbility";
 import { accessibleBy } from "../src/api/infrastructure/db/accessibleBy";
 import { createPostgresDb } from "./postgres-db";
-import { postgresDefaultSql } from "../src/api/infrastructure/seeds/default-model";
-import { findEntitySchema } from "../src/api/infrastructure/repositories/entity-schema-repository";
-import { entityRepository } from "../src/api/infrastructure/repositories/entity-repository";
+import { DEFAULT_SCHEMA_SQL } from "../src/api/infrastructure/seeds/defaultEntitySchema";
+import { EntitySchemaRepository } from "../src/api/infrastructure/repositories/EntitySchemaRepository";
+import { EntityRepository } from "../src/api/infrastructure/repositories/EntityRepository";
 import { entitiesService } from "../src/api/application/entitiesService";
 import { traceAuthorization } from "../src/api/application/authorization";
 import type { ExecutionTrace } from "../src/api/application/trace";
-import { defaultSeeds } from "../src/api/infrastructure/seeds/default-data";
+import { defaultSeeds } from "../src/api/infrastructure/seeds/defaultSeeds";
 import { compileAbilitySource } from "../src/api/application/compileAbilitySource";
 import { findScenario, scenarios } from "../src/app/scenarios";
 
@@ -92,7 +92,7 @@ describe("Authorization", () => {
           const ability = compileAbilitySource(scenario.abilitySource)(user);
           const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
           const service = entitiesService(
-            entityRepository(db.withTrace(trace), model),
+            new EntityRepository(db.withTrace(trace), model),
             model,
             ability,
             traceAuthorization(scenario.id, trace, model),
@@ -195,9 +195,9 @@ describe("Authorization", () => {
 });
 
 async function setup() {
-  const db = resultValue(await createPostgresDb(postgresDefaultSql, defaultSeeds));
+  const db = resultValue(await createPostgresDb(DEFAULT_SCHEMA_SQL, defaultSeeds));
   try {
-    const model = resultValue(await findEntitySchema(db));
+    const model = resultValue(await new EntitySchemaRepository(db).findEntitySchema());
     return {
       db,
       model,

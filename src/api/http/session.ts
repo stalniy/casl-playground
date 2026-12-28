@@ -2,7 +2,7 @@ import type { Identity } from "../../app/domain";
 import { failure, success, type DomainError, type Result } from "../domain/result";
 import type { ApiContext } from "./context";
 import type { DbAdapter } from "../infrastructure/db/createDbAdapter";
-import { entityRepository } from "../infrastructure/repositories/entity-repository";
+import { EntityRepository } from "../infrastructure/repositories/EntityRepository";
 import type { SessionCache } from "../application/session-cache";
 import type { SessionService } from "../application/sessionService";
 import { traceAuthorization } from "../application/authorization";
@@ -88,7 +88,7 @@ async function authorizedRequestServices(
     },
     get entities() {
       entitiesService ??= createEntitiesService(
-        entityRepository(dbAdapter, entitySchema, user),
+        new EntityRepository(dbAdapter, entitySchema, user),
         entitySchema,
         di.ability,
         auth,

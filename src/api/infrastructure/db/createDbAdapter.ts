@@ -123,7 +123,8 @@ function adapterFor(database: PGlite, db: PGlite | Transaction, trace?: Executio
       finally {
         if (copy) {
           await copy.close();
-        } else {
+        }
+        else {
           if (target.isInTransaction()) await target.exec("ROLLBACK");
           await target.exec("RESET ALL");
           for (const { name, setting } of settings)

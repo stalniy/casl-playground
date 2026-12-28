@@ -2,15 +2,17 @@ import { resultValue } from "./result-value";
 import { faker } from "@faker-js/faker/locale/en";
 import { describe, expect, it } from "vitest";
 import { generateSeeds } from "../src/api/infrastructure/seeds/generate-seeds";
-import { applySeeds, findEntitySchema } from "../src/api/infrastructure/repositories/entity-schema-repository";
+import { EntitySchemaRepository } from "../src/api/infrastructure/repositories/EntitySchemaRepository";
 import { createPostgresDb } from "./postgres-db";
-import { postgresDefaultSql } from "../src/api/infrastructure/seeds/default-model";
+import { DEFAULT_SCHEMA_SQL } from "../src/api/infrastructure/seeds/defaultEntitySchema";
 
 describe(generateSeeds.name, () => {
   it("generates unique membership pairs that reference existing seed records", async () => {
-    await using fixture = await setup(postgresDefaultSql);
+    await using fixture = await setup(DEFAULT_SCHEMA_SQL);
     const { db } = fixture;
-    const seeds = resultValue(await generateSeeds(resultValue(await findEntitySchema(db))));
+    const repository = new EntitySchemaRepository(db);
+    const schema = resultValue(await repository.findEntitySchema());
+    const seeds = resultValue(await generateSeeds(schema));
     const rows = seeds.project_memberships;
     expect(rows.length).toBeGreaterThanOrEqual(3);
     expect(new Set(rows.map(row => JSON.stringify([row.projectId, row.userId]))).size)
@@ -19,7 +21,7 @@ describe(generateSeeds.name, () => {
       expect(seeds.projects.some(record => record.id === row.projectId)).toBe(true);
       expect(seeds.users.some(user => user.id === row.userId)).toBe(true);
     }
-    resultValue(await applySeeds(db, seeds));
+    resultValue(await repository.applySeeds(seeds));
     expect((await db.query("SELECT * FROM project_memberships")).rows)
       .toHaveLength(seeds.project_memberships.length);
   });
@@ -35,14 +37,16 @@ describe(generateSeeds.name, () => {
       );
     `);
     const { db } = fixture;
-    const seeds = resultValue(await generateSeeds(resultValue(await findEntitySchema(db))));
+    const repository = new EntitySchemaRepository(db);
+    const schema = resultValue(await repository.findEntitySchema());
+    const seeds = resultValue(await generateSeeds(schema));
     expect(seeds.flags).toHaveLength(2);
     expect(new Set(seeds.flags.map(row => row.code))).toEqual(new Set(["on", "off"]));
     expect(seeds.profiles.length).toBeGreaterThanOrEqual(3);
     expect(seeds.profiles.length).toBeLessThanOrEqual(seeds.users.length);
     expect(new Set(seeds.profiles.map(row => row.userId)).size).toBe(seeds.profiles.length);
     expect(new Set(seeds.profiles.map(row => row.alias)).size).toBe(seeds.profiles.length);
-    resultValue(await applySeeds(db, seeds));
+    resultValue(await repository.applySeeds(seeds));
   });
 
   it("generates location codes, coordinates, and ordered dates regardless of column order", async () => {
@@ -74,7 +78,9 @@ describe(generateSeeds.name, () => {
       );
     `);
     const { db } = fixture;
-    const seeds = resultValue(await generateSeeds(resultValue(await findEntitySchema(db))));
+    const repository = new EntitySchemaRepository(db);
+    const schema = resultValue(await repository.findEntitySchema());
+    const seeds = resultValue(await generateSeeds(schema));
     const row = seeds.events[0];
     expect(row.country_code).toMatch(/^[A-Z]{2}$/);
     expect(row.countryCode).toMatch(/^[A-Z]{3}$/);
@@ -94,7 +100,7 @@ describe(generateSeeds.name, () => {
     expect(timestamp("updated")).toBeLessThanOrEqual(Date.now());
     expect(timestamp("start")).toBeLessThanOrEqual(timestamp("end"));
     expect(timestamp("start_date")).toBeLessThanOrEqual(timestamp("endDate"));
-    resultValue(await applySeeds(db, seeds));
+    resultValue(await repository.applySeeds(seeds));
     expect((await db.query("SELECT id FROM events")).rows).toHaveLength(seeds.events.length);
   });
 
@@ -131,7 +137,9 @@ describe(generateSeeds.name, () => {
       );
     `);
     const { db } = fixture;
-    const seeds = resultValue(await generateSeeds(resultValue(await findEntitySchema(db))));
+    const repository = new EntitySchemaRepository(db);
+    const schema = resultValue(await repository.findEntitySchema());
+    const seeds = resultValue(await generateSeeds(schema));
     const row = seeds.samples[0];
     for (const user of seeds.users)
       expect(user.email).toMatch(/^[^\s@]+@[^\s@]+\.[^\s@]+$/);
@@ -149,7 +157,7 @@ describe(generateSeeds.name, () => {
     expect(row.metadata).toHaveProperty("label");
     expect(["active", "archived"]).toContain(row.status);
     expect(row).not.toHaveProperty("server_default");
-    resultValue(await applySeeds(db, JSON.parse(JSON.stringify(seeds))));
+    resultValue(await repository.applySeeds(JSON.parse(JSON.stringify(seeds))));
     const stored = (await db.query("SELECT * FROM samples")).rows[0];
     expect(stored).toMatchObject({
       enabled: row.enabled,
@@ -182,7 +190,9 @@ describe(generateSeeds.name, () => {
       );
     `);
     const { db } = fixture;
-    const seeds = resultValue(await generateSeeds(resultValue(await findEntitySchema(db))));
+    const repository = new EntitySchemaRepository(db);
+    const schema = resultValue(await repository.findEntitySchema());
+    const seeds = resultValue(await generateSeeds(schema));
     for (const child of seeds.children) {
       expect(seeds.parents.some(parent => parent.id === child.parentId)).toBe(true);
       expect(seeds.parents.some(parent =>
@@ -190,7 +200,7 @@ describe(generateSeeds.name, () => {
     }
     for (const parent of seeds.parents) expect(parent.code).toEqual(expect.any(String));
     for (const node of seeds.nodes) expect(node.parentId).toBe(node.id);
-    resultValue(await applySeeds(db, seeds));
+    resultValue(await repository.applySeeds(seeds));
     expect((await db.query(`
       SELECT children.id FROM children
         JOIN parents owner ON children."parentId" = owner.id

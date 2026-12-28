@@ -3,9 +3,9 @@ import { describe, expect, it } from "vitest";
 import { openTemporaryDatabase } from "../src/api/infrastructure/db/createDbAdapter";
 import { createApi } from "../src/api/createApi";
 import { persistentSessions } from "./persistent-sessions";
-import { postgresDefaultSql } from "../src/api/infrastructure/seeds/default-model";
-import { defaultSeeds } from "../src/api/infrastructure/seeds/default-data";
-import { findEntitySchema } from "../src/api/infrastructure/repositories/entity-schema-repository";
+import { DEFAULT_SCHEMA_SQL } from "../src/api/infrastructure/seeds/defaultEntitySchema";
+import { defaultSeeds } from "../src/api/infrastructure/seeds/defaultSeeds";
+import { EntitySchemaRepository } from "../src/api/infrastructure/repositories/EntitySchemaRepository";
 import type { EntitySchema } from "../src/app/domain";
 
 describe("Embedding model API", () => {
@@ -30,7 +30,7 @@ describe("Embedding model API", () => {
     const before = await model();
     for (const [path, method] of [["/model/validate", "POST"], ["/model", "PUT"]]) {
       const result = await request(path, method, {
-        sql: `${postgresDefaultSql}\nCOMMENT ON TABLE projects IS '@embed(missing as members)';`,
+        sql: `${DEFAULT_SCHEMA_SQL}\nCOMMENT ON TABLE projects IS '@embed(missing as members)';`,
         seeds: defaultSeeds,
       });
       expect(result.status).toBe(400);
@@ -39,7 +39,7 @@ describe("Embedding model API", () => {
       expect(error).toContain("missing");
       expect(await model()).toEqual(before);
     }
-    const sql = `${postgresDefaultSql}
+    const sql = `${DEFAULT_SCHEMA_SQL}
     CREATE TABLE notes (code text primary key, project text references projects(id));
     COMMENT ON TABLE projects IS 'Description @embed(project_memberships as members, notes as notes)';`;
     expect((await request("/model", "PUT", { sql, seeds: defaultSeeds })).status).toBe(200);
@@ -49,9 +49,9 @@ describe("Embedding model API", () => {
     const exported = await (await request("/database")).text();
     await using restored = await openTemporaryDatabase();
     await restored.exec(exported);
-    expect((resultValue(await findEntitySchema(restored))).getEntityTypes().find(entity => entity.table === "projects")?.comment)
+    expect((resultValue(await new EntitySchemaRepository(restored).findEntitySchema())).getEntityTypes().find(entity => entity.table === "projects")?.comment)
       .toBe("Description @embed(project_memberships as members, notes as notes)");
-    const unannotated = postgresDefaultSql.replace(/^COMMENT ON TABLE .*;$/gm, "");
+    const unannotated = DEFAULT_SCHEMA_SQL.replace(/^COMMENT ON TABLE .*;$/gm, "");
     expect((await request("/model", "PUT", { sql: unannotated, seeds: defaultSeeds })).status).toBe(200);
     api = createApi("/api", await storage.reload());
     const unannotatedModel = await model();

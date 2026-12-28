@@ -3,7 +3,7 @@ import { compileAbilitySource, type CreateAppAbility } from "./compileAbilitySou
 import { defaultAbilitySource } from "./defaultAbilitySource";
 import type { EntitySchema } from "../domain/EntitySchema";
 import type { DbAdapter } from "../infrastructure/db/createDbAdapter";
-import { findEntitySchema } from "../infrastructure/repositories/entity-schema-repository";
+import { EntitySchemaRepository } from "../infrastructure/repositories/EntitySchemaRepository";
 
 export class SessionCache {
   #entitySchema?: EntitySchema;
@@ -19,7 +19,7 @@ export class SessionCache {
 
   async getEntitySchema(db: DbAdapter) {
     if (!this.#entitySchema) {
-      const schema = await findEntitySchema(db);
+      const schema = await new EntitySchemaRepository(db).findEntitySchema();
       if (!schema.ok) throw new Error(schema.error.message);
       this.#entitySchema = schema.value;
     }

@@ -4,8 +4,8 @@ import { openDatabase } from "../../src/api/infrastructure/db/createDbAdapter";
 import { SessionService } from "../../src/api/application/sessionService";
 import { createApi } from "../../src/api/createApi";
 import { applyModel } from "../../src/api/application/model";
-import { defaultSeeds } from "../../src/api/infrastructure/seeds/default-data";
-import { postgresDefaultSql } from "../../src/api/infrastructure/seeds/default-model";
+import { defaultSeeds } from "../../src/api/infrastructure/seeds/defaultSeeds";
+import { DEFAULT_SCHEMA_SQL } from "../../src/api/infrastructure/seeds/defaultEntitySchema";
 import { resultValue } from "../result-value";
 import { persistenceHeader } from "../../src/app/protocol";
 
@@ -89,7 +89,7 @@ describe("PGlite IndexedDB sessions", () => {
         ...defaultSeeds,
         projects: defaultSeeds.projects.map(row => ({ ...row, name: "New generation" })),
       };
-      resultValue(await applyModel(sessions, session, postgresDefaultSql, seeds));
+      resultValue(await applyModel(sessions, session, DEFAULT_SCHEMA_SQL, seeds));
       expect(await name(sessions, session)).toBe("New generation");
       expect(sessions.persistenceFailed(session)).toBe(true);
       sync.mockRestore();

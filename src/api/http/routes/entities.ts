@@ -4,10 +4,10 @@ import type { UseAuthorizedSession } from "../session";
 import { body, validate } from "../validation";
 import { success } from "../../domain/result";
 import { errorResponse } from "../error-response";
-import { respondWithResult } from "./respond-with-result";
+import { respondWithResult } from "../respond-with-result";
 import type { EmbeddedEntitySaveInstruction, EntityType, SaveEntityInstruction, Row } from "../../../app/domain";
 import type { EntitySchema } from "../../domain/EntitySchema";
-import type { RowWithPermissions } from "../../infrastructure/repositories/entity-repository";
+import type { RowWithPermissions } from "../../infrastructure/repositories/EntityRepository";
 import { recordKey } from "../../../utils";
 
 const rowSchema = z.record(z.string(), z.json());

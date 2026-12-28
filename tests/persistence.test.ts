@@ -3,8 +3,8 @@ import { resultValue } from "./result-value";
 import { describe, expect, it, vi } from "vitest";
 import { openTemporaryDatabase, type openDatabase } from "../src/api/infrastructure/db/createDbAdapter";
 import { SessionService } from "../src/api/application/sessionService";
-import { defaultSeeds } from "../src/api/infrastructure/seeds/default-data";
-import { postgresDefaultSql } from "../src/api/infrastructure/seeds/default-model";
+import { defaultSeeds } from "../src/api/infrastructure/seeds/defaultSeeds";
+import { DEFAULT_SCHEMA_SQL } from "../src/api/infrastructure/seeds/defaultEntitySchema";
 import { persistentSessions } from "./persistent-sessions";
 
 const name = (sessions: SessionService, session = "test") => sessions.use(session, async tx =>
@@ -101,7 +101,7 @@ describe("Session persistence", () => {
         ...defaultSeeds,
         projects: defaultSeeds.projects.map(row => ({ ...row, name: "Applied" })),
       };
-      const applied = applyModel(sessions, "test", postgresDefaultSql, seeds);
+      const applied = applyModel(sessions, "test", DEFAULT_SCHEMA_SQL, seeds);
       await opening;
       expect(await name(sessions)).toBe("Atlas API");
       await sessions.use("test", db =>
@@ -132,7 +132,7 @@ describe("Session persistence", () => {
     const sessions = new SessionService(open);
     try {
       await sessions.warmup("test");
-      resultValue(await applyModel(sessions, "test", postgresDefaultSql, defaultSeeds));
+      resultValue(await applyModel(sessions, "test", DEFAULT_SCHEMA_SQL, defaultSeeds));
       const previous = await open.mock.results[1].value;
       const close = vi.spyOn(previous, "close").mockRejectedValueOnce(new Error("Close failed"));
       await sessions.resetAll("test");
@@ -154,16 +154,16 @@ describe("Session persistence", () => {
         ...defaultSeeds,
         projects: defaultSeeds.projects.map(row => ({ ...row, name: "Applied" })),
       };
-      resultValue(await validateDraft(postgresDefaultSql, seeds));
+      resultValue(await validateDraft(DEFAULT_SCHEMA_SQL, seeds));
       expect(await name(sessions)).toBe("Atlas API");
-      resultValue(await applyModel(sessions, "test", postgresDefaultSql, seeds));
+      resultValue(await applyModel(sessions, "test", DEFAULT_SCHEMA_SQL, seeds));
       expect(await name(sessions)).toBe("Applied");
       await expect(applyModel(sessions, "test", "COMMIT; CREATE TABLE example (code text primary key)", seeds))
         .resolves.toMatchObject({ ok: false });
       expect(await name(sessions)).toBe("Applied");
       const restarted = await storage.reload();
       expect(await name(restarted)).toBe("Applied");
-      resultValue(await applyModel(restarted, "unrelated", postgresDefaultSql, seeds));
+      resultValue(await applyModel(restarted, "unrelated", DEFAULT_SCHEMA_SQL, seeds));
       await restarted.resetAll("test");
       expect(await name(restarted)).toBe("Atlas API");
       expect(await name(restarted, "unrelated")).toBe("Applied");

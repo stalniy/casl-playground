@@ -1,4 +1,4 @@
-export const readonlyDefaultSql = `
+export const DEFAULT_READONLY_SCHEMA_SQL = `
 -- built-in users table is read-only.
 CREATE TABLE users (
   id TEXT PRIMARY KEY NOT NULL DEFAULT gen_random_uuid()::text,
@@ -9,7 +9,7 @@ CREATE TABLE users (
 -- end of readonly definition
 `.trim();
 
-export const postgresDefaultSql = `
+export const DEFAULT_SCHEMA_SQL = `
 CREATE TYPE role AS ENUM ('viewer', 'projectAdmin', 'workspaceAdmin');
 CREATE TYPE tenant AS ENUM ('tenant-1', 'tenant-2');
 CREATE TYPE project_status AS ENUM ('active', 'planning', 'archived');
