@@ -29,7 +29,8 @@ function related(view: RecordCellView, fk: ForeignKey, row: Row) {
     if (view.busy) return;
     view.inspect(target, related, true);
   };
-  return html`<a
+  return html`
+    <a
       class="relation-link"
       href=${`#${target.table}/${routeKey(target, related)}`}
       aria-disabled=${view.busy ? "true" : nothing}

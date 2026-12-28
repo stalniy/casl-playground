@@ -207,7 +207,8 @@ export class RecordFormView extends LitElement {
       event.preventDefault();
       view.submit(new FormData(event.target as HTMLFormElement));
     };
-    return html`<form
+    return html`
+      <form
         @submit=${submit}
         @invalid=${{ handleEvent: (event: Event) => this.#revealInvalidField(event), capture: true }}
         aria-describedby=${view.error ? "form-error" : nothing}
@@ -215,7 +216,8 @@ export class RecordFormView extends LitElement {
         ${view.loading
           ? html`<p>Loading related records…</p>`
           : view.records
-            ? html`<fieldset
+            ? html`
+              <fieldset
                 ?disabled=${!editable}
                 aria-label=${`${entity.name} fields`}
                 aria-describedby=${view.error.includes(`${entity.name}:`) ? "form-error" : nothing}

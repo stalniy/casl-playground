@@ -10,7 +10,8 @@ import { payload } from "./payload";
 
 function bindings(params: unknown[]) {
   return params.length
-    ? html`<p class="trace-bindings"><strong>Bindings</strong>
+    ? html`
+      <p class="trace-bindings"><strong>Bindings</strong>
         <code>${highlighted(JSON.stringify(params), "json")}</code></p>`
     : nothing;
 }
@@ -34,7 +35,8 @@ function traceStep(step: ExecutionStep, trace: HttpTrace) {
         ${bindings(statement.params)}
         ${statement.error ? html`<p class="error trace-note">${statement.error}</p>` : nothing}
         ${statement.sample?.length
-          ? html`<details class="trace-details">
+          ? html`
+            <details class="trace-details">
               <summary>${statement.rows === statement.sample.length ? "Returned rows" : `First ${statement.sample.length} returned rows`}</summary>
           <pre>${highlighted(json(statement.sample), "json")}</pre>
             </details>`
@@ -65,13 +67,15 @@ function traceStep(step: ExecutionStep, trace: HttpTrace) {
           ? html`<p class="trace-note meta">CASL found a possible grant. The SQL predicate applies the record conditions.</p>`
           : nothing}
         ${call.attributes
-          ? html`<details class="trace-details">
+          ? html`
+            <details class="trace-details">
               <summary>Resource passed to CASL · ${decision.resourceId}</summary>
           <pre>${highlighted(json(call.attributes), "json")}</pre>
             </details>`
           : nothing}
         ${decision.relevantRules.length
-          ? html`<details class="trace-details">
+          ? html`
+            <details class="trace-details">
               <summary>${decision.matchingRule && decision.stage === "object" ? "Matching rule and rule order" : "Relevant rules"}</summary>
           <pre>${highlighted(json({ [decision.stage === "object" ? "matchingRule" : "ruleForTypeCheck"]: decision.matchingRule, rulesInPriorityOrder: decision.relevantRules }), "json")}</pre>
             </details>`
@@ -91,7 +95,8 @@ function traceStep(step: ExecutionStep, trace: HttpTrace) {
       return html`
         <div class="trace-step-head"><h3>Response</h3>${statusPill(step.status)}</div>
         ${trace.response.body
-          ? html`<details class="trace-details" ?open=${step.status >= 400}>
+          ? html`
+            <details class="trace-details" ?open=${step.status >= 400}>
               <summary>Response body</summary><pre>${payload(trace.response.body)}</pre>
             </details>`
           : nothing}`;
@@ -117,7 +122,8 @@ export function executionTimeline(trace: HttpTrace) {
             data-step=${step.kind}
             data-purpose=${uiPermission ? "ui-permission" : nothing}
           >${uiPermission
-            ? html`<details class="ui-permissions">
+            ? html`
+              <details class="ui-permissions">
                 <summary>UI permissions · ${steps.filter(item => item.kind === "check").length} checks</summary>
                 ${map(steps, item => html`<div class="ui-permission-step">${traceStep(item, trace)}</div>`)}
               </details>`

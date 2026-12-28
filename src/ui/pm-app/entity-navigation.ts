@@ -54,7 +54,8 @@ export class EntityNavigation extends LitElement {
   }
 
   render() {
-    return html`<nav class="dynamic-nav" aria-label="Entities">
+    return html`
+      <nav class="dynamic-nav" aria-label="Entities">
         ${map(
           this.entities,
           item =>

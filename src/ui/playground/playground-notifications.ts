@@ -29,10 +29,12 @@ export class PlaygroundNotifications extends LitElement {
   render() {
     return html`
       ${this.error
-        ? html`<div class="error group result" role="alert">
+        ? html`
+          <div class="error group result" role="alert">
             ${this.error}
             ${this.runtime === "error"
-              ? html`<button
+              ? html`
+                <button
                   class="btn"
                   @click=${this.retry}
                 >Retry</button>`
@@ -40,12 +42,14 @@ export class PlaygroundNotifications extends LitElement {
           </div>`
         : nothing}
       ${this.rulesError !== undefined
-        ? html`<div class="error group result" role="alert">
+        ? html`
+          <div class="error group result" role="alert">
             Unable to evaluate ability rules. ${this.rulesError}
           </div>`
         : nothing}
       ${this.persistenceWarning
-        ? html`<div class="error group result" role="alert">
+        ? html`
+          <div class="error group result" role="alert">
             IndexedDB persistence failed. Changes are kept in memory and may be lost when the Service Worker restarts.
           </div>`
         : nothing}`;

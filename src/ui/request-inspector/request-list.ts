@@ -8,7 +8,8 @@ export function requestList(
   apiBase: string,
   select: (trace: HttpTrace) => void,
 ) {
-  return html`<div class="request-list" aria-label="Captured requests">
+  return html`
+    <div class="request-list" aria-label="Captured requests">
       ${traces.length
         ? map(traces, (trace) => {
             const url = new URL(trace.url);

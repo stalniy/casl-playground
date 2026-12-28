@@ -126,7 +126,8 @@ export class DynamicApp extends LitElement {
     const submit = (data: FormData) => {
       void editor.submit(view, data);
     };
-    return html`<section class="panel application dynamic-app" data-active=${view.active}
+    return html`
+      <section class="panel application dynamic-app" data-active=${view.active}
         aria-label="Application">
         <div class="panel-head"><h2>${icon("layout")} Application</h2></div>
         <casl-identity-selector
@@ -168,26 +169,28 @@ export class DynamicApp extends LitElement {
                 close,
               )
             : mutation
-              ? html`<div class="dialog-head">
+              ? html`
+                <div class="dialog-head">
                   <h2>${mutation.remove ? "Delete" : mutation.row ? "Edit" : "New"} ${mutation.entity.name}</h2>
                 </div>
                 <div class="dialog-body">
                   ${mutation.remove
                     ? deleteRecordDialog(editor.error, editor.saving, submit, close)
-                    : html`<casl-record-form-view .view=${{
-                      root: editor.root!,
-                      entities: view.entities,
-                      user: view.user,
-                      records: editor.records,
-                      loading: editor.loading,
-                      saving: editor.saving,
-                      error: editor.error,
-                      can,
-                      add: (node, section) => editor.add(node, section),
-                      setRemoved: (node, removed) => editor.setRemoved(node, removed),
-                      submit,
-                      close,
-                    } satisfies RecordFormViewData}></casl-record-form-view>`}
+                    : html`
+                      <casl-record-form-view .view=${{
+                        root: editor.root!,
+                        entities: view.entities,
+                        user: view.user,
+                        records: editor.records,
+                        loading: editor.loading,
+                        saving: editor.saving,
+                        error: editor.error,
+                        can,
+                        add: (node, section) => editor.add(node, section),
+                        setRemoved: (node, removed) => editor.setRemoved(node, removed),
+                        submit,
+                        close,
+                      } satisfies RecordFormViewData}></casl-record-form-view>`}
                 </div>`
               : nothing}
         </dialog>

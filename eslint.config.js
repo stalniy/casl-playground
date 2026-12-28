@@ -8,6 +8,7 @@ import lit from "eslint-plugin-lit";
 import noComments from "eslint-plugin-no-comments";
 import wc from "eslint-plugin-wc";
 import cssFormat from "./eslint-rules/css-format.js";
+import htmlTemplateNewline from "./eslint-rules/html-template-newline.js";
 
 const htmlAttributeLayout = ['error', {
   maxLen: 100,
@@ -132,11 +133,12 @@ export default defineConfig(
       wc.configs['flat/best-practice'],
     ],
     plugins: {
-      local: { rules: { "css-format": cssFormat } },
+      local: { rules: { "css-format": cssFormat, "html-template-newline": htmlTemplateNewline } },
       html,
     },
     rules: {
       'local/css-format': 'error',
+      'local/html-template-newline': 'error',
       'html/attrs-newline': htmlAttributeLayout,
       'html/indent': ['error', 2],
       'lit/prefer-nothing': 'error',

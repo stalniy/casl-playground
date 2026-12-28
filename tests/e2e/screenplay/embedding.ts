@@ -39,7 +39,6 @@ export const embedWithHostWorker = () => Task.where(
   ExecuteScript.sync(async () => {
     await navigator.serviceWorker.register("/host/host-sw.js", { scope: "/host/", type: "module" });
   }),
-  Navigate.reloadPage(),
   Wait.until(hostWorker(), includes("/host/host-sw.js")),
   Interaction.where("#actor loads the playground component in the host", async (actor) => {
     await (await nativePage(actor)).addScriptTag({ type: "module", url: "/casl-playground.js" });

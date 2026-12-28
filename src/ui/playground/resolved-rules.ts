@@ -26,7 +26,8 @@ export class ResolvedRules extends LitElement {
   }
 
   render() {
-    return html`<details class="code-details" @toggle=${this.#toggle}>
+    return html`
+      <details class="code-details" @toggle=${this.#toggle}>
         <summary>
           <span>Resolved CASL rules</span>
           <span style="float: right">

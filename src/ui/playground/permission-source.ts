@@ -85,19 +85,22 @@ export class PermissionSource extends LitElement {
         ? html`<p class="policy-feedback meta" role="status">${validationFeedback[validation]}</p>`
         : nothing}
       ${view.error
-        ? html`<p
+        ? html`
+          <p
             class="policy-feedback error"
             role="alert"
           >${view.error}</p>`
         : nothing}
       ${view.saving
-        ? html`<p
+        ? html`
+          <p
             class="policy-feedback meta"
             role="status"
           >Saving ability…</p>`
         : nothing}
       ${view.status
-        ? html`<p
+        ? html`
+          <p
             class="policy-feedback meta"
             role="status"
           >${view.status}</p>`

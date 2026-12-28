@@ -57,7 +57,8 @@ export class IdentitySelector extends LitElement {
   }
 
   render() {
-    return html`<div class="identity">
+    return html`
+      <div class="identity">
         <label
         >Acting as
           <select
@@ -68,14 +69,16 @@ export class IdentitySelector extends LitElement {
             ${map(
               this.users,
               user =>
-                html`<option value=${user.id} ?selected=${user.id === this.user?.id}>
+                html`
+                  <option value=${user.id} ?selected=${user.id === this.user?.id}>
                     ${user.name} (${user.role})
                   </option>`,
             )}
           </select>
         </label>
         ${this.user
-          ? html`<p
+          ? html`
+            <p
               class="identity-tenant"
               id="actor-tenant"
             >Tenant ID <code>${this.user.tenantId}</code></p>`

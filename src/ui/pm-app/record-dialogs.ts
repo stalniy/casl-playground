@@ -33,7 +33,8 @@ export function recordAttributesDialog(
   close: () => void,
 ) {
   const attributes = inspectAttributes(inspected, entities, records);
-  return html`<div class="dialog-head">
+  return html`
+    <div class="dialog-head">
       <h2>Resource attributes ·
         ${loading ? inspected.entity.name : recordTitle(inspected.entity, attributes)}
       </h2>
@@ -51,7 +52,8 @@ export function mutationError(error: string) {
 }
 
 export function mutationActions(close: () => void, label: "Save" | "Delete", disabled: boolean) {
-  return html`<div class="dialog-actions">
+  return html`
+    <div class="dialog-actions">
       <button class="btn" type="button" @click=${close}>Cancel</button>
       <button class="btn ${label === "Delete" ? "danger" : "primary"}" ?disabled=${disabled}>
         ${label}
@@ -69,7 +71,8 @@ export function deleteRecordDialog(
     event.preventDefault();
     submit(new FormData(event.target as HTMLFormElement));
   };
-  return html`<form
+  return html`
+    <form
       @submit=${submitForm}
       aria-describedby=${error ? "form-error" : nothing}
     >

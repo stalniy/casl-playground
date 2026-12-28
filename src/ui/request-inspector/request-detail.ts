@@ -36,7 +36,8 @@ export class RequestDetail {
       }
       view.selectDetail(event.detail);
     };
-    return html`<div class="request-detail">
+    return html`
+      <div class="request-detail">
         ${selected
           ? html`
             <div class="panel-head">

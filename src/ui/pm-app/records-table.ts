@@ -216,15 +216,18 @@ export class RecordsTable extends LitElement {
     const createRecord = () => {
       if (entity) view.edit(entity);
     };
-    return html`<div class="dynamic-content">
+    return html`
+      <div class="dynamic-content">
         ${view.loading && entity
-          ? html`<div
+          ? html`
+            <div
               class="records-progress"
               aria-hidden="true"
             ></div>`
           : nothing}
         ${entity
-          ? html`<header class="project-list-head">
+          ? html`
+            <header class="project-list-head">
               <div>
                 <h3>${entity.name}</h3>
                 <p class="meta" role="status">${status}</p>
@@ -260,7 +263,8 @@ export class RecordsTable extends LitElement {
                 </thead>
                 <tbody>
                   ${placeholders
-                    ? Array.from({ length: placeholderLayout?.rows ?? 3 }, () => html`<tr
+                    ? Array.from({ length: placeholderLayout?.rows ?? 3 }, () => html`
+                      <tr
                         class="record-placeholder"
                         aria-hidden="true"
                       >

@@ -9,7 +9,8 @@ interface InspectorToolbarView {
 }
 
 export function inspectorToolbar(view: InspectorToolbarView) {
-  return html`<div class="panel-head">
+  return html`
+    <div class="panel-head">
       <h2 id="inspector-heading"><span aria-hidden="true">≋</span> Request inspector</h2>
       <div class="group">
         ${docsLink("advanced/debugging-testing/#debugging", "Debug authorization")}
