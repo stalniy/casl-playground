@@ -1,0 +1,39 @@
+import { LitElement, html, css } from "lit";
+import { highlighted } from "../shared/code";
+import { docsLink, docsLinkStyles } from "../shared/docs-link";
+import { json } from "../shared/json";
+import { sharedStyles } from "../shared/styles";
+
+export class ResolvedRules extends LitElement {
+  static properties = { rules: { attribute: false }, inspect: { attribute: false } };
+  static styles = [sharedStyles, docsLinkStyles, css`
+    :host {
+      display: block;
+      margin-top: .65rem
+    }
+    summary {
+      cursor: pointer;
+      font-size: .88rem;
+      font-weight: 600
+    }
+  `];
+
+  rules: unknown = [];
+  inspect?: () => void;
+
+  render() {
+    return html`<details class="code-details" @toggle=${(event: Event) => {
+      if ((event.currentTarget as HTMLDetailsElement).open) this.inspect?.();
+    }}>
+        <summary>
+          <span>Resolved CASL rules</span>
+          <span style="float: right">
+            ${docsLink("guide/define-rules/#ability-builder-class", "Define ability rules")}
+          </span>
+        </summary>
+      <pre>${highlighted(json(this.rules), "json")}</pre>
+      </details>`;
+  }
+}
+
+customElements.define("casl-resolved-rules", ResolvedRules);

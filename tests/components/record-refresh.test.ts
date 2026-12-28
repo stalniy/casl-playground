@@ -65,24 +65,32 @@ describe(CaslPlayground.name + " record refresh", () => {
       await playground.updateComplete;
       const root = playground.shadowRoot!;
       const authorization = root.querySelector("casl-authorization")!;
-      const app = root.querySelector<DynamicApp>("casl-dynamic-app")!;
+      const application = root.querySelector("casl-dynamic-application")!;
+      await application.updateComplete;
+      const app = application.shadowRoot!.querySelector<DynamicApp>("casl-dynamic-app")!;
+      await app.updateComplete;
       await expect.poll(() => authorization.view?.ready).toBe(true);
       expect(authorization.source).toBe(source);
-      expect(authorization.shadowRoot!.querySelector("casl-ability-editor")?.value).toBe(source);
-      expect(root.querySelector("[role=alert]")?.textContent).toContain("Evaluation failed");
+      expect(authorization.shadowRoot!.querySelector("casl-permission-source")!
+        .shadowRoot!.querySelector("casl-ability-editor")?.value).toBe(source);
+      const notifications = root.querySelector("casl-playground-layout")!
+        .shadowRoot!.querySelector("casl-playground-notifications")!.shadowRoot!;
+      expect(notifications.querySelector("[role=alert]")?.textContent).toContain("Evaluation failed");
       expect(app.view?.ability.rules).toEqual([]);
       expect(app.view?.records).toEqual({});
       expect(requests).not.toContain("GET /entities/projects");
 
-      const restoreButton = authorization.shadowRoot!.querySelector<HTMLButtonElement>("button[aria-haspopup=dialog]")!;
+      const restoreButton = authorization.shadowRoot!.querySelector("casl-permission-source")!
+        .shadowRoot!.querySelector<HTMLButtonElement>("button[aria-haspopup=dialog]")!;
       expect(restoreButton.disabled).toBe(false);
       restoreButton.click();
-      await expect.poll(() => root.querySelector("dialog")?.open).toBe(true);
-      root.querySelector<HTMLButtonElement>("dialog button.danger")!.click();
+      const confirmation = authorization.shadowRoot!.querySelector("casl-confirmation-dialog")!;
+      await expect.poll(() => confirmation.shadowRoot!.querySelector("dialog")?.open).toBe(true);
+      confirmation.shadowRoot!.querySelector<HTMLButtonElement>("dialog button.danger")!.click();
 
       await expect.poll(() => app.shadowRoot!.querySelector("casl-records-table")?.shadowRoot?.querySelector("tbody tr")?.textContent).toContain("atlas");
       expect(authorization.source).toBe(defaultSource);
-      expect(root.querySelector("[role=alert]")).toBeNull();
+      expect(notifications.querySelector("[role=alert]")).toBeNull();
       expect(app.view?.ability.can("read", "Project")).toBe(true);
       expect(requests).toContain("DELETE /ability");
       expect(requests.filter(request => request === "GET /entities/projects")).toHaveLength(1);
@@ -149,7 +157,10 @@ describe(CaslPlayground.name + " record refresh", () => {
       const playground = screen.container.querySelector<CaslPlayground>("casl-playground")!;
       expect(playground).toBeInstanceOf(CaslPlayground);
       await playground.updateComplete;
-      const app = playground.shadowRoot!.querySelector<DynamicApp>("casl-dynamic-app")!;
+      const application = playground.shadowRoot!.querySelector("casl-dynamic-application")!;
+      await application.updateComplete;
+      const app = application.shadowRoot!.querySelector<DynamicApp>("casl-dynamic-app")!;
+      await app.updateComplete;
       const root = app.shadowRoot!.querySelector("casl-records-table")!.shadowRoot!;
       const identity = app.shadowRoot!.querySelector("casl-identity-selector")!.shadowRoot!;
       const row = () => root.querySelector("tbody tr");

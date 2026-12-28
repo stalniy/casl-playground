@@ -1,0 +1,51 @@
+import { LitElement, html, css } from "lit";
+import { panelStyles, sharedStyles } from "../shared/styles";
+import "../shared/tabs";
+
+type SettingsTab = "Authorization" | "Schema & Seeds";
+
+export class SettingsPanel extends LitElement {
+  static properties = { _tab: { state: true } };
+  static styles = [sharedStyles, panelStyles, css`
+    :host {
+      display: block;
+      min-width: 0
+    }
+    [data-active=false] {
+      display: none
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      [data-active=true] {
+        animation: tab-enter 180ms ease-out both
+      }
+    }
+    @keyframes tab-enter {
+      from {
+        opacity: .35;
+        transform: translateY(3px)
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0)
+      }
+    }
+  `];
+
+  private _tab: SettingsTab = "Authorization";
+
+  render() {
+    return html`<div class="panel">
+        <casl-tabs
+          .items=${["Authorization", "Schema & Seeds"]}
+          .selected=${this._tab}
+          label="Settings"
+          @tab-change=${(event: CustomEvent<SettingsTab>) => { this._tab = event.detail; }}
+        >
+          <div data-active=${this._tab === "Authorization"}><slot name="authorization"></slot></div>
+          <div data-active=${this._tab === "Schema & Seeds"}><slot name="schema"></slot></div>
+        </casl-tabs>
+      </div>`;
+  }
+}
+
+customElements.define("casl-settings-panel", SettingsPanel);

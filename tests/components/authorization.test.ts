@@ -67,7 +67,8 @@ describe(Authorization.name, () => {
     await expect.element(save).toBeEnabled();
 
     for (const invalid of ["export const policy: string = 1;", "export const policy = ;"]) {
-      state.element.shadowRoot!.querySelector("casl-ability-editor")!.dispatchEvent(
+      state.element.shadowRoot!.querySelector("casl-permission-source")!
+        .shadowRoot!.querySelector("casl-ability-editor")!.dispatchEvent(
         new CustomEvent("ability-input", { detail: invalid }),
       );
       save.element().dispatchEvent(new MouseEvent("click"));
@@ -135,7 +136,8 @@ describe(Authorization.name, () => {
   it("requests the restore dialog through a DOM event", async () => {
     using state = await setup();
     const button = state.screen.getByRole("button", { name: "Restore default" });
-    const editor = state.element.shadowRoot!.querySelector("casl-ability-editor")!;
+    const editor = state.element.shadowRoot!.querySelector("casl-permission-source")!
+      .shadowRoot!.querySelector("casl-ability-editor")!;
     expect(editor.value).toBe(defaultSource);
     expect(editor.applied).toBe(defaultSource);
     await expect.element(button).not.toBeInTheDocument();
@@ -144,6 +146,7 @@ describe(Authorization.name, () => {
     state.screen.container.addEventListener("authorization-restore", restore);
     await button.click();
     expect(restore).toHaveBeenCalledOnce();
+    await state.screen.getByRole("button", { name: "Cancel" }).click();
     expect(editor.value).toBe("saved policy");
     state.element.load("first", { source: defaultSource, edited: false });
     await expect.element(button).not.toBeInTheDocument();
@@ -172,7 +175,8 @@ async function setup() {
     screen,
     element,
     async edit(source: string) {
-      element.shadowRoot!.querySelector("casl-ability-editor")!.dispatchEvent(
+      element.shadowRoot!.querySelector("casl-permission-source")!
+        .shadowRoot!.querySelector("casl-ability-editor")!.dispatchEvent(
         new CustomEvent("ability-input", { detail: source }),
       );
       await element.updateComplete;

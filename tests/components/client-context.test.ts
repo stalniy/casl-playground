@@ -56,10 +56,12 @@ describe(CaslPlayground.name + " client context", () => {
         await element.updateComplete;
       };
       await send();
-      expect(element.shadowRoot!.textContent).toContain("IndexedDB persistence failed.");
+      const notifications = element.shadowRoot!.querySelector("casl-playground-layout")!
+        .shadowRoot!.querySelector("casl-playground-notifications")!.shadowRoot!;
+      expect(notifications.textContent).toContain("IndexedDB persistence failed.");
       fetch.mockResolvedValue(Response.json({}, { headers: { "x-casl-playground": "1", [persistenceHeader]: "ok" } }));
       await send();
-      expect(element.shadowRoot!.textContent).not.toContain("IndexedDB persistence failed.");
+      expect(notifications.textContent).not.toContain("IndexedDB persistence failed.");
     }
     finally {
       screen.unmount();
