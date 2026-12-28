@@ -1,4 +1,4 @@
-import { applyModelToSession, validateDraft } from "../src/api/app/services/entitySchemaService";
+import { applyEntitySchemaToSession, validateDraft } from "../src/api/app/services/entitySchemaService";
 import { resultValue } from "./result-value";
 import { describe, expect, it } from "vitest";
 import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
@@ -10,7 +10,7 @@ import { createPostgresDb } from "./postgres-db";
 import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
 import { recordTitle } from "../src/ui/pm-app/record-title";
 
-describe("Dynamic model", () => {
+describe("Dynamic entity schema", () => {
   const custom = `CREATE TABLE teams (code TEXT PRIMARY KEY, name TEXT NOT NULL);
 CREATE TABLE assignments ("teamCode" TEXT NOT NULL REFERENCES teams(code), "userId" TEXT NOT NULL REFERENCES users(id),
   summary TEXT, PRIMARY KEY ("teamCode", "userId"));
@@ -26,15 +26,15 @@ CREATE TABLE notes (code TEXT PRIMARY KEY, body TEXT NOT NULL);`;
       notes: [{ code: "n", body: "Hello" }],
     }));
     try {
-      const model = resultValue(await new EntitySchemaRepository(db).findEntitySchema());
-      expect(model.getEntityTypes().find(entity => entity.table === "assignments")).toMatchObject({
+      const entitySchema = resultValue(await new EntitySchemaRepository(db).findEntitySchema());
+      expect(entitySchema.getEntityTypes().find(entity => entity.table === "assignments")).toMatchObject({
         key: ["teamCode", "userId"],
         foreignKeys: expect.arrayContaining([
           expect.objectContaining({ columns: ["userId"], target: "users" }),
           expect.objectContaining({ columns: ["teamCode"], target: "teams" }),
         ]),
       });
-      const notes = model.getEntityTypes().find(entity => entity.table === "notes")!;
+      const notes = entitySchema.getEntityTypes().find(entity => entity.table === "notes")!;
       expect(recordKey(notes, { code: "n", body: "Hello" })).toEqual({ code: "n" });
     }
     finally {
@@ -49,11 +49,11 @@ CREATE TABLE notes (code TEXT PRIMARY KEY, body TEXT NOT NULL);`;
     const before = resultValue(await sessions.use("dynamic", ({ entitySchemaRepository }) => entitySchemaRepository.findEntitySchema()));
     await expect(
       sessions.useResult("dynamic", services =>
-        applyModelToSession(services, "CREATE TABLE bad (", { users: defaultSeeds.users })),
+        applyEntitySchemaToSession(services, "CREATE TABLE bad (", { users: defaultSeeds.users })),
     ).resolves.toMatchObject({ ok: false });
     await expect(
       sessions.useResult("dynamic", services =>
-        applyModelToSession(services, custom, {
+        applyEntitySchemaToSession(services, custom, {
           users: defaultSeeds.users,
           assignments: [{ teamCode: "missing", userId: "alice" }],
         })),
@@ -69,13 +69,13 @@ CREATE TABLE notes (code TEXT PRIMARY KEY, body TEXT NOT NULL);`;
       error: { kind: "invalid", message: expect.stringContaining("foreign key constraint") },
     });
     expect(resultValue(await sessions.use("dynamic", ({ entitySchemaRepository }) => entitySchemaRepository.findEntitySchema())).toJSON()).toEqual(before.toJSON());
-    const model = resultValue(await sessions.useResult("dynamic", services =>
-      applyModelToSession(services, custom, {
+    const entitySchema = resultValue(await sessions.useResult("dynamic", services =>
+      applyEntitySchemaToSession(services, custom, {
         users: defaultSeeds.users,
         teams: [{ code: "a", name: "A" }],
         assignments: [{ teamCode: "a", userId: "alice" }],
       })));
-    expect(model.getEntityTypes().some(entity => entity.table === "assignments")).toBe(true);
+    expect(entitySchema.getEntityTypes().some(entity => entity.table === "assignments")).toBe(true);
   }, 30000);
 
   it("rejects a draft with no usable identity", async () => {
@@ -108,15 +108,18 @@ CREATE TABLE notes (code TEXT PRIMARY KEY, body TEXT NOT NULL);`;
   it("generates valid seeds in dependency order", async () => {
     const db = resultValue(await createPostgresDb(DEFAULT_SCHEMA_SQL, defaultSeeds));
     try {
-      const model = resultValue(await new EntitySchemaRepository(db).findEntitySchema());
-      const seeds = resultValue(await generateSeeds(model));
+      const entitySchema = resultValue(await new EntitySchemaRepository(db).findEntitySchema());
+      const seeds = resultValue(await generateSeeds(entitySchema));
       expect(Object.keys(seeds).indexOf("projects")).toBeLessThan(
         Object.keys(seeds).indexOf("project_memberships"),
       );
       const trial = resultValue(await createPostgresDb(DEFAULT_SCHEMA_SQL, seeds));
       try {
-        const trialModel = resultValue(await new EntitySchemaRepository(trial).findEntitySchema());
-        expect(trialModel.getEntityTypes().length).toBe(model.getEntityTypes().length);
+        const trialEntitySchema = resultValue(
+          await new EntitySchemaRepository(trial).findEntitySchema(),
+        );
+        expect(trialEntitySchema.getEntityTypes().length)
+          .toBe(entitySchema.getEntityTypes().length);
       }
       finally {
         await trial.close();
@@ -143,8 +146,8 @@ CREATE TABLE notes (code TEXT PRIMARY KEY, body TEXT NOT NULL);`;
     `, {}));
     const originalUsers = structuredClone(defaultSeeds.users);
     try {
-      const model = resultValue(await new EntitySchemaRepository(db).findEntitySchema());
-      const seeds = resultValue(await generateSeeds(model));
+      const entitySchema = resultValue(await new EntitySchemaRepository(db).findEntitySchema());
+      const seeds = resultValue(await generateSeeds(entitySchema));
       const labels = ["first", "middle", "last"];
       for (const [index, user] of seeds.users.entries()) {
         expect(user).toMatchObject({

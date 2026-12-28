@@ -7,7 +7,7 @@ import { parseTableMetadata } from "../../domain/parseTableMetadata";
 import { EntitySchema } from "../../domain/EntitySchema";
 import { failure, success, type Result, type DomainError } from "../../domain/result";
 
-export type ModelSeeds = Record<string, Record<string, unknown>[]>;
+export type EntitySchemaSeeds = Record<string, Record<string, unknown>[]>;
 
 export class EntitySchemaRepository {
   readonly #db: DbAdapter;
@@ -22,22 +22,31 @@ export class EntitySchemaRepository {
 
   async schemaExists() {
     const { rows } = await this.#db.query<{ initialized: boolean }>(
-      "SELECT to_regclass('public.playground_model') IS NOT NULL AS initialized",
+      "SELECT to_regclass('public.playground_entity_schema') IS NOT NULL AS initialized",
     );
     return rows[0].initialized;
   }
 
-  async getModelMetadata() {
+  async migrateLegacySchemaMetadata() {
+    const { rows } = await this.#db.query<{ initialized: boolean }>(
+      "SELECT to_regclass('public.playground_model') IS NOT NULL AS initialized",
+    );
+    if (!rows[0].initialized) return false;
+    await this.#db.exec("ALTER TABLE public.playground_model RENAME TO playground_entity_schema");
+    return true;
+  }
+
+  async getEntitySchemaMetadata() {
     const { rows } = await this.#db.query<{ sql: string; seeds: string }>(
-      "SELECT sql, seeds FROM playground_model WHERE id = 1",
+      "SELECT sql, seeds FROM playground_entity_schema WHERE id = 1",
     );
     return rows[0];
   }
 
   async getLegacyDatabaseId() {
     const { rows } = await this.#db.query<{ database_id: string | null }>(`
-    SELECT to_jsonb(model)->>'active_database' AS database_id
-    FROM public.playground_model model WHERE id = 1
+    SELECT to_jsonb(entity_schema)->>'active_database' AS database_id
+    FROM public.playground_entity_schema entity_schema WHERE id = 1
   `);
     return rows[0].database_id;
   }
@@ -54,11 +63,11 @@ export class EntitySchemaRepository {
     await this.#db.exec("CREATE SCHEMA public AUTHORIZATION pg_database_owner; GRANT USAGE ON SCHEMA public TO PUBLIC; SET LOCAL search_path TO public;");
   }
 
-  initializeEntitySchema(sql: string, seeds: ModelSeeds) {
+  initializeEntitySchema(sql: string, seeds: EntitySchemaSeeds) {
     return this.#db.transaction(tx => initializeSchema(tx, sql, seeds));
   }
 
-  applySeeds(seeds: ModelSeeds) {
+  applySeeds(seeds: EntitySchemaSeeds) {
     return this.#db.transaction(tx => insertSeeds(tx, seeds));
   }
 
@@ -192,14 +201,14 @@ export class EntitySchemaRepository {
 async function initializeSchema(
   tx: DbAdapter,
   sql: string,
-  seeds: ModelSeeds,
+  seeds: EntitySchemaSeeds,
 ) {
   await tx.exec(DEFAULT_READONLY_SCHEMA_SQL);
   try {
     await tx.execScript(sql);
   }
   catch (error) {
-    return invalidDatabaseInput(error, DATABASE_INPUT_ERRORS.modelSql);
+    return invalidDatabaseInput(error, DATABASE_INPUT_ERRORS.entitySchemaSql);
   }
   const ids = await tx.query<{
     table_name: string;
@@ -243,25 +252,25 @@ async function initializeSchema(
   }
   try {
     await tx.exec(`
-    CREATE TABLE playground_model (id INTEGER PRIMARY KEY CHECK (id = 1), sql TEXT NOT NULL, seeds TEXT NOT NULL);
+    CREATE TABLE playground_entity_schema (id INTEGER PRIMARY KEY CHECK (id = 1), sql TEXT NOT NULL, seeds TEXT NOT NULL);
     CREATE TABLE playground_policy (scenario_id TEXT PRIMARY KEY, source TEXT NOT NULL);
   `);
-    await tx.query("INSERT INTO playground_model VALUES (1, $1, $2)", [
+    await tx.query("INSERT INTO playground_entity_schema VALUES (1, $1, $2)", [
       sql,
       "{}",
     ]);
   }
   catch (error) {
-    return invalidDatabaseInput(error, DATABASE_INPUT_ERRORS.modelMetadata);
+    return invalidDatabaseInput(error, DATABASE_INPUT_ERRORS.entitySchemaMetadata);
   }
   return insertSeeds(tx, seeds);
 }
 
 async function insertSeeds(
   db: DbAdapter,
-  seeds: ModelSeeds,
+  seeds: EntitySchemaSeeds,
 ) {
-  await db.query("UPDATE playground_model SET seeds = $1 WHERE id = 1", [JSON.stringify(seeds)]);
+  await db.query("UPDATE playground_entity_schema SET seeds = $1 WHERE id = 1", [JSON.stringify(seeds)]);
   for (const [table, records] of Object.entries(seeds)) {
     const columns = await db.query<{ column_name: string; data_type: string }>(
       "SELECT column_name, data_type FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1",

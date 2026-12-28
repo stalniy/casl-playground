@@ -321,16 +321,20 @@ describe("Embedded save", () => {
     COMMENT ON TABLE workspaces IS '@embed(projects as projects)';`, defaultSeeds));
     try {
       const repository = new EntitySchemaRepository(recursive);
-      const recursiveModel = resultValue(await repository.findEntitySchema());
+      const recursiveEntitySchema = resultValue(await repository.findEntitySchema());
       const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
       const service = entitiesService(
-        new EntityRepository(recursive.withTrace(trace), recursiveModel, defaultSeeds.users[0]),
-        recursiveModel,
+        new EntityRepository(
+          recursive.withTrace(trace),
+          recursiveEntitySchema,
+          defaultSeeds.users[0],
+        ),
+        recursiveEntitySchema,
         createMongoAbility([{ action: "create", subject: "Workspace" }]),
-        traceAuthorization("rebac", trace, recursiveModel),
+        traceAuthorization("rebac", trace, recursiveEntitySchema),
       );
-      const workspace = recursiveModel.getEntityTypes().find(entity => entity.table === "workspaces")!;
-      const project = recursiveModel.getEntityTypes().find(entity => entity.table === "projects")!;
+      const workspace = recursiveEntitySchema.getEntityTypes().find(entity => entity.table === "workspaces")!;
+      const project = recursiveEntitySchema.getEntityTypes().find(entity => entity.table === "projects")!;
       const row = resultValue(await service.save("Workspace", {
         action: "create",
         data: { name: "Recursive workspace", tenantId: "tenant-1" },
@@ -358,9 +362,11 @@ describe("Embedded save", () => {
     COMMENT ON TABLE workspaces IS '@embed(projects as projects, users as people)';`, defaultSeeds));
     try {
       await database.query("UPDATE users SET workspace = 'platform' WHERE id IN ('alice', 'eli')");
-      const dataModel = resultValue(await new EntitySchemaRepository(database).findEntitySchema());
-      const workspace = dataModel.getEntityTypes().find(entity => entity.table === "workspaces")!;
-      const project = dataModel.getEntityTypes().find(entity => entity.table === "projects")!;
+      const entitySchema = resultValue(
+        await new EntitySchemaRepository(database).findEntitySchema(),
+      );
+      const workspace = entitySchema.getEntityTypes().find(entity => entity.table === "workspaces")!;
+      const project = entitySchema.getEntityTypes().find(entity => entity.table === "projects")!;
       const builder = new AbilityBuilder(createMongoAbility);
       builder.can("read", "all");
       builder.can("update", "Workspace", { projects: { $elemMatch: {
@@ -369,19 +375,19 @@ describe("Embedded save", () => {
       const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
       const records = new EntityRepository(
         database.withTrace(trace),
-        dataModel,
+        entitySchema,
         defaultSeeds.users[0],
       );
       const ability = builder.build();
-      const auth = traceAuthorization("rebac", trace, dataModel);
-      const service = entitiesService(records, dataModel, ability, auth);
+      const auth = traceAuthorization("rebac", trace, entitySchema);
+      const service = entitiesService(records, entitySchema, ability, auth);
       const eliAbility = createMongoAbility([
         { action: "read", subject: "all" },
         { action: "update", subject: "Workspace", conditions: {
           projects: { $elemMatch: { project_memberships: { $elemMatch: { userId: "eli", projectId: "atlas" } } } },
         } },
       ]);
-      const eliService = entitiesService(records, dataModel, eliAbility, auth);
+      const eliService = entitiesService(records, entitySchema, eliAbility, auth);
       const membership = (op: EmbeddedEntitySaveInstruction) => ({
         field: "members",
         foreignKey: project.embeddings![0].foreignKeys[0],
@@ -435,7 +441,7 @@ describe("Embedded save", () => {
     COMMENT ON TABLE users IS '@embed(project_memberships as memberships)';
     ${extraSql}`, defaultSeeds));
     try {
-      const model = resultValue(await new EntitySchemaRepository(db).findEntitySchema());
+      const entitySchema = resultValue(await new EntitySchemaRepository(db).findEntitySchema());
       function context(
         rules: (builder: AbilityBuilder<ReturnType<typeof createMongoAbility>>) => void =
           ({ can }) => can("manage", "all"),
@@ -444,15 +450,15 @@ describe("Embedded save", () => {
         rules(builder);
         const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
         const service = entitiesService(
-          new EntityRepository(db.withTrace(trace), model, defaultSeeds.users[0]),
-          model,
+          new EntityRepository(db.withTrace(trace), entitySchema, defaultSeeds.users[0]),
+          entitySchema,
           builder.build(),
-          traceAuthorization("rebac", trace, model),
+          traceAuthorization("rebac", trace, entitySchema),
         );
         return { service, trace };
       }
       function section(parent: string, operations: EmbeddedEntitySaveInstruction[]) {
-        const entity = model.getEntityTypes().find(item => item.table === parent)!;
+        const entity = entitySchema.getEntityTypes().find(item => item.table === parent)!;
         const embedding = entity.embeddings![0];
         return { field: embedding.field, foreignKey: embedding.foreignKeys[0], operations };
       }

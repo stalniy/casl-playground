@@ -86,16 +86,16 @@ describe("Authorization", () => {
 
       it("enforces project membership access through aggregate roots", async () => {
         await using fixture = await setup();
-        const { db, model } = fixture;
+        const { db, entitySchema } = fixture;
         for (const grants of expectedGrants[scenario.id]) {
           const user = defaultSeeds.users.find(user => user.id === grants.identity)!;
           const ability = compileAbilitySource(scenario.abilitySource)(user);
           const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
           const service = entitiesService(
-            new EntityRepository(db.withTrace(trace), model),
-            model,
+            new EntityRepository(db.withTrace(trace), entitySchema),
+            entitySchema,
             ability,
-            traceAuthorization(scenario.id, trace, model),
+            traceAuthorization(scenario.id, trace, entitySchema),
           );
           const expected = projects.filter(project => grants.read.includes(project.id));
           const actual = resultValue(await service.list("Project"));
@@ -122,7 +122,7 @@ describe("Authorization", () => {
 
       it("applies the expected grants in PostgreSQL queries", async () => {
         await using fixture = await setup();
-        const { db, model } = fixture;
+        const { db, entitySchema } = fixture;
         for (const grants of expectedGrants[scenario.id]) {
           const user = defaultSeeds.users.find(user => user.id === grants.identity)!;
           const ability = compileAbilitySource(scenario.abilitySource)(user);
@@ -135,9 +135,9 @@ describe("Authorization", () => {
             ...actions.map((action): [Action, ResourceType, string[]] => [action, "Workspace", grants.workspaces]),
           ];
           for (const [action, type, expected] of checks) {
-            const { sql, params } = accessibleBy(ability, scenario.id, action, type, model);
+            const { sql, params } = accessibleBy(ability, scenario.id, action, type, entitySchema);
             const actual = (await db.query<{ id: string }>(
-              `SELECT id FROM ${model.getEntityTypes().find(entity => entity.name === type)!.table} WHERE (${sql}) ORDER BY id`,
+              `SELECT id FROM ${entitySchema.getEntityTypes().find(entity => entity.name === type)!.table} WHERE (${sql}) ORDER BY id`,
               params,
             )).rows;
             expect(actual.map(row => row.id), `${user.id} ${action} ${type}`).toEqual([...expected].sort());
@@ -149,7 +149,7 @@ describe("Authorization", () => {
 
   it("preserves ordered allow and deny rules, including a higher-priority exception", async () => {
     await using fixture = await setup();
-    const { db, model } = fixture;
+    const { db, entitySchema } = fixture;
     const { can, cannot, build } = new AbilityBuilder(createMongoAbility);
     can("read", "Project");
     cannot("read", "Project", { tenantId: "tenant-1" });
@@ -161,14 +161,14 @@ describe("Authorization", () => {
       allowed: false,
       matchingRule: { inverted: true },
     });
-    const { sql, params } = accessibleBy(ability, "abac", "read", "Project", model);
+    const { sql, params } = accessibleBy(ability, "abac", "read", "Project", entitySchema);
     expect(
       (await db.query<{ id: string }>(`SELECT id FROM projects WHERE ${sql} ORDER BY id`, params))
         .rows.map(row => row.id),
     ).toEqual(["atlas", "orbit-launch"]);
     cannot("read", "Project");
     can("read", "Project", { id: "studio" });
-    const exception = accessibleBy(build(), "abac", "read", "Project", model);
+    const exception = accessibleBy(build(), "abac", "read", "Project", entitySchema);
     expect(
       (await db.query(
         `SELECT id FROM projects WHERE ${exception.sql}`,
@@ -180,14 +180,14 @@ describe("Authorization", () => {
   describe("when using ReBAC project membership", () => {
     it("uses tenant and project administrator membership", async () => {
       await using fixture = await setup();
-      const { model } = fixture;
+      const { entitySchema } = fixture;
       const alice = defaultSeeds.users[0];
       const ability = compileAbilitySource(findScenario("rebac")!.abilitySource)(alice);
       const allowed = projects.filter(
         project => inspectAbility(ability, "rebac", "update", "Project", project).allowed,
       );
       expect(allowed.map(project => project.id)).toEqual(["atlas", "studio"]);
-      const { sql, params } = accessibleBy(ability, "rebac", "update", "Project", model);
+      const { sql, params } = accessibleBy(ability, "rebac", "update", "Project", entitySchema);
       expect(sql).toContain("EXISTS");
       expect(params).toEqual(["tenant-1", "alice", "projectAdmin"]);
     });
@@ -197,10 +197,10 @@ describe("Authorization", () => {
 async function setup() {
   const db = resultValue(await createPostgresDb(DEFAULT_SCHEMA_SQL, defaultSeeds));
   try {
-    const model = resultValue(await new EntitySchemaRepository(db).findEntitySchema());
+    const entitySchema = resultValue(await new EntitySchemaRepository(db).findEntitySchema());
     return {
       db,
-      model,
+      entitySchema,
       async [Symbol.asyncDispose]() {
         await db.close();
       },

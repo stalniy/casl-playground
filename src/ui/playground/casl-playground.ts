@@ -378,10 +378,10 @@ export class CaslPlayground extends LitElement {
         this.#directoryCurrent = true;
       }
       const abilityKey = this.#abilityKey;
-      const [model, policy] = await Promise.all([
+      const [entitySchema, policy] = await Promise.all([
         this.#schemaCurrent
           ? undefined
-          : this.#request({ method: "GET", path: "/model" }, "read-model", controller.signal).then(
+          : this.#request({ method: "GET", path: "/entity-schema" }, "read-entity-schema", controller.signal).then(
               readResponse<EntitySchema & { sql: string; readonlySql: string; seeds: string }>,
             ),
         this.#request(
@@ -408,12 +408,12 @@ export class CaslPlayground extends LitElement {
           || a.table.localeCompare(b.table)
         );
       };
-      if (model) {
+      if (entitySchema) {
         this._entitySchema = {
-          entities: [...model.entities].sort(compareEntities),
-          rootEntityTypes: [...model.rootEntityTypes].sort(compareEntities),
+          entities: [...entitySchema.entities].sort(compareEntities),
+          rootEntityTypes: [...entitySchema.rootEntityTypes].sort(compareEntities),
         };
-        this.#schema?.load(this.#databaseScopeKey, model);
+        this.#schema?.load(this.#databaseScopeKey, entitySchema);
         this.#schemaCurrent = true;
       }
       this.#loadedAbility = {

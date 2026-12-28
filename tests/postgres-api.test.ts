@@ -35,7 +35,7 @@ describe("PostgreSQL API", () => {
     for (const [path, method, status, data] of [
       ["/ability", "PUT", 200, { source }],
       ["/users", "GET", 200],
-      ["/model", "GET", 200],
+      ["/entity-schema", "GET", 200],
       ["/ability", "DELETE", 204],
     ] as const) {
       const { response, trace } = await request(path, method, "unknown", data);
@@ -101,7 +101,7 @@ describe("PostgreSQL API", () => {
     expect(entities.status).toBe(500);
     expect(await entities.json()).toEqual({ error: `Playground database request failed. ${error}` });
     expect((await request("/users")).status).toBe(200);
-    expect((await request("/model")).status).toBe(200);
+    expect((await request("/entity-schema")).status).toBe(200);
 
     const replacement = defaultAbilitySource("abac");
     expect((await request("/ability", "PUT", { source: replacement })).status).toBe(200);
@@ -188,8 +188,8 @@ describe("PostgreSQL API", () => {
         }
       ` });
       expect(policy.status, await policy.clone().text()).toBe(200);
-      const model = await (await request("/model")).json() as { entities: EntityType[] };
-      const foreignKey = model.entities.find(entity => entity.name === "Project")!.embeddings![0].foreignKeys[0];
+      const entitySchema = await (await request("/entity-schema")).json() as { entities: EntityType[] };
+      const foreignKey = entitySchema.entities.find(entity => entity.name === "Project")!.embeddings![0].foreignKeys[0];
       const get = async (id: string) => {
         const response = await request(`/entities/Project/${encodeURIComponent(JSON.stringify({ id }))}`);
         expect(response.status).toBe(200);
@@ -306,8 +306,8 @@ describe("PostgreSQL API", () => {
           FOR EACH ROW EXECUTE FUNCTION fail_membership();
         `);
       });
-      const model = await (await request("/model")).json() as { entities: EntityType[] };
-      const foreignKey = model.entities.find(entity => entity.name === "Project")!.embeddings![0].foreignKeys[0];
+      const entitySchema = await (await request("/entity-schema")).json() as { entities: EntityType[] };
+      const foreignKey = entitySchema.entities.find(entity => entity.name === "Project")!.embeddings![0].foreignKeys[0];
       const path = `/entities/Project/${encodeURIComponent(JSON.stringify({ id: "atlas" }))}`;
       const before = await (await request(path)).json();
       const failed = await request("/entities/Project", "PUT", {
@@ -329,14 +329,14 @@ describe("PostgreSQL API", () => {
     }
   });
 
-  it.each([new Error("Database unavailable"), "Database unavailable"])("returns 500 when a model application fails unexpectedly: %s", async (error) => {
+  it.each([new Error("Database unavailable"), "Database unavailable"])("returns 500 when an entity schema application fails unexpectedly: %s", async (error) => {
     await using fixture = setup(new SessionService(vi.fn().mockRejectedValue(error)));
     const { sessions } = fixture;
     const api = createApi("/api", sessions);
-    const response = await api.fetch(new Request("http://localhost/api/model", {
+    const response = await api.fetch(new Request("http://localhost/api/entity-schema", {
       method: "PUT",
       headers: {
-        "x-playground-session": "unexpected-model",
+        "x-playground-session": "unexpected-entity-schema",
         "x-playground-scenario": "abac",
         "x-playground-identity": "eli",
         "content-type": "application/json",
@@ -479,10 +479,10 @@ describe("PostgreSQL API", () => {
       tenants: ["tenant-1", "tenant-2"],
     });
 
-    const modelResult = await request("/model", "GET", undefined, "unknown");
-    expect(modelResult.status, await modelResult.clone().text()).toBe(200);
+    const entitySchemaResult = await request("/entity-schema", "GET", undefined, "unknown");
+    expect(entitySchemaResult.status, await entitySchemaResult.clone().text()).toBe(200);
 
-    expect(await modelResult.json()).toMatchObject({
+    expect(await entitySchemaResult.json()).toMatchObject({
       sql: DEFAULT_SCHEMA_SQL,
       readonlySql: DEFAULT_READONLY_SCHEMA_SQL,
     });

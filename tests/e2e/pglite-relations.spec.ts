@@ -19,12 +19,12 @@ test("downloads the active PostgreSQL dump from the worker", async ({ actor }) =
 
 test("preserves committed records when the service worker restarts", async ({ actor }) => {
   await actor.attemptsTo(playground.open());
-  const modelResponse = await actor.answer(apiRequest("/model"));
-  expect(modelResponse.status).toBe(200);
-  const { sql, seeds: storedSeeds } = JSON.parse(modelResponse.text);
+  const entitySchemaResponse = await actor.answer(apiRequest("/entity-schema"));
+  expect(entitySchemaResponse.status).toBe(200);
+  const { sql, seeds: storedSeeds } = JSON.parse(entitySchemaResponse.text);
   const seeds = JSON.parse(storedSeeds);
   seeds.workspaces.push({ id: "persistence-test", name: "Persisted", tenantId: "tenant-1" });
-  const response = await actor.answer(apiRequest("/model", "PUT", { sql, seeds }));
+  const response = await actor.answer(apiRequest("/entity-schema", "PUT", { sql, seeds }));
   expect(response.status, response.text).toBe(200);
   await actor.attemptsTo(stopServiceWorker());
   await actor.attemptsTo(playground.open());

@@ -47,7 +47,7 @@ describe(CaslPlayground.name + " record refresh", () => {
           users: [{ id: "alice", name: "Alice", role: "admin", tenantId: "tenant-1" }],
           tenants: ["tenant-1"],
         });
-        case "/model": return Response.json({
+        case "/entity-schema": return Response.json({
           entities: [project],
           rootEntityTypes: [project],
           sql: "",
@@ -130,7 +130,7 @@ describe(CaslPlayground.name + " record refresh", () => {
       if (draft.method === "PUT") return Response.json({});
       switch (draft.path) {
         case "/users": return Response.json({ users, tenants: users.map(user => user.tenantId) });
-        case "/model": return Response.json({
+        case "/entity-schema": return Response.json({
           entities: [project],
           rootEntityTypes: [project],
           sql: "",

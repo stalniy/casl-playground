@@ -107,9 +107,9 @@ describe("Shared scenario database", () => {
     for (const [scenario, source] of [["abac", abac], ["rbac", rbac]] as const)
       expect((await app.request("/ability", scenario, "PUT", { source })).status).toBe(200);
     const sql = `${DEFAULT_SCHEMA_SQL}\nCREATE TABLE notes (code TEXT PRIMARY KEY, body TEXT);`;
-    expect((await app.request("/model", "abac", "PUT", { sql, seeds: defaultSeeds })).status).toBe(200);
+    expect((await app.request("/entity-schema", "abac", "PUT", { sql, seeds: defaultSeeds })).status).toBe(200);
     for (const [scenario, source] of [["abac", abac], ["rbac", rbac]] as const) {
-      expect((await (await app.request("/model", scenario)).json()).entities.some((entity: { table: string }) => entity.table === "notes")).toBe(true);
+      expect((await (await app.request("/entity-schema", scenario)).json()).entities.some((entity: { table: string }) => entity.table === "notes")).toBe(true);
       expect(await (await app.request("/ability", scenario)).json()).toMatchObject({ source, edited: true });
     }
     const incompatible = {
@@ -119,14 +119,14 @@ describe("Shared scenario database", () => {
         projects: defaultSeeds.projects.map(({ status, ...row }) => ({ ...row, state: status })),
       },
     };
-    for (const [path, method] of [["/model/validate", "POST"], ["/model", "PUT"]]) {
+    for (const [path, method] of [["/entity-schema/validate", "POST"], ["/entity-schema", "PUT"]]) {
       const response = await app.request(path, "abac", method, incompatible);
       expect(response.status).toBe(200);
     }
     await app.reload();
     expect(await (await app.request("/ability", "rbac")).json()).toMatchObject({ source: rbac, edited: true });
-    const model = await (await app.request("/model", "rbac")).json();
-    expect(model.entities.find((entity: { name: string }) => entity.name === "Project").columns)
+    const entitySchema = await (await app.request("/entity-schema", "rbac")).json();
+    expect(entitySchema.entities.find((entity: { name: string }) => entity.name === "Project").columns)
       .toEqual(expect.arrayContaining([expect.objectContaining({ name: "state" })]));
   }, 30000);
 });
