@@ -2,12 +2,13 @@ import { resultValue } from "./result-value";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import ts from "typescript";
 import { resolve } from "node:path";
-import type { PGlite } from "@electric-sql/pglite";
+import type { DbConnection } from "../src/api/infrastructure/db/createDbAdapter";
 import { abilityTypes } from "../src/ui/playground/ability-types";
 import { defaultAbilitySource } from "../src/api/application/defaultAbilitySource";
-import { createPostgresDb, postgresDefaultSql } from "../src/api/infrastructure/db/postgres-schema";
-import { defaultSeeds } from "../src/api/infrastructure/seeds/default-data";
-import { findEntitySchema } from "../src/api/infrastructure/repositories/entity-schema-repository";
+import { createPostgresDb } from "./postgres-db";
+import { DEFAULT_SCHEMA_SQL } from "../src/api/infrastructure/seeds/defaultEntitySchema";
+import { defaultSeeds } from "../src/api/infrastructure/seeds/defaultSeeds";
+import { EntitySchemaRepository } from "../src/api/infrastructure/repositories/EntitySchemaRepository";
 import type { EntitySchema } from "../src/app/domain";
 import { scenarios } from "../src/app/scenarios";
 
@@ -35,11 +36,11 @@ function check(source: string, declarations: string) {
 }
 
 describe(abilityTypes.name, () => {
-  let db: PGlite;
+  let db: DbConnection;
   let schema: EntitySchema;
   beforeAll(async () => {
-    db = resultValue(await createPostgresDb(postgresDefaultSql, defaultSeeds));
-    schema = (resultValue(await findEntitySchema(db))).toJSON();
+    db = resultValue(await createPostgresDb(DEFAULT_SCHEMA_SQL, defaultSeeds));
+    schema = (resultValue(await new EntitySchemaRepository(db).findEntitySchema())).toJSON();
   });
   afterAll(async () => {
     await db?.close();

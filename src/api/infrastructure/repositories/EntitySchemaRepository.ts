@@ -1,0 +1,319 @@
+import { quote, type DbAdapter } from "../db/createDbAdapter";
+import { DATABASE_INPUT_ERRORS, invalidDatabaseInput } from "../db/input-error";
+import { DEFAULT_READONLY_SCHEMA_SQL } from "../seeds/defaultEntitySchema";
+import type { Column, EntityType, ForeignKey, Identity } from "../../../app/domain";
+
+import { parseTableMetadata } from "../../domain/parseTableMetadata";
+import { EntitySchema } from "../../domain/EntitySchema";
+import { failure, success, type Result, type DomainError } from "../../domain/result";
+
+export type ModelSeeds = Record<string, Record<string, unknown>[]>;
+
+export class EntitySchemaRepository {
+  readonly #db: DbAdapter;
+
+  constructor(db: DbAdapter) {
+    this.#db = db;
+  }
+
+  async schemaExists() {
+    const { rows } = await this.#db.query<{ initialized: boolean }>(
+      "SELECT to_regclass('public.playground_model') IS NOT NULL AS initialized",
+    );
+    return rows[0].initialized;
+  }
+
+  async getModelMetadata() {
+    const { rows } = await this.#db.query<{ sql: string; seeds: string }>(
+      "SELECT sql, seeds FROM playground_model WHERE id = 1",
+    );
+    return rows[0];
+  }
+
+  async getPublishedDatabaseId() {
+    const { rows } = await this.#db.query<{ database_id: string | null }>(`
+    SELECT to_jsonb(model)->>'active_database' AS database_id
+    FROM public.playground_model model WHERE id = 1
+  `);
+    return rows[0].database_id;
+  }
+
+  setPublishedDatabaseId(databaseId: string) {
+    return this.#db.transaction(async (tx) => {
+      await tx.exec("ALTER TABLE public.playground_model ADD COLUMN IF NOT EXISTS active_database TEXT");
+      await tx.query("UPDATE public.playground_model SET active_database = $1 WHERE id = 1", [databaseId]);
+      return success(undefined);
+    });
+  }
+
+  initializeEntitySchema(sql: string, seeds: ModelSeeds) {
+    return this.#db.transaction(tx => initializeSchema(tx, sql, seeds));
+  }
+
+  applySeeds(seeds: ModelSeeds) {
+    return this.#db.transaction(tx => insertSeeds(tx, seeds));
+  }
+
+  async findEntitySchema(): Promise<Result<EntitySchema, DomainError>> {
+    const tables = await this.#db.query<TableRow>(`
+    SELECT
+      c.relname AS name,
+      obj_description(c.oid, 'pg_class') AS comment
+     FROM pg_class c
+     JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public'
+      AND c.relkind IN ('r', 'p')
+      AND c.relname NOT LIKE 'playground\\_%' ESCAPE '\\'
+    ORDER BY c.relname
+  `.trim());
+
+    const entityTypes: EntityType[] = [];
+    for (const { name, comment } of tables.rows) {
+      const result = await this.#db.query<Column>(
+        `SELECT
+        a.attname AS name,
+        format_type(a.atttypid, a.atttypmod) AS type,
+        a.attnotnull AS "notNull",
+        COALESCE(array_position(pk.conkey, a.attnum), 0)::int AS "primaryKey",
+        pg_get_expr(d.adbin, d.adrelid) AS "defaultValue",
+        (
+          SELECT array_agg(e.enumlabel ORDER BY e.enumsortorder)
+          FROM pg_enum e
+          WHERE e.enumtypid = a.atttypid
+        ) AS "enumValues"
+      FROM pg_attribute a
+        JOIN pg_class c ON c.oid = a.attrelid
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        LEFT JOIN pg_attrdef d ON d.adrelid = c.oid AND d.adnum = a.attnum
+        LEFT JOIN pg_constraint pk ON pk.conrelid = c.oid AND pk.contype = 'p'
+      WHERE n.nspname = 'public'
+        AND c.relname = $1
+        AND a.attnum > 0
+        AND NOT a.attisdropped
+      ORDER BY a.attnum`,
+        [name],
+      );
+      const columns = result.rows;
+      const key = columns
+        .filter(c => c.primaryKey)
+        .sort((a, b) => a.primaryKey - b.primaryKey)
+        .map(c => c.name);
+      const foreign = await this.#db.query<ForeignKey>(
+        `SELECT
+        f.oid::int AS id,
+        ARRAY(
+          SELECT a.attname
+          FROM unnest(f.conkey) WITH ORDINALITY AS k(num, ord)
+            JOIN pg_attribute a ON a.attrelid = f.conrelid AND a.attnum = k.num
+          ORDER BY k.ord
+        ) AS columns,
+        target.relname AS target,
+        ARRAY(
+          SELECT a.attname
+          FROM unnest(f.confkey) WITH ORDINALITY AS k(num, ord)
+          JOIN pg_attribute a ON a.attrelid = f.confrelid AND a.attnum = k.num
+          ORDER BY k.ord
+        ) AS "targetColumns",
+        EXISTS (
+          SELECT 1
+          FROM pg_constraint u
+          WHERE u.conrelid = f.conrelid
+            AND u.contype IN ('u','p')
+            AND u.conkey = f.conkey
+        ) AS "unique"
+      FROM pg_constraint f
+        JOIN pg_class source ON source.oid = f.conrelid
+        JOIN pg_namespace n ON n.oid = source.relnamespace
+        JOIN pg_class target ON target.oid = f.confrelid
+      WHERE n.nspname = 'public'
+        AND source.relname = $1
+        AND f.contype = 'f'
+      ORDER BY f.oid`,
+        [name],
+      );
+      const foreignKeys = foreign.rows;
+      const constraints = await this.#db.query<{
+        columns: string[];
+        kind: string;
+        definition: string;
+      }>(
+        `SELECT
+        ARRAY(
+          SELECT a.attname
+          FROM unnest(u.conkey) WITH ORDINALITY AS k(num, ord)
+            JOIN pg_attribute a ON a.attrelid = u.conrelid AND a.attnum = k.num
+          ORDER BY k.ord
+        ) AS columns,
+        u.contype AS kind,
+        pg_get_constraintdef(u.oid) AS definition
+      FROM pg_constraint u
+        JOIN pg_class c ON c.oid = u.conrelid
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'public'
+        AND c.relname = $1
+        AND u.contype IN ('u', 'p', 'c')`,
+        [name],
+      );
+      if (!key.length) return failure("invalid", `Table ${name} requires a primary key.`);
+
+      entityTypes.push({
+        name: entityName(name),
+        comment,
+        table: name,
+        columns,
+        key,
+        unique: constraints.rows.filter(item => item.kind !== "c").map(item => item.columns),
+        checks: constraints.rows.filter(item => item.kind === "c").map(item => item.definition),
+        foreignKeys,
+      });
+    }
+    if (new Set(entityTypes.map(entity => entity.name)).size !== entityTypes.length) {
+      return failure("invalid", "Entity table names must resolve to distinct entity names.");
+    }
+    const userEntityType = entityTypes.find(entity => entity.table === "users");
+    if (!isValidUserEntityType(userEntityType)) {
+      return failure("invalid", "The built-in users table must retain its identity fields and primary key.");
+    }
+    const metadata = parseTableMetadata(entityTypes);
+    if (!metadata.ok) return metadata;
+
+    return success(new EntitySchema(entityTypes));
+  }
+}
+
+async function initializeSchema(
+  tx: DbAdapter,
+  sql: string,
+  seeds: ModelSeeds,
+) {
+  await tx.exec(DEFAULT_READONLY_SCHEMA_SQL);
+  try {
+    await tx.execScript(sql);
+  }
+  catch (error) {
+    return invalidDatabaseInput(error, DATABASE_INPUT_ERRORS.modelSql);
+  }
+  const ids = await tx.query<{
+    table_name: string;
+    data_type: string;
+    column_default: string | null;
+  }>(`
+    SELECT c.table_name, c.data_type, c.column_default
+    FROM information_schema.columns c
+    JOIN information_schema.table_constraints t ON t.table_schema = c.table_schema
+      AND t.table_name = c.table_name AND t.constraint_type = 'PRIMARY KEY'
+    JOIN information_schema.key_column_usage k ON k.constraint_schema = t.constraint_schema
+      AND k.constraint_name = t.constraint_name AND k.table_name = t.table_name
+      AND k.column_name = c.column_name
+    WHERE c.table_schema = 'public' AND c.column_name = 'id'
+      AND (SELECT count(*) FROM information_schema.key_column_usage p
+          WHERE p.constraint_schema = t.constraint_schema AND p.constraint_name = t.constraint_name
+            AND p.table_name = t.table_name) = 1`);
+  for (const id of ids.rows) {
+    if (
+      !["text", "character varying"].includes(id.data_type)
+      || !id.column_default
+    )
+      return failure("invalid", `${id.table_name}.id must be text with a UUID-generating default.`);
+    let sample: { first: string; second: string };
+    try {
+      sample = (await tx.query<{ first: string; second: string }>(
+        `SELECT (${id.column_default})::text AS first, (${id.column_default})::text AS second`,
+      )).rows[0];
+    }
+    catch (error) {
+      return invalidDatabaseInput(error, DATABASE_INPUT_ERRORS.idDefaultExpression);
+    }
+    const uuid
+      = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (
+      !uuid.test(sample.first)
+      || !uuid.test(sample.second)
+      || sample.first === sample.second
+    )
+      return failure("invalid", `${id.table_name}.id must be text with a UUID-generating default.`);
+  }
+  try {
+    await tx.exec(`
+    CREATE TABLE playground_model (id INTEGER PRIMARY KEY CHECK (id = 1), sql TEXT NOT NULL, seeds TEXT NOT NULL);
+    CREATE TABLE playground_policy (scenario_id TEXT PRIMARY KEY, source TEXT NOT NULL);
+  `);
+    await tx.query("INSERT INTO playground_model VALUES (1, $1, $2)", [
+      sql,
+      "{}",
+    ]);
+  }
+  catch (error) {
+    return invalidDatabaseInput(error, DATABASE_INPUT_ERRORS.modelMetadata);
+  }
+  return insertSeeds(tx, seeds);
+}
+
+async function insertSeeds(
+  db: DbAdapter,
+  seeds: ModelSeeds,
+) {
+  await db.query("UPDATE playground_model SET seeds = $1 WHERE id = 1", [JSON.stringify(seeds)]);
+  for (const [table, records] of Object.entries(seeds)) {
+    const columns = await db.query<{ column_name: string; data_type: string }>(
+      "SELECT column_name, data_type FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1",
+      [table],
+    );
+    for (const record of records) {
+      const fields = Object.keys(record);
+      const names = fields.map(
+        field =>
+          columns.rows.find(column => column.column_name === field)
+            ?.column_name
+            ?? columns.rows.find(
+              column =>
+                column.column_name.toLowerCase() === field.toLowerCase(),
+            )?.column_name
+            ?? field,
+      );
+      const placeholders = names.map((name, index) =>
+        columns.rows.find(column => column.column_name === name)?.data_type === "bytea"
+        && typeof record[fields[index]] === "string"
+          ? `$${index + 1}::text::bytea`
+          : `$${index + 1}`);
+      try {
+        await db.query(
+          `INSERT INTO ${quote(table)} (${names.map(quote).join(", ")}) VALUES (${placeholders.join(", ")})`,
+          Object.values(record),
+        );
+      }
+      catch (error) {
+        return invalidDatabaseInput(error, DATABASE_INPUT_ERRORS.seedInsert);
+      }
+    }
+  }
+  return success(undefined);
+}
+
+interface TableRow {
+  comment: string | null;
+  name: string;
+}
+
+function entityName(table: string) {
+  const singular = table
+    .replace(/children$/i, "child")
+    .replace(/people$/i, "person")
+    .replace(/ies$/i, "y")
+    .replace(/s$/i, "");
+  const name = singular
+    .split(/[^A-Za-z0-9]+/)
+    .filter(Boolean)
+    .map(word => word[0].toUpperCase() + word.slice(1))
+    .join("");
+  return /^[A-Za-z]/.test(name) ? name : `Entity${name}`;
+}
+
+const EXPECTED_USER_COLUMNS: ReadonlyArray<keyof Identity> = ["id", "name", "role", "tenantId"];
+function isValidUserEntityType(entityType: EntityType | undefined) {
+  return entityType
+    && entityType.key.length === 1
+    && entityType.key[0] === "id"
+    && EXPECTED_USER_COLUMNS.every(field =>
+      entityType.columns.some(column => column.name === field));
+}

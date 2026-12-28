@@ -2,7 +2,7 @@ import type { AnyAbility } from "@casl/ability";
 import { failure, success } from "../domain/result";
 import type { Action, EntityType, SaveEntityInstruction, Row } from "../../app/domain";
 import { ruleTarget } from "../../app/inspectAbility";
-import type { EntityRepository } from "../infrastructure/repositories/entity-repository";
+import type { EntityRepository } from "../infrastructure/repositories/EntityRepository";
 import type { traceAuthorization } from "./authorization";
 
 import { hasRecordKey, type EntitySchema } from "../domain/EntitySchema";

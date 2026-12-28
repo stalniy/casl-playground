@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { errorResponse, unexpectedErrorResponse } from "./http/error-response";
-import type { PostgresSessions } from "./infrastructure/db/postgres-sessions";
+import type { SessionService } from "./application/sessionService";
 import { findScenario } from "../app/scenarios";
 import { persistenceHeader } from "../app/protocol";
 import { bindSession } from "./http/session";
@@ -16,7 +16,7 @@ import { registerGetModel, registerApplyModel, registerGenerateSeeds } from "./h
 import { registerPostResetAll } from "./http/routes/post-reset-all";
 import { registerGetDatabase } from "./http/routes/get-database";
 
-export function createApi(basePath: string, sessions: PostgresSessions) {
+export function createApi(basePath: string, sessions: SessionService) {
   const app = new Hono<Environment>().basePath(basePath);
   app.onError(unexpectedErrorResponse);
   app.use("*", async (c, next) => {

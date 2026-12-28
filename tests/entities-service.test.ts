@@ -1,12 +1,11 @@
 import { resultValue } from "./result-value";
 import { AbilityBuilder, createMongoAbility } from "@casl/ability";
-import { PGlite } from "@electric-sql/pglite";
+import { openTemporaryDatabase } from "../src/api/infrastructure/db/createDbAdapter";
 import { describe, expect, it } from "vitest";
 import type { EmbeddedEntitySaveInstruction, Row, ScenarioId } from "../src/app/domain";
-import { createDbAdapter } from "../src/api/infrastructure/db/createDbAdapter";
-import { entityRepository } from "../src/api/infrastructure/repositories/entity-repository";
-import { findEntitySchema } from "../src/api/infrastructure/repositories/entity-schema-repository";
-import { readonlyDefaultSql } from "../src/api/infrastructure/db/postgres-schema";
+import { EntityRepository } from "../src/api/infrastructure/repositories/EntityRepository";
+import { EntitySchemaRepository } from "../src/api/infrastructure/repositories/EntitySchemaRepository";
+import { DEFAULT_READONLY_SCHEMA_SQL } from "../src/api/infrastructure/seeds/defaultEntitySchema";
 import { traceAuthorization } from "../src/api/application/authorization";
 import { entitiesService } from "../src/api/application/entitiesService";
 import type { ExecutionTrace } from "../src/api/application/trace";
@@ -1031,9 +1030,9 @@ describe(entitiesService.name, () => {
     scenario: ScenarioId = "rebac",
     extraSql = "",
   ) {
-    const db = await PGlite.create();
+    const db = await openTemporaryDatabase();
     try {
-      await db.exec(readonlyDefaultSql);
+      await db.exec(DEFAULT_READONLY_SCHEMA_SQL);
       await db.exec(`
         CREATE TYPE document_state AS ENUM ('draft', 'published');
         CREATE TABLE documents (
@@ -1056,12 +1055,12 @@ describe(entitiesService.name, () => {
         INSERT INTO grant_tags VALUES ('allowed', 'alice', 'edit');
       `);
       await db.exec(extraSql);
-      const model = resultValue(await findEntitySchema(db));
+      const model = resultValue(await new EntitySchemaRepository(db).findEntitySchema());
       const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
       const builder = new AbilityBuilder(createMongoAbility);
       rules(builder);
       const service = entitiesService(
-        entityRepository(createDbAdapter(db, trace), model),
+        new EntityRepository(db.withTrace(trace), model),
         model,
         builder.build(),
         traceAuthorization(scenario, trace, model),

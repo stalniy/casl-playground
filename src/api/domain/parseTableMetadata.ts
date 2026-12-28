@@ -1,5 +1,5 @@
-import type { Embedding, EntityType, FieldBinding, Identity } from "../../../app/domain";
-import { failure, success, type DomainError, type Result } from "../../domain/result";
+import type { Embedding, EntityType, FieldBinding, Identity } from "../../app/domain";
+import { failure, success, type DomainError, type Result } from "./result";
 
 const IDENTIFIER_PATTERN = String.raw`(?:"(?:[^"]|"")+"|[A-Za-z_\u0080-\uFFFF][\w$\u0080-\uFFFF]*)`;
 const BINDING_ENTRY_PATTERN = new RegExp(

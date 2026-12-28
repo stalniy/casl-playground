@@ -1,6 +1,6 @@
-import type { ApiContext } from "../context";
-import { errorResponse } from "../error-response";
-import type { DomainError, Result } from "../../domain/result";
+import type { ApiContext } from "./context";
+import { errorResponse } from "./error-response";
+import type { DomainError, Result } from "../domain/result";
 
 export function respondWithResult<
   P extends string,

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { maxAbilitySourceLength } from "../../application/compileAbilitySource";
 import { body } from "../validation";
-import { respondWithResult } from "./respond-with-result";
+import { respondWithResult } from "../respond-with-result";
 import type { UseSession } from "../session";
 import type { Api } from "../context";
 

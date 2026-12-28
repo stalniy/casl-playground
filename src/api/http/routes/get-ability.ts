@@ -4,7 +4,7 @@ import { defaultAbilitySource } from "../../application/defaultAbilitySource";
 import { success } from "../../domain/result";
 import type { Api } from "../context";
 import type { UseAuthorizedSession } from "../session";
-import { respondWithResult } from "./respond-with-result";
+import { respondWithResult } from "../respond-with-result";
 
 export function registerGetAbility(app: Api, use: UseAuthorizedSession) {
   app.get("/ability", respondWithResult(c => use(c, (di) => {

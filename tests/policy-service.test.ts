@@ -1,7 +1,7 @@
 import { resultValue } from "./result-value";
 import { describe, expect, it, vi } from "vitest";
 import { policyService } from "../src/api/application/policyService";
-import { SessionCache } from "../src/api/infrastructure/session-cache";
+import { SessionCache } from "../src/api/application/session-cache";
 import type { DbAdapter } from "../src/api/infrastructure/db/createDbAdapter";
 import { scenarios } from "../src/app/scenarios";
 

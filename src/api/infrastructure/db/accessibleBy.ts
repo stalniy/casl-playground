@@ -6,7 +6,7 @@ import { allInterpreters, createSqlInterpreter, pg } from "@ucast/sql";
 import type { Action, EntityType, ResourceType, ScenarioId, Value } from "../../../app/domain";
 import { ruleTarget } from "../../../app/inspectAbility";
 import { EntitySchema } from "../../domain/EntitySchema";
-import { quote } from "./postgres-schema";
+import { quote } from "./createDbAdapter";
 
 const toSQLWhere = createSqlInterpreter({
   ...allInterpreters,

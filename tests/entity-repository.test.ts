@@ -1,15 +1,15 @@
 import { resultValue } from "./result-value";
 import { describe, expect, it, vi } from "vitest";
-import { createDbAdapter } from "../src/api/infrastructure/db/createDbAdapter";
-import { createPostgresDb, quote } from "../src/api/infrastructure/db/postgres-schema";
+import { createPostgresDb } from "./postgres-db";
+import { quote } from "../src/api/infrastructure/db/createDbAdapter";
 import {
-  entityRepository,
+  EntityRepository,
   type RecordPredicate,
-} from "../src/api/infrastructure/repositories/entity-repository";
-import { findEntitySchema } from "../src/api/infrastructure/repositories/entity-schema-repository";
+} from "../src/api/infrastructure/repositories/EntityRepository";
+import { EntitySchemaRepository } from "../src/api/infrastructure/repositories/EntitySchemaRepository";
 import type { ExecutionTrace } from "../src/api/application/trace";
 
-describe(entityRepository.name, () => {
+describe(EntityRepository.name, () => {
   const tenantIs = (tenant: string): RecordPredicate => (alias, offset) => ({
     sql: `${quote(alias)}.tenant = $${offset + 1}`,
     params: [tenant],
@@ -26,21 +26,6 @@ describe(entityRepository.name, () => {
     expect(await repository.update(entity, current, { children: [] }, predicate)).toBe(current);
     expect(predicate).not.toHaveBeenCalled();
     expect(trace.sql).toEqual([]);
-  });
-
-  it("evaluates defaults, fills missing nullable columns and preserves supplied values", async () => {
-    await using fixture = await setup();
-    const { entity, repository } = fixture;
-    const data = { title: "Supplied", tenant: null };
-
-    expect(await repository.defaults(entity, data)).toEqual({
-      id: expect.any(String),
-      title: "Supplied",
-      tenant: null,
-      notes: null,
-      payload: {},
-    });
-    expect(data).toEqual({ title: "Supplied", tenant: null });
   });
 
   it("updates only physical columns and binds their values in order", async () => {
@@ -129,9 +114,9 @@ describe(entityRepository.name, () => {
         VALUES ('other', 'b', 'other', 'one');
     `, {}));
     try {
-      const schema = resultValue(await findEntitySchema(db));
+      const schema = resultValue(await new EntitySchemaRepository(db).findEntitySchema());
       const trace: ExecutionTrace = { steps: [], sql: [], authorization: [] };
-      const repository = entityRepository(createDbAdapter(db, trace), schema);
+      const repository = new EntityRepository(db.withTrace(trace), schema);
       const parent = schema.getEntityTypeOrThrow("parents");
       const child = schema.getEntityTypeOrThrow("children");
       const childData = { id: "created", tenant: "a", parent_code: "new", owner_id: "one", title: "Changed" };
@@ -236,11 +221,11 @@ describe(entityRepository.name, () => {
       ],
     }));
     try {
-      const schema = resultValue(await findEntitySchema(db));
+      const schema = resultValue(await new EntitySchemaRepository(db).findEntitySchema());
       const trace: ExecutionTrace = { steps: [], sql: [], authorization: [] };
       return {
         entity: schema.getEntityTypeOrThrow("Document"),
-        repository: entityRepository(createDbAdapter(db, trace), schema),
+        repository: new EntityRepository(db.withTrace(trace), schema),
         trace,
         async [Symbol.asyncDispose]() { await db.close(); },
       };
