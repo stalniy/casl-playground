@@ -38,7 +38,8 @@ export class SettingsPanel extends LitElement {
   }
 
   render() {
-    return html`<div class="panel">
+    return html`
+      <div class="panel">
         <casl-tabs
           .items=${["Authorization", "Schema & Seeds"]}
           .selected=${this._tab}

@@ -61,14 +61,15 @@ export class DynamicApplication extends LitElement {
 
   render() {
     if (!this.view) return nothing;
-    return html`<casl-dynamic-app .view=${{
-      ...this.view,
-      records: this.#records.records,
-      selected: this.#records.selected,
-      selectEntity: (table: string) => this.#records.select(table),
-      loading: this.view.refreshing || this.#records.loading,
-      busy: this.view.busy || this.#records.loading,
-    } satisfies DynamicView}></casl-dynamic-app>`;
+    return html`
+      <casl-dynamic-app .view=${{
+        ...this.view,
+        records: this.#records.records,
+        selected: this.#records.selected,
+        selectEntity: (table: string) => this.#records.select(table),
+        loading: this.view.refreshing || this.#records.loading,
+        busy: this.view.busy || this.#records.loading,
+      } satisfies DynamicView}></casl-dynamic-app>`;
   }
 }
 

@@ -52,7 +52,8 @@ function composerForm(view: ComposerDialogView) {
     view.updateDraft({ ...draft, path: (event.target as HTMLInputElement).value });
   const changeBody = (event: Event) =>
     view.updateDraft({ ...draft, body: (event.target as HTMLTextAreaElement).value });
-  return html`<form class="composer" @submit=${submit}>
+  return html`
+    <form class="composer" @submit=${submit}>
       <div class="group">
         <label>Send as
           <select name="identity" ?disabled=${!users} required>
@@ -60,11 +61,13 @@ function composerForm(view: ComposerDialogView) {
               ? html`
                 ${users.some(user => user.id === identity)
                   ? nothing
-                  : html`<option
+                  : html`
+                    <option
                       value=${identity}
                       selected
                     >${identity}</option>`}
-                ${map(users, user => html`<option
+                ${map(users, user => html`
+                  <option
                     value=${user.id}
                     ?selected=${user.id === identity}
                   >${user.name} (${user.role})</option>`)}`
@@ -78,7 +81,8 @@ function composerForm(view: ComposerDialogView) {
             @change=${changeMethod}
           >
             ${map(methods, method =>
-              html`<option
+              html`
+                <option
                   value=${method}
                   ?selected=${method === draft.method}
                 >${method}</option>`)}

@@ -61,10 +61,12 @@ function scalarField(
   return {
     editable: !locked,
     enum: !!column.enumValues,
-    content: html`<label title=${title}
+    content: html`
+      <label title=${title}
       >${embedded && column.name === "role" ? "Role" : column.name}
         ${column.enumValues
-          ? html`<select
+          ? html`
+            <select
               name=${fieldName(node, column.name)}
               aria-label=${column.name}
               ?disabled=${locked}
@@ -72,7 +74,8 @@ function scalarField(
               ?required=${column.notNull}
             >
                 ${!column.notNull ? html`<option value="">None</option>` : nothing}
-              ${map(column.enumValues, value => html`<option
+              ${map(column.enumValues, value => html`
+                <option
                   value=${value}
                   ?selected=${(row?.[column.name]
                     ?? column.defaultValue?.match(/^'((?:[^']|'')*)'/)?.[1]?.replaceAll("''", "'")) === value}
@@ -137,11 +140,13 @@ function referenceField(
     ? target.name
     : schemaLabel;
   const content = embedded && locked
-    ? html`<div class="read-only-field" title=${title}>
+    ? html`
+      <div class="read-only-field" title=${title}>
         <span>${label}</span>
         <span>${related ? recordTitle(target, related, field => view.can("read", target, related, field)) : restricted ? "Restricted record" : "None"}</span>
       </div>`
-    : html`<label title=${title}
+    : html`
+      <label title=${title}
       >${label}
         <select
           name=${fieldName(node, `fk:${fk.id}`)}
@@ -153,7 +158,8 @@ function referenceField(
         >
           <option value="">${embedded && !row ? `Select ${target.name.toLowerCase()}` : "None"}</option>
           ${restricted
-            ? html`<option
+            ? html`
+              <option
                 value="__preserve"
                 selected
               >Restricted record (keep current)</option>`
@@ -161,7 +167,8 @@ function referenceField(
           ${map(
             options,
             candidate =>
-              html`<option
+              html`
+                <option
                   value=${JSON.stringify(
                     fk.targetColumns.map((field, i) => candidate[field || target.key[i]]),
                   )}

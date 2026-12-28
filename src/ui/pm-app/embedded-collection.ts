@@ -48,7 +48,8 @@ export function embeddedCollection(
       const child = view.add(node, section);
       view.focus(child);
     };
-    return html`<section class="embedded-section" aria-labelledby=${heading} role="group">
+    return html`
+      <section class="embedded-section" aria-labelledby=${heading} role="group">
         <div class="embedded-heading">
           <h3 id=${heading}>${title}${qualifier}</h3>
           <button
@@ -109,7 +110,8 @@ function embeddedRecord(
     view.setRemoved(child, false);
     view.focus(child);
   };
-  return html`<div class="embedded-record" id=${`embedded-${child.id}`}>
+  return html`
+    <div class="embedded-record" id=${`embedded-${child.id}`}>
       <fieldset
         ?hidden=${child.removed}
         ?disabled=${child.removed || !view.editable}
@@ -120,7 +122,8 @@ function embeddedRecord(
           ${map(inline, field => field.content)}
           <div class="embedded-actions">
             ${hasDetails
-              ? html`<button class="btn embedded-details-toggle" type="button"
+              ? html`
+                <button class="btn embedded-details-toggle" type="button"
                   aria-controls=${detailsId} aria-expanded=${String(expanded)} @click=${toggle}>${icon("chevronRight")} Details</button>`
               : nothing}
             <button class="btn" type="button" ?disabled=${!!removeReadOnlyReason}
@@ -128,7 +131,8 @@ function embeddedRecord(
           </div>
         </div>
         ${hasDetails
-          ? html`<div class="embedded-details" id=${detailsId}
+          ? html`
+            <div class="embedded-details" id=${detailsId}
               data-record-id=${child.id} ?hidden=${!expanded}>
           ${extra.length ? html`<div class="embedded-extra-fields">${map(extra, field => field.content)}</div>` : nothing}
               ${embeddedCollection(view, child, path, readOnlyReason)}
@@ -136,7 +140,8 @@ function embeddedRecord(
           : nothing}
       </fieldset>
       ${child.removed
-        ? html`<div class="embedded-removed">
+        ? html`
+          <div class="embedded-removed">
             <span>${child.row ? "Marked for removal" : "Draft removed"}</span>
             <button class="btn embedded-undo" type="button" @click=${undo}>Undo</button>
           </div>`

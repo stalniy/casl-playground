@@ -22,7 +22,8 @@ export function dialogActions(
   disabled = false,
 ) {
   const dismiss = () => view.dismiss();
-  return html`<div class="dialog-actions">
+  return html`
+    <div class="dialog-actions">
       <button
         type="button"
         class="btn"
@@ -51,7 +52,8 @@ export function confirmation(
     event.preventDefault();
     confirm();
   };
-  return html`<form
+  return html`
+    <form
       @submit=${submit}
     >
       <p id="dialog-description">${description}</p>
@@ -65,7 +67,8 @@ export function modal(
   error: string,
   view: DialogActions,
 ) {
-  return html`<dialog
+  return html`
+    <dialog
       class="modal ${content?.wide ? "modal-wide" : ""}"
       aria-labelledby="dialog-title"
       aria-describedby=${ifDefined(content?.confirm ? "dialog-description" : undefined)}
@@ -75,7 +78,8 @@ export function modal(
       ${content
         ? keyed(
             kind,
-            html` <header class="dialog-head"><h2 id="dialog-title">${content.title}</h2></header>
+            html`
+              <header class="dialog-head"><h2 id="dialog-title">${content.title}</h2></header>
               <div class="dialog-body">
                 ${content.body}
               ${error ? html`<p class="dialog-error error" role="alert">${error}</p>` : nothing}

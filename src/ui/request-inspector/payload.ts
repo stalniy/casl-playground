@@ -14,7 +14,8 @@ export function payload(value: string | null) {
 }
 
 export function headersAndBody(trace: HttpTrace) {
-  return html` <div class="detail-part">
+  return html`
+    <div class="detail-part">
       <h3>Request</h3>
       <pre>${highlighted(json(trace.request.headers), "json")}</pre>
       <pre>${payload(trace.request.body)}</pre>

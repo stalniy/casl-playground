@@ -17,7 +17,8 @@ export function recordActions(view: Actions, entity: EntityType, row: Row) {
   const inspect = () => view.inspect(entity, row);
   const edit = () => view.edit(entity, row);
   const remove = () => view.remove(entity, row);
-  return html`<div class="dynamic-actions">
+  return html`
+    <div class="dynamic-actions">
       <button
         aria-label="Inspect ${entity.name}"
         title="Resource attributes"

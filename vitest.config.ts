@@ -6,7 +6,7 @@ export default defineConfig({
   test: {
     maxWorkers: 2,
     projects: [
-      { test: { name: "unit", include: ["tests/*.test.ts"], testTimeout: 30_000 } },
+      { test: { name: "unit", include: ["tests/*.test.{ts,js}"], testTimeout: 30_000 } },
       mergeConfig(viteConfig, {
         optimizeDeps: {
           exclude: ["monaco-editor"],
