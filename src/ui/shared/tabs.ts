@@ -1,4 +1,5 @@
 import { LitElement, html } from "lit";
+import { map } from "lit/directives/map.js";
 import { sharedStyles } from "./styles";
 
 export class Tabs extends LitElement {
@@ -14,15 +15,21 @@ export class Tabs extends LitElement {
   selected = "";
   label = "";
 
+  #selectTab(event: Event) {
+    const { value } = event.currentTarget as HTMLButtonElement;
+    this.dispatchEvent(new CustomEvent("tab-change", { detail: value }));
+  }
+
   render() {
     return html`
       <div class="tabs" aria-label=${this.label}>
-        ${this.items.map(item =>
+        ${map(this.items, item =>
           html`
             <button
               class="btn"
               aria-pressed=${this.selected === item}
-              @click=${() => this.dispatchEvent(new CustomEvent("tab-change", { detail: item }))}
+              value=${item}
+              @click=${this.#selectTab}
             >${item}</button>
           `)}
       </div>

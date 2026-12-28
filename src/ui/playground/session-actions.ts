@@ -41,7 +41,9 @@ export class SessionActions extends LitElement {
   private _error = "";
   #operation?: symbol;
 
-  get busy() { return !!this.#operation; }
+  get busy() {
+    return !!this.#operation;
+  }
 
   cancel() {
     this.#operation = undefined;
@@ -101,21 +103,28 @@ export class SessionActions extends LitElement {
     }
   }
 
+  #openReset() {
+    this.view?.beforeOpen();
+    this._error = "";
+    this._open = true;
+  }
+
   render() {
     const ready = !!this.view?.ready;
     return html`
       <footer class="tools">
         <small>Browser-local simulation · PGlite · IndexedDB</small>
         <div class="group">
-          <button class="btn" aria-haspopup="dialog" ?disabled=${!ready} @click=${() => {
-            this.view?.beforeOpen();
-            this._error = "";
-            this._open = true;
-          }}>Reset session</button>
+          <button
+            class="btn"
+            aria-haspopup="dialog"
+            ?disabled=${!ready}
+            @click=${this.#openReset}
+          >Reset session</button>
           <button
             class="btn"
             ?disabled=${!ready}
-            @click=${() => void this.#download()}
+            @click=${this.#download}
           >Download SQL</button>
         </div>
       </footer>

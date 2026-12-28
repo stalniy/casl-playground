@@ -58,7 +58,9 @@ CREATE TABLE children (id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text, name
       return {
         db,
         use,
-        async [Symbol.asyncDispose]() { await db.close(); },
+        async [Symbol.asyncDispose]() {
+          await db.close();
+        },
       };
     }
     catch (error) {

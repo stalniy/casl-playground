@@ -4,7 +4,9 @@ import html from '@html-eslint/eslint-plugin';
 import stylistic from '@stylistic/eslint-plugin';
 import ts from 'typescript-eslint';
 import { importX } from "eslint-plugin-import-x";
+import lit from "eslint-plugin-lit";
 import noComments from "eslint-plugin-no-comments";
+import wc from "eslint-plugin-wc";
 import cssFormat from "./eslint-rules/css-format.js";
 
 const htmlAttributeLayout = ['error', {
@@ -25,16 +27,13 @@ export default defineConfig(
         quotes: "double",
         semi: true,
         jsx: false,
-
       }),
       importX.flatConfigs.recommended,
     ],
     plugins: {
-      html,
       'no-comments': noComments,
       'import-x': importX,
       '@stylistic': stylistic,
-      local: { rules: { "css-format": cssFormat } },
     },
     settings: {
       "import-x/parsers": {
@@ -50,12 +49,10 @@ export default defineConfig(
       "import-x/external-module-folders": ["node_modules", "node_modules/@types"],
     },
     rules: {
-      'local/css-format': 'error',
-      'html/attrs-newline': htmlAttributeLayout,
-      'html/indent': ['error', 2],
       "no-comments/disallowComments": ["error", {
         allow: ["eslint", "TODO", "FIXME"],
       }],
+      "@stylistic/brace-style": ["error", "stroustrup", { allowSingleLine: false }],
       "@stylistic/max-len": ["error", {
         code: 100,
         ignoreComments: true,
@@ -128,4 +125,28 @@ export default defineConfig(
       'html/indent': ['error', 2],
     },
   },
+  {
+    files: ['src/ui/**/*.ts'],
+    extends: [
+      lit.configs['flat/recommended'],
+      wc.configs['flat/best-practice'],
+    ],
+    plugins: {
+      local: { rules: { "css-format": cssFormat } },
+      html,
+    },
+    rules: {
+      'local/css-format': 'error',
+      'html/attrs-newline': htmlAttributeLayout,
+      'html/indent': ['error', 2],
+      'lit/prefer-nothing': 'error',
+      'lit/lifecycle-super': 'error',
+      'lit/no-property-change-update': 'error',
+      'lit/no-template-arrow': 'error',
+      'lit/no-template-bind': 'error',
+      'lit/no-template-map': 'error',
+      'lit/prefer-static-styles': 'error',
+      'lit/value-after-constraints': 'error',
+    }
+  }
 );

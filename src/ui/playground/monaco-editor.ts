@@ -76,11 +76,25 @@ export abstract class MonacoEditor extends LitElement {
     if (changed.has("theme")) this.#schemeChanged();
   }
 
-  protected displayValue() { return this.value; }
-  protected inputValue(value: string) { return value; }
-  protected fallbackValue() { return this.value; }
-  protected lockedLines(): number[] { return []; }
-  protected declarations(): string { return ""; }
+  protected displayValue() {
+    return this.value;
+  }
+
+  protected inputValue(value: string) {
+    return value;
+  }
+
+  protected fallbackValue() {
+    return this.value;
+  }
+
+  protected lockedLines(): number[] {
+    return [];
+  }
+
+  protected declarations(): string {
+    return "";
+  }
 
   protected typeScriptValidation(value: string, declarations: string) {
     return this.#editor?.validationFor(value, declarations) ?? "pending";
@@ -141,7 +155,13 @@ export abstract class MonacoEditor extends LitElement {
     }
   }
 
-  focus() { this.#editor?.focus(); }
+  focus() {
+    this.#editor?.focus();
+  }
+
+  #retry() {
+    void this.#mount();
+  }
 
   render() {
     return html`
@@ -150,7 +170,7 @@ export abstract class MonacoEditor extends LitElement {
         ? html`
           <p class="feedback error" role="alert">Editor failed to load: ${this.#error}</p>
         <pre><code>${this.fallbackValue()}</code></pre>
-          <button class="btn" type="button" @click=${() => void this.#mount()}>Retry editor</button>
+          <button class="btn" type="button" @click=${this.#retry}>Retry editor</button>
       `
         : nothing}
       ${this.#languageError

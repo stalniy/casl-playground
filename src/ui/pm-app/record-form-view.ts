@@ -1,4 +1,5 @@
 import { LitElement, html, css, nothing, type PropertyValues } from "lit";
+import { map } from "lit/directives/map.js";
 import { sharedStyles, dialogStyles } from "../shared/styles";
 import { readableKey } from "./permissions";
 import { formFields, type FieldView } from "./form-fields";
@@ -202,11 +203,12 @@ export class RecordFormView extends LitElement {
         this.requestUpdate();
       },
     };
+    const submit = (event: SubmitEvent) => {
+      event.preventDefault();
+      view.submit(new FormData(event.target as HTMLFormElement));
+    };
     return html`<form
-        @submit=${(event: SubmitEvent) => {
-          event.preventDefault();
-          view.submit(new FormData(event.target as HTMLFormElement));
-        }}
+        @submit=${submit}
         @invalid=${{ handleEvent: (event: Event) => this.#revealInvalidField(event), capture: true }}
         aria-describedby=${view.error ? "form-error" : nothing}
       >
@@ -217,7 +219,7 @@ export class RecordFormView extends LitElement {
                 ?disabled=${!editable}
                 aria-label=${`${entity.name} fields`}
                 aria-describedby=${view.error.includes(`${entity.name}:`) ? "form-error" : nothing}
-              >${formFields(view, view.root).map(field => field.content)}</fieldset>
+              >${map(formFields(view, view.root), field => field.content)}</fieldset>
               ${embeddedCollection(embedded, view.root)}`
             : nothing}
         ${mutationError(view.error)}

@@ -33,7 +33,9 @@ export class ConfirmationDialog extends LitElement {
 
   view?: ConfirmationView;
 
-  protected updated() { syncDialog(this.renderRoot, !!this.view?.open); }
+  protected updated() {
+    syncDialog(this.renderRoot, !!this.view?.open);
+  }
 
   disconnectedCallback() {
     this.renderRoot.querySelector("dialog")?.close();

@@ -105,6 +105,15 @@ export class DynamicApp extends LitElement {
     this.requestUpdate();
   }
 
+  #dialogClosed(event: Event) {
+    if (!(event.currentTarget as HTMLDialogElement).open) this.#close();
+  }
+
+  #cancelDialog(event: Event) {
+    event.preventDefault();
+    this.#close();
+  }
+
   render() {
     const view = this.view;
     if (!view) return nothing;
@@ -145,12 +154,11 @@ export class DynamicApp extends LitElement {
             inspect: (entity, row, navigate) => this.#inspect(entity, row, navigate),
           } satisfies RecordsTableView}></casl-records-table>
         </div>
-        <dialog class="modal dynamic-dialog" @close=${(event: Event) => {
-          if (!(event.currentTarget as HTMLDialogElement).open) this.#close();
-        }} @cancel=${(event: Event) => {
-          event.preventDefault();
-          this.#close();
-        }}>
+        <dialog
+          class="modal dynamic-dialog"
+          @close=${this.#dialogClosed}
+          @cancel=${this.#cancelDialog}
+        >
           ${this.#inspected
             ? recordAttributesDialog(
                 this.#inspected,

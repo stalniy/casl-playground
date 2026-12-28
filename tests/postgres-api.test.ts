@@ -772,6 +772,8 @@ describe("PostgreSQL API", () => {
 function setup(sessions: SessionService) {
   return {
     sessions,
-    async [Symbol.asyncDispose]() { await sessions.close(); },
+    async [Symbol.asyncDispose]() {
+      await sessions.close();
+    },
   };
 }

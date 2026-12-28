@@ -26,6 +26,16 @@ export class RequestDetail {
 
   render(view: RequestDetailView) {
     const { selected } = view;
+    const replay = () => {
+      if (selected) view.replay(selected);
+    };
+    const selectDetail = (event: CustomEvent<DetailTab>) => {
+      if (this.#detail !== event.detail) {
+        this.#detail = event.detail;
+        this.update();
+      }
+      view.selectDetail(event.detail);
+    };
     return html`<div class="request-detail">
         ${selected
           ? html`
@@ -36,20 +46,14 @@ export class RequestDetail {
                 title="Edit and resend this request"
                 aria-haspopup="dialog"
                 ?disabled=${!view.ready}
-                @click=${() => view.replay(selected)}
+                @click=${replay}
               >Replay</button>
             </div>
             <casl-tabs
               .items=${details}
               .selected=${this.#detail}
               label="Request details"
-              @tab-change=${(event: CustomEvent<DetailTab>) => {
-                if (this.#detail !== event.detail) {
-                  this.#detail = event.detail;
-                  this.update();
-                }
-                view.selectDetail(event.detail);
-              }}
+              @tab-change=${selectDetail}
             >
               <div class="body request-content">
                 <div class="group result">

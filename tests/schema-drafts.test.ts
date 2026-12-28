@@ -153,8 +153,12 @@ describe(SchemaDrafts.name, () => {
       applied,
       load,
       view,
-      [Symbol.dispose]() { vi.unstubAllGlobals(); },
-      select(next: string) { scope = next; },
+      [Symbol.dispose]() {
+        vi.unstubAllGlobals();
+      },
+      select(next: string) {
+        scope = next;
+      },
     };
   }
 });

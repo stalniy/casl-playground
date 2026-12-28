@@ -11,13 +11,17 @@ export function persistentSessions() {
     createDbAdapter(await PGlite.create(join(directory, session)));
   let sessions = new SessionService(open);
   return {
-    get sessions() { return sessions; },
+    get sessions() {
+      return sessions;
+    },
     async reload() {
       await sessions.close();
       sessions = new SessionService(open);
       return sessions;
     },
-    async [Symbol.asyncDispose]() { await this.close(); },
+    async [Symbol.asyncDispose]() {
+      await this.close();
+    },
     async close() {
       await sessions.close();
       rmSync(directory, { recursive: true, force: true });

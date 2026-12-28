@@ -1,4 +1,5 @@
 import { LitElement, html, css, nothing } from "lit";
+import { map } from "lit/directives/map.js";
 import type { Identity } from "../../app/domain";
 import { sharedStyles } from "../shared/styles";
 
@@ -51,6 +52,10 @@ export class IdentitySelector extends LitElement {
   user?: Identity;
   selectIdentity!: (id: string) => void;
 
+  #selectIdentity(event: Event) {
+    this.selectIdentity((event.target as HTMLSelectElement).value);
+  }
+
   render() {
     return html`<div class="identity">
         <label
@@ -58,10 +63,10 @@ export class IdentitySelector extends LitElement {
           <select
             aria-label="Current user"
             aria-describedby=${this.user ? "actor-tenant" : nothing}
-            @change=${(event: Event) =>
-              this.selectIdentity((event.target as HTMLSelectElement).value)}
+            @change=${this.#selectIdentity}
           >
-            ${this.users.map(
+            ${map(
+              this.users,
               user =>
                 html`<option value=${user.id} ?selected=${user.id === this.user?.id}>
                     ${user.name} (${user.role})

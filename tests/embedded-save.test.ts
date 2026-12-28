@@ -460,7 +460,9 @@ describe("Embedded save", () => {
         db,
         context,
         section,
-        async [Symbol.asyncDispose]() { await db.close(); },
+        async [Symbol.asyncDispose]() {
+          await db.close();
+        },
       };
     }
     catch (error) {

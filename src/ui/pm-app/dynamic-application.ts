@@ -29,11 +29,17 @@ export class DynamicApplication extends LitElement {
     update: () => this.#changed(),
   });
 
-  get error() { return this.#records.error; }
+  get error() {
+    return this.#records.error;
+  }
 
-  cancel() { this.#records.cancel(); }
+  cancel() {
+    this.#records.cancel();
+  }
 
-  beginRefresh(preserveRecords: boolean) { this.#records.beginRefresh(preserveRecords); }
+  beginRefresh(preserveRecords: boolean) {
+    this.#records.beginRefresh(preserveRecords);
+  }
 
   async refresh(view: ApplicationView) {
     this.view = view;

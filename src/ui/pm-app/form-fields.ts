@@ -1,4 +1,5 @@
 import { html, nothing, type TemplateResult } from "lit";
+import { map } from "lit/directives/map.js";
 import type { Column, EntityType, ForeignKey, Identity, Row } from "../../app/domain";
 import { fieldName, inputValue, type FormNode } from "./record-form";
 import { managedFields, matchesReference } from "./references";
@@ -71,7 +72,7 @@ function scalarField(
               ?required=${column.notNull}
             >
                 ${!column.notNull ? html`<option value="">None</option>` : nothing}
-              ${column.enumValues.map(value => html`<option
+              ${map(column.enumValues, value => html`<option
                   value=${value}
                   ?selected=${(row?.[column.name]
                     ?? column.defaultValue?.match(/^'((?:[^']|'')*)'/)?.[1]?.replaceAll("''", "'")) === value}
@@ -157,7 +158,8 @@ function referenceField(
                 selected
               >Restricted record (keep current)</option>`
             : nothing}
-          ${options.map(
+          ${map(
+            options,
             candidate =>
               html`<option
                   value=${JSON.stringify(

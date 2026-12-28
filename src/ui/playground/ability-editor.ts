@@ -26,8 +26,13 @@ export class AbilityEditor extends MonacoEditor {
   language = "typescript";
   protected inputEvent = "ability-input";
   protected editorLabel = "Ability definition editor";
-  protected fallbackValue() { return this.applied; }
-  protected declarations() { return abilityTypes(this, this.scenario); }
+  protected fallbackValue() {
+    return this.applied;
+  }
+
+  protected declarations() {
+    return abilityTypes(this, this.scenario);
+  }
 
   validationFor(source: string, schema: EntitySchema, scenario: ScenarioId) {
     return this.typeScriptValidation(source, abilityTypes(schema, scenario));

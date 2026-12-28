@@ -25,7 +25,9 @@ export class SchemaEditor extends MonacoEditor {
   }
 
   protected inputEvent = "schema-input";
-  protected get editorLabel() { return `${this.language.toUpperCase()} editor`; }
+  protected get editorLabel() {
+    return `${this.language.toUpperCase()} editor`;
+  }
 
   protected displayValue() {
     return this.sqlPrefix + this.value;

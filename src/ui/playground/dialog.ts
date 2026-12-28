@@ -21,13 +21,14 @@ export function dialogActions(
   destructive = false,
   disabled = false,
 ) {
+  const dismiss = () => view.dismiss();
   return html`<div class="dialog-actions">
       <button
         type="button"
         class="btn"
         ?autofocus=${destructive}
         ?disabled=${view.busy}
-        @click=${() => view.dismiss()}
+        @click=${dismiss}
       >
         Cancel
       </button>
@@ -46,11 +47,12 @@ export function confirmation(
   label: string,
   confirm: () => void,
 ) {
+  const submit = (event: SubmitEvent) => {
+    event.preventDefault();
+    confirm();
+  };
   return html`<form
-      @submit=${(event: SubmitEvent) => {
-        event.preventDefault();
-        confirm();
-      }}
+      @submit=${submit}
     >
       <p id="dialog-description">${description}</p>
       ${dialogActions(view, label, true)}

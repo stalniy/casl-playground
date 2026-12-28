@@ -181,6 +181,8 @@ async function setup() {
       );
       await element.updateComplete;
     },
-    [Symbol.dispose]() { screen.unmount(); },
+    [Symbol.dispose]() {
+      screen.unmount();
+    },
   };
 }

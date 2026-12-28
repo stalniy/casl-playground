@@ -82,6 +82,8 @@ export class SchemaSeeds extends LitElement {
   render() {
     if (!this.context) return nothing;
     const view = this.#drafts.view(true, this.context.theme);
+    const updateSql = (event: CustomEvent<string>) => view.updateSql(event.detail);
+    const updateSeeds = (event: CustomEvent<string>) => view.updateSeeds(event.detail);
     return html`
       <section
         class="schema-seeds"
@@ -95,7 +97,7 @@ export class SchemaSeeds extends LitElement {
             .value=${view.sql}
             .readonlySql=${view.readonlySql}
             .theme=${view.theme}
-            @schema-input=${(event: CustomEvent<string>) => view.updateSql(event.detail)}
+            @schema-input=${updateSql}
           ></casl-schema-editor>
           <div class="schema-heading">
             <label class="schema-label">Seed collections · JSON</label>
@@ -109,7 +111,7 @@ export class SchemaSeeds extends LitElement {
             language="json"
             .value=${view.seeds}
             .theme=${view.theme}
-            @schema-input=${(event: CustomEvent<string>) => view.updateSeeds(event.detail)}
+            @schema-input=${updateSeeds}
           ></casl-schema-editor>
           ${view.error ? html`<p class="error" role="alert">${view.error}</p>` : nothing}
           ${view.status ? html`<p role="status">${view.status}</p>` : nothing}

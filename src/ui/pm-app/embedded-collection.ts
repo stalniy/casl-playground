@@ -1,4 +1,5 @@
 import { html, nothing, type TemplateResult } from "lit";
+import { map } from "lit/directives/map.js";
 import { repeat } from "lit/directives/repeat.js";
 import { icon } from "../shared/icon";
 import { type FormNode } from "./record-form";
@@ -43,6 +44,10 @@ export function embeddedCollection(
     const qualifier = node.sections.filter(item => item.field === section.field).length > 1
       ? ` (${section.fk.columns.join(", ")})`
       : "";
+    const add = () => {
+      const child = view.add(node, section);
+      view.focus(child);
+    };
     return html`<section class="embedded-section" aria-labelledby=${heading} role="group">
         <div class="embedded-heading">
           <h3 id=${heading}>${title}${qualifier}</h3>
@@ -51,10 +56,7 @@ export function embeddedCollection(
             type="button"
             ?disabled=${!view.editable || !!addReadOnlyReason}
             title=${addReadOnlyReason ?? nothing}
-            @click=${() => {
-              const child = view.add(node, section);
-              view.focus(child);
-            }}
+            @click=${add}
           >${icon("plus")} ${members ? "Add member" : `Add ${section.child.name}`}</button>
         </div>
         ${section.nodes.some(child => !child.removed)
@@ -98,6 +100,15 @@ function embeddedRecord(
   const hasDetails = extra.length > 0 || child.sections.length > 0;
   const expanded = view.expanded.has(child.id);
   const detailsId = `details-${child.id}`;
+  const toggle = () => view.toggle(child.id);
+  const remove = () => {
+    view.setRemoved(child, true);
+    view.focus(child, ".embedded-undo");
+  };
+  const undo = () => {
+    view.setRemoved(child, false);
+    view.focus(child);
+  };
   return html`<div class="embedded-record" id=${`embedded-${child.id}`}>
       <fieldset
         ?hidden=${child.removed}
@@ -106,25 +117,20 @@ function embeddedRecord(
         aria-describedby=${view.error.includes(`${child.entity.name}:`) ? "form-error" : nothing}
       >
         <div class="embedded-row">
-          ${inline.map(field => field.content)}
+          ${map(inline, field => field.content)}
           <div class="embedded-actions">
             ${hasDetails
               ? html`<button class="btn embedded-details-toggle" type="button"
-                  aria-controls=${detailsId} aria-expanded=${String(expanded)} @click=${() => {
-                    view.toggle(child.id);
-                  }}>${icon("chevronRight")} Details</button>`
+                  aria-controls=${detailsId} aria-expanded=${String(expanded)} @click=${toggle}>${icon("chevronRight")} Details</button>`
               : nothing}
             <button class="btn" type="button" ?disabled=${!!removeReadOnlyReason}
-              title=${removeReadOnlyReason ?? nothing} @click=${() => {
-                view.setRemoved(child, true);
-                view.focus(child, ".embedded-undo");
-              }}>Remove</button>
+              title=${removeReadOnlyReason ?? nothing} @click=${remove}>Remove</button>
           </div>
         </div>
         ${hasDetails
           ? html`<div class="embedded-details" id=${detailsId}
               data-record-id=${child.id} ?hidden=${!expanded}>
-          ${extra.length ? html`<div class="embedded-extra-fields">${extra.map(field => field.content)}</div>` : nothing}
+          ${extra.length ? html`<div class="embedded-extra-fields">${map(extra, field => field.content)}</div>` : nothing}
               ${embeddedCollection(view, child, path, readOnlyReason)}
             </div>`
           : nothing}
@@ -132,10 +138,7 @@ function embeddedRecord(
       ${child.removed
         ? html`<div class="embedded-removed">
             <span>${child.row ? "Marked for removal" : "Draft removed"}</span>
-            <button class="btn embedded-undo" type="button" @click=${() => {
-              view.setRemoved(child, false);
-              view.focus(child);
-            }}>Undo</button>
+            <button class="btn embedded-undo" type="button" @click=${undo}>Undo</button>
           </div>`
         : nothing}
     </div>`;

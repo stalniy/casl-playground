@@ -135,7 +135,9 @@ function setup() {
   const storage = persistentSessions();
   return {
     reload: () => storage.reload(),
-    async [Symbol.asyncDispose]() { await storage.close(); },
+    async [Symbol.asyncDispose]() {
+      await storage.close();
+    },
     request(path: string, scenario: ScenarioId = "abac", method = "GET", data?: unknown, session = "shared", identity = "alice") {
       return createApi("/api", storage.sessions).fetch(new Request(`http://localhost/api${path}`, {
         method,

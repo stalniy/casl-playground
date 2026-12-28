@@ -1,4 +1,5 @@
 import { html, nothing } from "lit";
+import { map } from "lit/directives/map.js";
 import type { RequestDraft, Selection } from "../services/client";
 import type { Identity } from "../../app/domain";
 import { json } from "../shared/json";
@@ -38,13 +39,20 @@ function composerForm(view: ComposerDialogView) {
   const { draft, replay, identity, users } = view;
   const methods = ["GET", "POST", "PATCH", "DELETE", "PUT", "HEAD", "OPTIONS"];
   if (!methods.includes(draft.method)) methods.push(draft.method);
-  return html`<form class="composer" @submit=${(event: SubmitEvent) => {
+  const submit = (event: SubmitEvent) => {
     event.preventDefault();
     const data = new FormData(event.currentTarget as HTMLFormElement);
     const identity = data.get("identity");
     if (typeof identity === "string")
       view.send(identity, String(data.get("headers") ?? ""));
-  }}>
+  };
+  const changeMethod = (event: Event) =>
+    view.updateDraft({ ...draft, method: (event.target as HTMLSelectElement).value });
+  const changePath = (event: Event) =>
+    view.updateDraft({ ...draft, path: (event.target as HTMLInputElement).value });
+  const changeBody = (event: Event) =>
+    view.updateDraft({ ...draft, body: (event.target as HTMLTextAreaElement).value });
+  return html`<form class="composer" @submit=${submit}>
       <div class="group">
         <label>Send as
           <select name="identity" ?disabled=${!users} required>
@@ -56,7 +64,7 @@ function composerForm(view: ComposerDialogView) {
                       value=${identity}
                       selected
                     >${identity}</option>`}
-                ${users.map(user => html`<option
+                ${map(users, user => html`<option
                     value=${user.id}
                     ?selected=${user.id === identity}
                   >${user.name} (${user.role})</option>`)}`
@@ -67,9 +75,9 @@ function composerForm(view: ComposerDialogView) {
           <select
             name="method"
             .value=${draft.method}
-            @change=${(event: Event) => view.updateDraft({ ...draft, method: (event.target as HTMLSelectElement).value })}
+            @change=${changeMethod}
           >
-            ${methods.map(method =>
+            ${map(methods, method =>
               html`<option
                   value=${method}
                   ?selected=${method === draft.method}
@@ -82,7 +90,7 @@ function composerForm(view: ComposerDialogView) {
             required
             autofocus
             .value=${draft.path}
-            @input=${(event: Event) => view.updateDraft({ ...draft, path: (event.target as HTMLInputElement).value })}
+            @input=${changePath}
           >
         </label>
       </div>
@@ -91,7 +99,7 @@ function composerForm(view: ComposerDialogView) {
 name="body"
 ?disabled=${draft.method === "GET" || draft.method === "HEAD"}
 .value=${draft.body ?? ""}
-@input=${(event: Event) => view.updateDraft({ ...draft, body: (event.target as HTMLTextAreaElement).value })}
+@input=${changeBody}
 ></textarea></label>
         <label>Request headers (JSON object)<textarea
 name="headers"

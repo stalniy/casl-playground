@@ -1,4 +1,5 @@
 import { LitElement, html, css } from "lit";
+import { map } from "lit/directives/map.js";
 import type { EntityType } from "../../app/domain";
 import { sharedStyles } from "../shared/styles";
 
@@ -48,18 +49,22 @@ export class EntityNavigation extends LitElement {
   disabled = false;
   selectEntity!: (table: string) => void;
 
+  #selectEntity(event: Event) {
+    this.selectEntity((event.currentTarget as HTMLButtonElement).value);
+  }
+
   render() {
     return html`<nav class="dynamic-nav" aria-label="Entities">
-        ${this.entities.map(
+        ${map(
+          this.entities,
           item =>
             html`
               <button
                 class="btn"
                 aria-current=${item.table === this.selected ? "page" : "false"}
                 ?disabled=${this.disabled}
-                @click=${() => {
-                  this.selectEntity(item.table);
-                }}
+                value=${item.table}
+                @click=${this.#selectEntity}
               >
                 ${item.name}
               </button>`,

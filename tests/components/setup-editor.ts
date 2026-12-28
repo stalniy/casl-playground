@@ -36,7 +36,9 @@ export async function setupEditor(
           ".casl-monaco-overflow .suggest-widget.visible .monaco-list-row.focused",
         )?.getClientRects().length ?? 0).toBeGreaterThan(0);
       },
-      [Symbol.dispose]() { screen.unmount(); },
+      [Symbol.dispose]() {
+        screen.unmount();
+      },
     };
   }
   catch (error) {

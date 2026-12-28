@@ -1,4 +1,5 @@
 import { LitElement, html, css, nothing, type PropertyValues } from "lit";
+import { map } from "lit/directives/map.js";
 import { repeat } from "lit/directives/repeat.js";
 import { styleMap } from "lit/directives/style-map.js";
 import type { EntityType, Row } from "../../app/domain";
@@ -212,6 +213,9 @@ export class RecordsTable extends LitElement {
       : records
         ? `${rows.length} visible ${rows.length === 1 ? "record" : "records"}`
         : "Records unavailable";
+    const createRecord = () => {
+      if (entity) view.edit(entity);
+    };
     return html`<div class="dynamic-content">
         ${view.loading && entity
           ? html`<div
@@ -228,7 +232,7 @@ export class RecordsTable extends LitElement {
               <button
                 class="btn primary"
                 ?disabled=${view.busy || !view.can("create", entity)}
-                @click=${() => view.edit(entity)}
+                @click=${createRecord}
               >
                 ${icon("plus")} New ${entity.name}
               </button>
@@ -245,12 +249,12 @@ export class RecordsTable extends LitElement {
                 ${layout
                   ? html`
                     <colgroup>
-                      ${layout.columns.map(width => html`<col style=${styleMap({ width: `${width}px` })}>`)}
+                      ${map(layout.columns, width => html`<col style=${styleMap({ width: `${width}px` })}>`)}
                     </colgroup>`
                   : nothing}
                 <thead>
                   <tr>
-                        ${columns.map(column => html`<th class=${column.name === "id" ? "id-column" : nothing}>${column.name}</th>`)}
+                        ${map(columns, column => html`<th class=${column.name === "id" ? "id-column" : nothing}>${column.name}</th>`)}
                     <th class="dynamic-actions-header">Actions</th>
                   </tr>
                 </thead>
@@ -260,7 +264,7 @@ export class RecordsTable extends LitElement {
                         class="record-placeholder"
                         aria-hidden="true"
                       >
-                        ${columns.map(() => html`<td><span></span></td>`)}
+                        ${map(columns, () => html`<td><span></span></td>`)}
                         <td><span></span></td>
                       </tr>`)
                     : repeat(
@@ -269,7 +273,8 @@ export class RecordsTable extends LitElement {
                         (row) => {
                           return html`
                             <tr>
-                              ${columns.map(
+                              ${map(
+                                columns,
                                 column => html`<td class="${column.name === "id" ? "id-column" : nothing}">${recordCell(view, entity, column.name, row)}</td>`,
                               )}
                               <td>

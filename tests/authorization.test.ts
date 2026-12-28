@@ -201,7 +201,9 @@ async function setup() {
     return {
       db,
       model,
-      async [Symbol.asyncDispose]() { await db.close(); },
+      async [Symbol.asyncDispose]() {
+        await db.close();
+      },
     };
   }
   catch (error) {

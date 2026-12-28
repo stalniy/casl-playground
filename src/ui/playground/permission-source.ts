@@ -39,11 +39,16 @@ export class PermissionSource extends LitElement {
     return editor?.validationFor(source, schema, scenario) ?? "pending";
   }
 
+  #validationChanged() {
+    this.requestUpdate();
+  }
+
   render() {
     const view = this.view;
     if (!view) return nothing;
     const validation = this.validationFor(view.draft, view, view.scenario.id);
     const dirty = view.draft !== view.source;
+    const updateDraft = (event: CustomEvent<string>) => view.updateDraft(event.detail);
     return html`
       <div class="code-heading group">
         <div class="group">
@@ -74,8 +79,8 @@ export class PermissionSource extends LitElement {
       <casl-ability-editor .value=${view.draft} .applied=${view.source} .theme=${view.theme}
         .deferred=${this.editorDeferred}
         .entities=${view.entities} .rootEntityTypes=${view.rootEntityTypes} .scenario=${view.scenario.id}
-        @ability-input=${(event: CustomEvent<string>) => view.updateDraft(event.detail)}
-        @validation-change=${() => this.requestUpdate()}></casl-ability-editor>
+        @ability-input=${updateDraft}
+        @validation-change=${this.#validationChanged}></casl-ability-editor>
       ${dirty && validationFeedback[validation]
         ? html`<p class="policy-feedback meta" role="status">${validationFeedback[validation]}</p>`
         : nothing}
