@@ -2,9 +2,9 @@ import { resultValue } from "./result-value";
 import { describe, expect, it } from "vitest";
 import { parseTableMetadata } from "../src/api/domain/parseTableMetadata";
 import { createPostgresDb } from "./postgres-db";
-import { EntityRepository } from "../src/api/infrastructure/repositories/EntityRepository";
-import { EntitySchemaRepository } from "../src/api/infrastructure/repositories/EntitySchemaRepository";
-import { defaultSeeds } from "../src/api/infrastructure/seeds/defaultSeeds";
+import { EntityRepository } from "../src/api/infra/repositories/EntityRepository";
+import { EntitySchemaRepository } from "../src/api/infra/repositories/EntitySchemaRepository";
+import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
 import type { EntityType } from "../src/app/domain";
 
 describe("Field bindings", () => {

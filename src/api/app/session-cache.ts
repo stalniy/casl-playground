@@ -2,8 +2,8 @@ import type { Scenario } from "../../app/domain";
 import { compileAbilitySource, type CreateAppAbility } from "./compileAbilitySource";
 import { defaultAbilitySource } from "./defaultAbilitySource";
 import type { EntitySchema } from "../domain/EntitySchema";
-import type { DbAdapter } from "../infrastructure/db/createDbAdapter";
-import { EntitySchemaRepository } from "../infrastructure/repositories/EntitySchemaRepository";
+import type { DbAdapter } from "../infra/db/createDbAdapter";
+import { EntitySchemaRepository } from "../infra/repositories/EntitySchemaRepository";
 
 export class SessionCache {
   #entitySchema?: EntitySchema;

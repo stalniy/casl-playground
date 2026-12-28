@@ -1,11 +1,11 @@
 import { IdbFs } from "@electric-sql/pglite";
 import { describe, expect, it, vi } from "vitest";
-import { openDatabase } from "../../src/api/infrastructure/db/createDbAdapter";
-import { SessionService } from "../../src/api/application/sessionService";
+import { openDatabase } from "../../src/api/infra/db/createDbAdapter";
+import { SessionService } from "../../src/api/app/services/sessionService";
 import { createApi } from "../../src/api/createApi";
-import { applyModel } from "../../src/api/application/model";
-import { defaultSeeds } from "../../src/api/infrastructure/seeds/defaultSeeds";
-import { DEFAULT_SCHEMA_SQL } from "../../src/api/infrastructure/seeds/defaultEntitySchema";
+import { applyModel } from "../../src/api/app/services/entitySchemaService";
+import { defaultSeeds } from "../../src/api/infra/seeds/defaultSeeds";
+import { DEFAULT_SCHEMA_SQL } from "../../src/api/infra/seeds/defaultEntitySchema";
 import { resultValue } from "../result-value";
 import { persistenceHeader } from "../../src/app/protocol";
 

@@ -1,14 +1,14 @@
 import type { Identity } from "../../app/domain";
 import { failure, success, type DomainError, type Result } from "../domain/result";
 import type { ApiContext } from "./context";
-import type { DbAdapter } from "../infrastructure/db/createDbAdapter";
-import { EntityRepository } from "../infrastructure/repositories/EntityRepository";
-import type { SessionCache } from "../application/session-cache";
-import type { SessionService } from "../application/sessionService";
-import { traceAuthorization } from "../application/authorization";
-import { entitiesService as createEntitiesService } from "../application/entitiesService";
-import { policyService } from "../application/policyService";
-import { usersService } from "../application/usersService";
+import type { DbAdapter } from "../infra/db/createDbAdapter";
+import { EntityRepository } from "../infra/repositories/EntityRepository";
+import type { SessionCache } from "../app/session-cache";
+import type { SessionService } from "../app/services/sessionService";
+import { traceAuthorization } from "../app/authorization";
+import { entitiesService as createEntitiesService } from "../app/services/entitiesService";
+import { policyService } from "../app/services/policyService";
+import { UserRepository } from "../infra/repositories/UserRepository";
 import type { AnyAbility } from "@casl/ability";
 
 export function bindSession(sessions: SessionService) {
@@ -27,7 +27,7 @@ export function bindSession(sessions: SessionService) {
   ) {
     return sessions.useResult(c.get("session"), async (db, cache) => {
       const services = await requestServices(c, db, cache);
-      const user = await loadActingUser(c, services.users);
+      const user = await loadActingUser(c, services.usersRepo);
       if (!user.ok) return user;
       const userDependentServices = await authorizedRequestServices(c, services, cache, user.value);
       return work(userDependentServices);
@@ -50,16 +50,16 @@ async function requestServices(
   return {
     dbAdapter,
     entitySchema: await cache.getEntitySchema(db),
-    users: usersService(dbAdapter.query),
+    usersRepo: new UserRepository(dbAdapter),
     policy: policyService(dbAdapter.query, cache),
   };
 }
 
 type RequestServices = Awaited<ReturnType<typeof requestServices>>;
 
-async function loadActingUser(c: ApiContext, users: RequestServices["users"]) {
+async function loadActingUser(c: ApiContext, users: RequestServices["usersRepo"]) {
   const currentUserId = c.get("identity");
-  const user = await users.get(currentUserId);
+  const user = await users.find(currentUserId);
   c.env.trace.steps.push({ kind: "identity", requested: currentUserId, user: user ?? null });
   if (!user) return failure("invalid", "Unknown simulated identity.");
   return success(user);

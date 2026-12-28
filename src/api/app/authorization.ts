@@ -1,7 +1,7 @@
 import type { AnyAbility } from "@casl/ability";
 import type { Action, ResourceType, ScenarioId } from "../../app/domain";
 import { inspectAbility } from "../../app/inspectAbility";
-import { AccessibleRecordsPredicate } from "../infrastructure/db/AccessibleRecordsPredicate";
+import { AccessibleRecordsPredicate } from "../infra/db/AccessibleRecordsPredicate";
 import type { AbilityCheck, ExecutionTrace } from "./trace";
 import { EntitySchema } from "../domain/EntitySchema";
 

@@ -1,11 +1,11 @@
 import { resultValue } from "./result-value";
 import { describe, expect, it } from "vitest";
-import { openTemporaryDatabase } from "../src/api/infrastructure/db/createDbAdapter";
+import { openTemporaryDatabase } from "../src/api/infra/db/createDbAdapter";
 import { createApi } from "../src/api/createApi";
 import { persistentSessions } from "./persistent-sessions";
-import { DEFAULT_SCHEMA_SQL } from "../src/api/infrastructure/seeds/defaultEntitySchema";
-import { defaultSeeds } from "../src/api/infrastructure/seeds/defaultSeeds";
-import { EntitySchemaRepository } from "../src/api/infrastructure/repositories/EntitySchemaRepository";
+import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
+import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
+import { EntitySchemaRepository } from "../src/api/infra/repositories/EntitySchemaRepository";
 import type { EntitySchema } from "../src/app/domain";
 
 describe("Embedding model API", () => {

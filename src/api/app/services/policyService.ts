@@ -1,7 +1,7 @@
-import type { ScenarioId } from "../../app/domain";
-import { failure, success } from "../domain/result";
-import { type DbAdapter } from "../infrastructure/db/createDbAdapter";
-import type { SessionCache } from "./session-cache";
+import type { ScenarioId } from "../../../app/domain";
+import { failure, success } from "../../domain/result";
+import { type DbAdapter } from "../../infra/db/createDbAdapter";
+import type { SessionCache } from "../session-cache";
 
 export function policyService(
   query: DbAdapter["query"],

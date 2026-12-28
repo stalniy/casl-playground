@@ -1,10 +1,10 @@
-import { applyModel, validateDraft } from "../src/api/application/model";
+import { applyModel, validateDraft } from "../src/api/app/services/entitySchemaService";
 import { resultValue } from "./result-value";
 import { describe, expect, it, vi } from "vitest";
-import { openTemporaryDatabase, type openDatabase } from "../src/api/infrastructure/db/createDbAdapter";
-import { SessionService } from "../src/api/application/sessionService";
-import { defaultSeeds } from "../src/api/infrastructure/seeds/defaultSeeds";
-import { DEFAULT_SCHEMA_SQL } from "../src/api/infrastructure/seeds/defaultEntitySchema";
+import { openTemporaryDatabase, type openDatabase } from "../src/api/infra/db/createDbAdapter";
+import { SessionService } from "../src/api/app/services/sessionService";
+import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
+import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
 import { persistentSessions } from "./persistent-sessions";
 
 const name = (sessions: SessionService, session = "test") => sessions.use(session, async tx =>

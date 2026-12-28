@@ -12,7 +12,7 @@ export function dateHint(name: string): DateHint | undefined {
   return match?.[1] as DateHint | undefined;
 }
 
-export function seedValue(
+export function genColumnValue(
   column: Column,
   entity: EntityType,
   faker: Faker,
@@ -21,7 +21,7 @@ export function seedValue(
   const type = column.type.toLowerCase();
   const name = column.name.replace(/[^a-z0-9]/gi, "").toLowerCase();
   if (type.endsWith("[]")) {
-    const value = seedValue({ ...column, type: type.slice(0, -2) }, entity, faker, context);
+    const value = genColumnValue({ ...column, type: type.slice(0, -2) }, entity, faker, context);
     return [value];
   }
   if (/^(smallint|integer|bigint|int[248]?|smallserial|serial|bigserial)$/.test(type)) {

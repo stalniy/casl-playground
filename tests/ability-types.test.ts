@@ -2,13 +2,13 @@ import { resultValue } from "./result-value";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import ts from "typescript";
 import { resolve } from "node:path";
-import type { DbConnection } from "../src/api/infrastructure/db/createDbAdapter";
+import type { DbConnection } from "../src/api/infra/db/createDbAdapter";
 import { abilityTypes } from "../src/ui/playground/ability-types";
-import { defaultAbilitySource } from "../src/api/application/defaultAbilitySource";
+import { defaultAbilitySource } from "../src/api/app/defaultAbilitySource";
 import { createPostgresDb } from "./postgres-db";
-import { DEFAULT_SCHEMA_SQL } from "../src/api/infrastructure/seeds/defaultEntitySchema";
-import { defaultSeeds } from "../src/api/infrastructure/seeds/defaultSeeds";
-import { EntitySchemaRepository } from "../src/api/infrastructure/repositories/EntitySchemaRepository";
+import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
+import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
+import { EntitySchemaRepository } from "../src/api/infra/repositories/EntitySchemaRepository";
 import type { EntitySchema } from "../src/app/domain";
 import { scenarios } from "../src/app/scenarios";
 

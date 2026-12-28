@@ -1,13 +1,13 @@
-import { applyModel, validateDraft } from "../src/api/application/model";
+import { applyModel, validateDraft } from "../src/api/app/services/entitySchemaService";
 import { resultValue } from "./result-value";
 import { describe, expect, it } from "vitest";
-import { defaultSeeds } from "../src/api/infrastructure/seeds/defaultSeeds";
-import { generateSeeds } from "../src/api/infrastructure/seeds/generate-seeds";
+import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
+import { generateSeeds } from "../src/api/infra/seeds/generateSeeds";
 import { recordKey } from "../src/utils";
-import { SessionService } from "../src/api/application/sessionService";
-import { EntitySchemaRepository } from "../src/api/infrastructure/repositories/EntitySchemaRepository";
+import { SessionService } from "../src/api/app/services/sessionService";
+import { EntitySchemaRepository } from "../src/api/infra/repositories/EntitySchemaRepository";
 import { createPostgresDb } from "./postgres-db";
-import { DEFAULT_SCHEMA_SQL } from "../src/api/infrastructure/seeds/defaultEntitySchema";
+import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
 import { recordTitle } from "../src/ui/pm-app/record-title";
 
 describe("Dynamic model", () => {

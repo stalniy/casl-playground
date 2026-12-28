@@ -1,5 +1,5 @@
 import { quote, type DbAdapter } from "../db/createDbAdapter";
-import { DATABASE_INPUT_ERRORS, invalidDatabaseInput } from "../db/input-error";
+import { DATABASE_INPUT_ERRORS, invalidDatabaseInput } from "../db/invalidDatabaseInput";
 import { DEFAULT_READONLY_SCHEMA_SQL } from "../seeds/defaultEntitySchema";
 import type { Column, EntityType, ForeignKey, Identity } from "../../../app/domain";
 

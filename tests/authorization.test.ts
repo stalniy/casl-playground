@@ -3,16 +3,16 @@ import { AbilityBuilder, createMongoAbility } from "@casl/ability";
 import { describe, expect, it } from "vitest";
 import type { Action, ResourceType, Scenario, ScenarioId } from "../src/app/domain";
 import { inspectAbility } from "../src/app/inspectAbility";
-import { accessibleBy } from "../src/api/infrastructure/db/accessibleBy";
+import { accessibleBy } from "../src/api/infra/db/accessibleBy";
 import { createPostgresDb } from "./postgres-db";
-import { DEFAULT_SCHEMA_SQL } from "../src/api/infrastructure/seeds/defaultEntitySchema";
-import { EntitySchemaRepository } from "../src/api/infrastructure/repositories/EntitySchemaRepository";
-import { EntityRepository } from "../src/api/infrastructure/repositories/EntityRepository";
-import { entitiesService } from "../src/api/application/entitiesService";
-import { traceAuthorization } from "../src/api/application/authorization";
-import type { ExecutionTrace } from "../src/api/application/trace";
-import { defaultSeeds } from "../src/api/infrastructure/seeds/defaultSeeds";
-import { compileAbilitySource } from "../src/api/application/compileAbilitySource";
+import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
+import { EntitySchemaRepository } from "../src/api/infra/repositories/EntitySchemaRepository";
+import { EntityRepository } from "../src/api/infra/repositories/EntityRepository";
+import { entitiesService } from "../src/api/app/services/entitiesService";
+import { traceAuthorization } from "../src/api/app/authorization";
+import type { ExecutionTrace } from "../src/api/app/trace";
+import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
+import { compileAbilitySource } from "../src/api/app/compileAbilitySource";
 import { findScenario, scenarios } from "../src/app/scenarios";
 
 describe("Authorization", () => {

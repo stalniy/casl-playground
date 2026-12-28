@@ -7,7 +7,7 @@ import { errorResponse } from "../error-response";
 import { respondWithResult } from "../respond-with-result";
 import type { EmbeddedEntitySaveInstruction, EntityType, SaveEntityInstruction, Row } from "../../../app/domain";
 import type { EntitySchema } from "../../domain/EntitySchema";
-import type { RowWithPermissions } from "../../infrastructure/repositories/EntityRepository";
+import type { RowWithPermissions } from "../../infra/repositories/EntityRepository";
 import { recordKey } from "../../../utils";
 
 const rowSchema = z.record(z.string(), z.json());

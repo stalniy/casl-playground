@@ -1,10 +1,10 @@
-import { defaultSeeds } from "../infrastructure/seeds/defaultSeeds";
-import { DEFAULT_SCHEMA_SQL } from "../infrastructure/seeds/defaultEntitySchema";
-import { EntitySchemaRepository } from "../infrastructure/repositories/EntitySchemaRepository";
-import { openDatabase, type DbAdapter, type DbConnection } from "../infrastructure/db/createDbAdapter";
-import { SessionCache } from "./session-cache";
-import { success, type DomainError, type Result } from "../domain/result";
-import { initializeModel } from "./model";
+import { defaultSeeds } from "../../infra/seeds/defaultSeeds";
+import { DEFAULT_SCHEMA_SQL } from "../../infra/seeds/defaultEntitySchema";
+import { EntitySchemaRepository } from "../../infra/repositories/EntitySchemaRepository";
+import { openDatabase, type DbAdapter, type DbConnection } from "../../infra/db/createDbAdapter";
+import { SessionCache } from "../session-cache";
+import { success, type DomainError, type Result } from "../../domain/result";
+import { initializeModel } from "./entitySchemaService";
 
 interface Session {
   id: string;

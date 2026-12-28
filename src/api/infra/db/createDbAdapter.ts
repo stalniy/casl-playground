@@ -1,9 +1,9 @@
 import { PGlite, type Results, type Transaction } from "@electric-sql/pglite";
 import { pgDump } from "@electric-sql/pglite-tools/pg_dump";
-import type { ExecutionTrace, SqlTrace } from "../../application/trace";
+import type { ExecutionTrace, SqlTrace } from "../../app/trace";
 import type { Value } from "../../../app/domain";
 import type { DomainError, Result } from "../../domain/result";
-import { DATABASE_INPUT_ERRORS, invalidDatabaseInput } from "./input-error";
+import { DATABASE_INPUT_ERRORS, invalidDatabaseInput } from "./invalidDatabaseInput";
 
 export const quote = (value: string) => `"${value.replaceAll("\"", "\"\"")}"`;
 

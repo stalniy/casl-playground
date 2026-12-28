@@ -2,14 +2,14 @@ import { resultValue } from "./result-value";
 import { AbilityBuilder, createMongoAbility } from "@casl/ability";
 import { describe, expect, it } from "vitest";
 import { createPostgresDb } from "./postgres-db";
-import { DEFAULT_SCHEMA_SQL } from "../src/api/infrastructure/seeds/defaultEntitySchema";
-import { defaultSeeds } from "../src/api/infrastructure/seeds/defaultSeeds";
-import { EntitySchemaRepository } from "../src/api/infrastructure/repositories/EntitySchemaRepository";
-import { EntityRepository } from "../src/api/infrastructure/repositories/EntityRepository";
-import { entitiesService } from "../src/api/application/entitiesService";
-import { traceAuthorization } from "../src/api/application/authorization";
+import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
+import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
+import { EntitySchemaRepository } from "../src/api/infra/repositories/EntitySchemaRepository";
+import { EntityRepository } from "../src/api/infra/repositories/EntityRepository";
+import { entitiesService } from "../src/api/app/services/entitiesService";
+import { traceAuthorization } from "../src/api/app/authorization";
 import type { CreateEntityInstruction, EmbeddedEntitySaveInstruction, SaveEntityInstruction } from "../src/app/domain";
-import type { ExecutionTrace } from "../src/api/application/trace";
+import type { ExecutionTrace } from "../src/api/app/trace";
 
 describe("Embedded save", () => {
   function project(name: string): CreateEntityInstruction {

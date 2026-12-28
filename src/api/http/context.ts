@@ -1,5 +1,5 @@
 import type { Context, Hono } from "hono";
-import type { ExecutionTrace } from "../application/trace";
+import type { ExecutionTrace } from "../app/trace";
 import type { Scenario } from "../../app/domain";
 
 export type Environment = {

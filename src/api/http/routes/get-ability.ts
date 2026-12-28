@@ -1,6 +1,6 @@
 import { Ability, type AnyAbility } from "@casl/ability";
 import type { AbilityDefinition } from "../../../app/domain";
-import { defaultAbilitySource } from "../../application/defaultAbilitySource";
+import { defaultAbilitySource } from "../../app/defaultAbilitySource";
 import { success } from "../../domain/result";
 import type { Api } from "../context";
 import type { UseAuthorizedSession } from "../session";
