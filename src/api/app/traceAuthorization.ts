@@ -9,11 +9,10 @@ export function traceAuthorization(
   scenario: ScenarioId,
   trace: ExecutionTrace,
   entitySchema: EntitySchema,
+  ability: AnyAbility,
 ) {
   return {
-    scenario,
     check(
-      ability: AnyAbility,
       action: Action,
       type: ResourceType,
       resource?: object,
@@ -31,7 +30,7 @@ export function traceAuthorization(
       trace.steps.push({ kind: "check", decision });
       return result.allowed;
     },
-    accessibleBy(ability: AnyAbility, action: Action) {
+    accessibleBy(action: Action) {
       return new AccessibleRecordsPredicate(ability, action, scenario, entitySchema, trace);
     },
   };

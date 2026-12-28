@@ -4,12 +4,9 @@ import { describe, expect, it } from "vitest";
 import type { Action, ResourceType, Scenario, ScenarioId } from "../src/app/domain";
 import { inspectAbility } from "../src/app/inspectAbility";
 import { accessibleBy } from "../src/api/infra/db/accessibleBy";
-import { createPostgresDb } from "./postgres-db";
+import { createEntitySchemaService, createPostgresDb } from "./postgres-db";
 import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
-import { EntitySchemaRepository } from "../src/api/infra/repositories/EntitySchemaRepository";
-import { EntityRepository } from "../src/api/infra/repositories/EntityRepository";
 import { entitiesService } from "../src/api/app/services/entitiesService";
-import { traceAuthorization } from "../src/api/app/traceAuthorization";
 import type { ExecutionTrace } from "../src/api/app/trace";
 import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
 import { compileAbilitySource } from "../src/api/app/compileAbilitySource";
@@ -86,19 +83,16 @@ describe("Authorization", () => {
 
       it("enforces project membership access through aggregate roots", async () => {
         await using fixture = await setup();
-        const { db, entitySchema } = fixture;
+        const { db, entitySchemaService } = fixture;
         for (const grants of expectedGrants[scenario.id]) {
           const user = defaultSeeds.users.find(user => user.id === grants.identity)!;
           const ability = compileAbilitySource(scenario.abilitySource)(user);
           const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
-          const service = entitiesService(
-            new EntityRepository(db.withTrace(trace), entitySchema),
-            entitySchema,
-            ability,
-            traceAuthorization(scenario.id, trace, entitySchema),
-          );
+          const adapter = db.withTrace(trace);
+          const service = entitiesService(adapter, entitySchemaService, scenario.id, trace);
+          const actor = { identity: user, ability };
           const expected = projects.filter(project => grants.read.includes(project.id));
-          const actual = resultValue(await service.list("Project"));
+          const { rows: actual } = resultValue(await service.list(actor, "Project"));
           expect(actual).toHaveLength(expected.length);
           expect(actual).toEqual(expect.arrayContaining(expected.map(project =>
             expect.objectContaining({
@@ -114,7 +108,7 @@ describe("Authorization", () => {
                 delete: grants.manage.includes(project.id),
               },
             }))));
-          await expect(service.list("ProjectMembership")).resolves.toMatchObject({ ok: false, error: { kind: "invalid" } });
+          await expect(service.list(actor, "ProjectMembership")).resolves.toMatchObject({ ok: false, error: { kind: "invalid" } });
           expect(trace.authorization).toHaveLength(4);
           expect(trace.authorization.every(check => check.subject === "Project")).toBe(true);
         }
@@ -197,10 +191,12 @@ describe("Authorization", () => {
 async function setup() {
   const db = resultValue(await createPostgresDb(DEFAULT_SCHEMA_SQL, defaultSeeds));
   try {
-    const entitySchema = resultValue(await new EntitySchemaRepository(db).findEntitySchema());
+    const entitySchemaService = createEntitySchemaService(db);
+    const entitySchema = await entitySchemaService.load();
     return {
       db,
       entitySchema,
+      entitySchemaService,
       async [Symbol.asyncDispose]() {
         await db.close();
       },

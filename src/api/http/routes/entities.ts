@@ -42,54 +42,48 @@ export function registerEntities(app: Api, useAuthorized: UseAuthorizedSession) 
     const input = await body(c, recordDraft);
     if (!input.ok) return input;
     const draft = input.value;
-    return useAuthorized(c, async ({ loadEntities }) => {
-      const { entities, entitySchema } = await loadEntities();
+    return useAuthorized(c, async ({ entities, actor }) => {
       const name = c.req.param("entity");
       if (draft.action === "update") {
-        const current = await entities.get(name, draft.key);
+        const current = await entities.get(actor, name, draft.key);
         if (!current.ok) return current;
       }
-      const saved = await entities.save(name, draft);
+      const saved = await entities.save(actor, name, draft);
       if (!saved.ok) return saved;
-      const entity = entitySchema.getEntityTypeOrThrow(name);
-      const row = await entities.get(name, recordKey(entity, saved.value) as Row);
-      if (!row.ok) return row;
-      return success(readableRecord(row.value, entity, entitySchema));
+      const key = recordKey(saved.value.entityType, saved.value.row) as Row;
+      const readBack = await entities.get(actor, name, key);
+      if (!readBack.ok) return readBack;
+      const { row, entityType, entitySchema } = readBack.value;
+      return success(readableRecord(row, entityType, entitySchema));
     });
   }));
   app.get("/entities/:entity", respondWithResult((c: ApiContext<"/entities/:entity">) => {
     const filters = Object.fromEntries(Object.entries(c.req.queries())
       .filter(([name]) => name.startsWith("filters."))
       .map(([name, values]) => [name.slice("filters.".length), values.flatMap(value => value.split(","))]));
-    return useAuthorized(c, async ({ loadEntities }) => {
-      const { entities, entitySchema } = await loadEntities();
+    return useAuthorized(c, async ({ entities, actor }) => {
       const name = c.req.param("entity");
-      const rows = await entities.list(name, filters);
-      if (!rows.ok) return rows;
-      const entity = entitySchema.getEntityTypeOrThrow(name);
-      return success(rows.value.map(row => readableRecord(row, entity, entitySchema)));
+      const result = await entities.list(actor, name, filters);
+      if (!result.ok) return result;
+      const { rows, entityType, entitySchema } = result.value;
+      return success(rows.map(row => readableRecord(row, entityType, entitySchema)));
     });
   }));
   app.get("/entities/:entity/:key", respondWithResult((c: ApiContext<"/entities/:entity/:key">) =>
-    useAuthorized(c, async ({ loadEntities }) => {
+    useAuthorized(c, async ({ entities, actor }) => {
       const name = c.req.param("entity");
       const key = validate(keySchema, c.req.param("key"));
       if (!key.ok) return key;
-      const { entities, entitySchema } = await loadEntities();
-      const row = await entities.get(name, key.value);
-      if (!row.ok) return row;
-      return success(readableRecord(
-        row.value,
-        entitySchema.getEntityTypeOrThrow(name),
-        entitySchema,
-      ));
+      const result = await entities.get(actor, name, key.value);
+      if (!result.ok) return result;
+      const { row, entityType, entitySchema } = result.value;
+      return success(readableRecord(row, entityType, entitySchema));
     })));
   app.delete("/entities/:entity/:key", async (c) => {
-    const result = await useAuthorized(c, async ({ loadEntities }) => {
+    const result = await useAuthorized(c, async ({ entities, actor }) => {
       const key = validate(keySchema, c.req.param("key"));
       if (!key.ok) return key;
-      const { entities } = await loadEntities();
-      return entities.delete(c.req.param("entity"), key.value, c.get("identity"));
+      return entities.delete(actor, c.req.param("entity"), key.value);
     });
     return result.ok ? c.body(null, 204) : errorResponse(c, result.error);
   });

@@ -1,12 +1,9 @@
 import type { AnyAbility } from "@casl/ability";
 import type { Identity } from "../../app/domain";
-import { traceAuthorization } from "../app/traceAuthorization";
-import { entitiesService as createEntitiesService } from "../app/services/entitiesService";
+import { entitiesService, type EntityActor } from "../app/services/entitiesService";
 import { PolicyService } from "../app/services/PolicyService";
 import type { SessionService, SessionServices } from "../app/services/SessionService";
-import type { EntitySchema } from "../domain/EntitySchema";
 import { failure, success, type DomainError, type Result } from "../domain/result";
-import { EntityRepository } from "../infra/repositories/EntityRepository";
 import { PolicyRepository } from "../infra/repositories/PolicyRepository";
 import { UserRepository } from "../infra/repositories/UserRepository";
 import type { ApiContext } from "./context";
@@ -78,34 +75,19 @@ async function authorizedRequestServices(
   const { db } = services;
 
   let ability: AnyAbility | undefined;
-  let entityServices: {
-    entitySchema: EntitySchema;
-    entities: ReturnType<typeof createEntitiesService>;
-  } | undefined;
-
-  const di = {
-    ...services,
-    effectivePolicy,
+  const actor: EntityActor = {
+    identity: user,
     get ability() {
       ability ??= effectivePolicy.createAbility(user);
       return ability;
     },
-    async loadEntities() {
-      if (entityServices) return entityServices;
-      const entitySchema = await services.entitySchemaService.load();
-      entityServices ??= {
-        entitySchema,
-        entities: createEntitiesService(
-          new EntityRepository(db, entitySchema, user),
-          entitySchema,
-          di.ability,
-          traceAuthorization(scenario.id, c.env.trace, entitySchema),
-        ),
-      };
-      return entityServices;
-    },
   };
 
-  return di;
+  return {
+    ...services,
+    effectivePolicy,
+    actor,
+    entities: entitiesService(db, services.entitySchemaService, scenario.id, c.env.trace),
+  };
 }
 type AuthorizedRequestServices = Awaited<ReturnType<typeof authorizedRequestServices>>;
