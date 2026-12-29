@@ -65,12 +65,10 @@ export class EntitySchemaService {
   }
 
   async applySchema(sql: string, seeds: EntitySchemaSeeds, preservePolicies = true) {
-    const policies = this.#db.getRepository("Policy");
-    const savedPolicies = preservePolicies ? await policies.list() : [];
     await this.#db.getRepository("EntitySchema").resetSchema();
     const validated = await initializeSchema(this.#db, sql, seeds);
     if (!validated.ok) return validated;
-    await policies.restore(savedPolicies);
+    if (!preservePolicies) await this.#db.getRepository("Policy").clear();
     this.#store.delete("entitySchemas", "active");
     return validated;
   }

@@ -15,6 +15,29 @@ CREATE TABLE assignments ("teamCode" TEXT NOT NULL REFERENCES teams(code), "user
   summary TEXT, PRIMARY KEY ("teamCode", "userId"));
 CREATE TABLE notes (code TEXT PRIMARY KEY, body TEXT NOT NULL);`;
 
+  it("discovers public users and prefixed user tables but not internal tables", async () => {
+    await using db = resultValue(await createPostgresDb(
+      "CREATE TABLE playground_notes (code TEXT PRIMARY KEY);",
+      { users: defaultSeeds.users },
+    ));
+
+    const entitySchema = resultValue(await db.getRepository("EntitySchema").findEntitySchema());
+    expect(entitySchema.listEntityTypeMetadata().map(entity => entity.table)).toEqual([
+      "playground_notes",
+      "users",
+    ]);
+
+    const { rows } = await db.query(`
+      SELECT schemaname, tablename FROM pg_tables
+      WHERE tablename IN ('playground_entity_schema', 'playground_policy')
+      ORDER BY tablename
+    `);
+    expect(rows).toEqual([
+      { schemaname: "casl-playground", tablename: "playground_entity_schema" },
+      { schemaname: "casl-playground", tablename: "playground_policy" },
+    ]);
+  });
+
   it("introspects composite keys and foreign keys from PostgreSQL", async () => {
     const db = resultValue(await createPostgresDb(custom, {
       users: defaultSeeds.users,

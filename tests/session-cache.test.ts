@@ -46,12 +46,12 @@ describe("Session policy caching", () => {
     const updated = await request("/ability");
     expect(await updated.response.json()).toMatchObject({ source, isDefault: false });
     expect(updated.trace.sql).toContainEqual({
-      sql: "SELECT source FROM playground_policy WHERE scenario_id = $1 FOR SHARE",
+      sql: `SELECT source FROM "casl-playground".playground_policy WHERE scenario_id = $1 FOR SHARE`,
       params: ["abac"],
     });
     const warm = await request("/entities/Project", { identity: "noah" });
     expect(warm.trace.sql).toContainEqual({
-      sql: "SELECT source FROM playground_policy WHERE scenario_id = $1 FOR SHARE",
+      sql: `SELECT source FROM "casl-playground".playground_policy WHERE scenario_id = $1 FOR SHARE`,
       params: ["abac"],
     });
 

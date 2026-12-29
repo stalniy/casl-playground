@@ -1,4 +1,4 @@
-import { PGlite, type Results, type Transaction } from "@electric-sql/pglite";
+import { PGlite, type QueryOptions, type Results, type Transaction } from "@electric-sql/pglite";
 import { pgDump } from "@electric-sql/pglite-tools/pg_dump";
 import type { ExecutionTrace, SqlTrace } from "../../app/trace";
 import type { Value } from "../../../app/domain";
@@ -30,7 +30,7 @@ export interface DbAdapter {
     params?: unknown[],
   ): Promise<Results<T>>;
   exec(sql: string): Promise<Results[]>;
-  execScript(sql: string): Promise<Results[]>;
+  execScript(sql: string, onNotice?: QueryOptions["onNotice"]): Promise<Results[]>;
   transaction<T>(work: (adapter: DbAdapter) => Promise<Result<T, DomainError>>):
     Promise<Result<T, DomainError>>;
   withTemporary<T>(work: (adapter: DbAdapter) => Promise<Result<T, DomainError>>):
@@ -94,10 +94,11 @@ function adapterFor(database: PGlite, db: PGlite | Transaction, trace?: Executio
     },
     query,
     exec,
-    execScript(sql) {
+    execScript(sql, onNotice) {
       const encoded = Array.from(new TextEncoder().encode(sql), byte =>
         byte.toString(16).padStart(2, "0")).join("");
-      return exec(`DO $$ BEGIN EXECUTE convert_from(decode('${encoded}', 'hex'), 'UTF8'); END $$`);
+      const statement = `DO $$ BEGIN EXECUTE convert_from(decode('${encoded}', 'hex'), 'UTF8'); END $$`;
+      return execute(statement, [], () => db.exec(statement, { onNotice }));
     },
     withTrace(requestTrace) {
       return adapterFor(database, db, requestTrace);

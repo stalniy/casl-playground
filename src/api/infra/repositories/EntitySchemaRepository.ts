@@ -1,3 +1,4 @@
+import { protocol } from "@electric-sql/pglite";
 import type { DbAdapter } from "../db/createDbAdapter";
 import { quote } from "../db/quote";
 import { DATABASE_INPUT_ERRORS, invalidDatabaseInput } from "../db/invalidDatabaseInput";
@@ -11,6 +12,8 @@ import { failure, success, type Result, type DomainError } from "../../domain/re
 
 export type EntitySchemaSeeds = Record<string, Record<string, unknown>[]>;
 
+const RESERVED_SCHEMA_ERROR = `"casl-playground" is a reserved schema name.`;
+
 export class EntitySchemaRepository {
   readonly #db: DbAdapter;
 
@@ -20,14 +23,28 @@ export class EntitySchemaRepository {
 
   async schemaExists() {
     const { rows } = await this.#db.query<{ initialized: boolean }>(
-      "SELECT to_regclass('public.playground_entity_schema') IS NOT NULL AS initialized",
+      `SELECT to_regclass('"casl-playground".playground_entity_schema') IS NOT NULL AS initialized`,
     );
     return rows[0].initialized;
   }
 
+  async migrateLegacySchema() {
+    const { rows } = await this.#db.query<{ needed: boolean }>(`
+      SELECT to_regclass('"casl-playground".playground_entity_schema') IS NULL
+        AND to_regclass('public.playground_entity_schema') IS NOT NULL AS needed
+    `);
+    if (!rows[0].needed) return;
+
+    await this.#db.exec(`
+      CREATE SCHEMA "casl-playground";
+      ALTER TABLE public.playground_entity_schema SET SCHEMA "casl-playground";
+      ALTER TABLE public.playground_policy SET SCHEMA "casl-playground";
+    `);
+  }
+
   async getEntitySchemaMetadata() {
     const { rows } = await this.#db.query<{ sql: string; seeds: string }>(
-      "SELECT sql, seeds FROM playground_entity_schema WHERE id = 1",
+      `SELECT sql, seeds FROM "casl-playground".playground_entity_schema WHERE id = 1`,
     );
     return rows[0];
   }
@@ -35,7 +52,7 @@ export class EntitySchemaRepository {
   async getLegacyDatabaseId() {
     const { rows } = await this.#db.query<{ database_id: string | null }>(`
     SELECT to_jsonb(entity_schema)->>'active_database' AS database_id
-    FROM public.playground_entity_schema entity_schema WHERE id = 1
+    FROM "casl-playground".playground_entity_schema entity_schema WHERE id = 1
   `);
     return rows[0].database_id;
   }
@@ -44,7 +61,8 @@ export class EntitySchemaRepository {
     await this.#db.exec("RESET ALL");
     const { rows } = await this.#db.query<{ nspname: string }>(`
       SELECT nspname FROM pg_namespace
-      WHERE nspname NOT LIKE 'pg\\_%' ESCAPE '\\' AND nspname <> 'information_schema'
+      WHERE nspname NOT LIKE 'pg\\_%' ESCAPE '\\'
+        AND nspname NOT IN ('information_schema', 'casl-playground')
     `);
     for (const { nspname } of rows) {
       await this.#db.exec(`DROP SCHEMA ${quote(nspname)} CASCADE`);
@@ -77,7 +95,6 @@ export class EntitySchemaRepository {
       JOIN pg_namespace n ON n.oid = c.relnamespace
       WHERE n.nspname = 'public'
         AND c.relkind IN ('r', 'p')
-        AND c.relname NOT LIKE 'playground\\_%' ESCAPE '\\'
       ORDER BY c.relname
     `.trim());
 
@@ -200,13 +217,34 @@ async function initializeSchema(
   sql: string,
   seeds: EntitySchemaSeeds,
 ) {
+  if (!await tx.getRepository("EntitySchema").schemaExists()) {
+    await tx.exec(`
+      CREATE SCHEMA "casl-playground";
+      CREATE TABLE "casl-playground".playground_entity_schema (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        sql TEXT NOT NULL,
+        seeds TEXT NOT NULL
+      );
+      CREATE TABLE "casl-playground".playground_policy (scenario_id TEXT PRIMARY KEY, source TEXT);
+    `);
+    await tx.getRepository("Policy").initializeRows(scenarios.map(({ id }) => id));
+  }
   await tx.exec(DEFAULT_READONLY_SCHEMA_SQL);
+  let reservedSchemaAttempt = false;
   try {
-    await tx.execScript(sql);
+    await tx.execScript(sql, (notice) => {
+      if (isReservedSchemaCollision(notice)) reservedSchemaAttempt = true;
+    });
   }
   catch (error) {
+    if (reservedSchemaAttempt
+      || (error instanceof protocol.messages.DatabaseError && isReservedSchemaCollision(error))) {
+      return failure("invalid", RESERVED_SCHEMA_ERROR);
+    }
     return invalidDatabaseInput(error, DATABASE_INPUT_ERRORS.entitySchemaSql);
   }
+  if (reservedSchemaAttempt) return failure("invalid", RESERVED_SCHEMA_ERROR);
+
   const ids = await tx.query<{
     table_name: string;
     data_type: string;
@@ -248,15 +286,10 @@ async function initializeSchema(
       return failure("invalid", `${id.table_name}.id must be text with a UUID-generating default.`);
   }
   try {
-    await tx.exec(`
-    CREATE TABLE playground_entity_schema (id INTEGER PRIMARY KEY CHECK (id = 1), sql TEXT NOT NULL, seeds TEXT NOT NULL);
-    CREATE TABLE playground_policy (scenario_id TEXT PRIMARY KEY, source TEXT);
-  `);
-    await tx.getRepository("Policy").initializeRows(scenarios.map(({ id }) => id));
-    await tx.query("INSERT INTO playground_entity_schema VALUES (1, $1, $2)", [
-      sql,
-      "{}",
-    ]);
+    await tx.query(`
+      INSERT INTO "casl-playground".playground_entity_schema (id, sql, seeds) VALUES (1, $1, '{}')
+      ON CONFLICT (id) DO UPDATE SET sql = EXCLUDED.sql
+    `, [sql]);
   }
   catch (error) {
     return invalidDatabaseInput(error, DATABASE_INPUT_ERRORS.entitySchemaMetadata);
@@ -264,11 +297,17 @@ async function initializeSchema(
   return insertSeeds(tx, seeds);
 }
 
+function isReservedSchemaCollision({ code, message }: { code?: string; message?: string }) {
+  return code === "42P06" && message?.startsWith(`schema "casl-playground" already exists`);
+}
+
 async function insertSeeds(
   db: DbAdapter,
   seeds: EntitySchemaSeeds,
 ) {
-  await db.query("UPDATE playground_entity_schema SET seeds = $1 WHERE id = 1", [JSON.stringify(seeds)]);
+  await db.query(`UPDATE "casl-playground".playground_entity_schema SET seeds = $1 WHERE id = 1`, [
+    JSON.stringify(seeds),
+  ]);
   for (const [table, records] of Object.entries(seeds)) {
     const columns = await db.query<{ column_name: string; data_type: string }>(
       "SELECT column_name, data_type FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1",

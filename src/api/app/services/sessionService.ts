@@ -34,6 +34,7 @@ export class SessionService {
     try {
       const initialized = await db.transaction(async (tx) => {
         const repository = tx.getRepository("EntitySchema");
+        await repository.migrateLegacySchema();
         if (await repository.schemaExists()) {
           await tx.getRepository("Policy").initializeRows(scenarios.map(({ id }) => id));
           return success(undefined);

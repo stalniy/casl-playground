@@ -8,12 +8,37 @@ import type { Environment } from "../src/api/http/context";
 import { EntitySchema } from "../src/api/domain/EntitySchema";
 import { SessionService } from "../src/api/app/services/SessionService";
 import { DEFAULT_SCHEMA_SQL, DEFAULT_READONLY_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
+import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
 import { getDefaultAbilitySource as defaultAbilitySource } from "../src/api/app/services/PolicyService";
 import type { ExecutionTrace } from "../src/api/app/trace";
 import type { EmbeddedEntitySaveInstruction, EntityTypeMetadata } from "../src/app/domain";
 import { resultValue } from "./result-value";
 
 describe("PostgreSQL API", () => {
+  it.each([
+    ["POST", "/entity-schema/validate", `CREATE SCHEMA "casl-playground";`],
+    ["PUT", "/entity-schema", `CREATE SCHEMA IF NOT EXISTS "casl-playground";`],
+  ])("returns a reserved schema diagnostic for %s %s", async (method, path, sql) => {
+    await using fixture = setup(new SessionService());
+    const api = createApi("/api", fixture.sessions);
+    const response = await api.fetch(new Request(`http://localhost/api${path}`, {
+      method,
+      headers: {
+        "x-playground-session": "reserved-schema",
+        "x-playground-scenario": "abac",
+        "x-playground-identity": "alice",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ sql, seeds: { users: defaultSeeds.users } }),
+    }), { trace: { sql: [], steps: [], authorization: [] } });
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({
+      error: `"casl-playground" is a reserved schema name.`,
+      kind: "invalid",
+    });
+  });
+
   it("loads and traces the acting user only for authorized requests", async () => {
     await using fixture = setup(new SessionService());
     const api = createApi("/api", fixture.sessions);
@@ -43,7 +68,7 @@ describe("PostgreSQL API", () => {
       expect(response.status).toBe(status);
       expect(trace.sql.map(statement => statement.sql)).not.toContain(identityLookup);
       expect(trace.sql.map(statement => statement.sql)).not.toContain(
-        "SELECT source FROM playground_policy WHERE scenario_id = $1 FOR SHARE",
+        `SELECT source FROM "casl-playground".playground_policy WHERE scenario_id = $1 FOR SHARE`,
       );
       expect(trace.steps.filter(step => step.kind === "identity")).toEqual([]);
       expect(trace.authorization).toEqual([]);
@@ -120,7 +145,7 @@ describe("PostgreSQL API", () => {
     const { sessions } = fixture;
     const api = createApi("/api", sessions);
     resultValue(await sessions.useResult("invalid-persisted-ability", async ({ db }) =>
-      success(await db.query("UPDATE playground_policy SET source = $2 WHERE scenario_id = $1", [
+      success(await db.query(`UPDATE "casl-playground".playground_policy SET source = $2 WHERE scenario_id = $1`, [
         "abac",
         "export function rulesFor() {}",
       ]))));
@@ -150,7 +175,7 @@ describe("PostgreSQL API", () => {
     expect((await request("DELETE")).status).toBe(404);
     expect((await request("PUT", { source: null })).status).toBe(204);
     const { rows } = resultValue(await sessions.useResult("invalid-persisted-ability", async ({ db }) =>
-      success(await db.query("SELECT source FROM playground_policy WHERE scenario_id = 'abac'"))));
+      success(await db.query(`SELECT source FROM "casl-playground".playground_policy WHERE scenario_id = 'abac'`))));
     expect(rows).toEqual([{ source: null }]);
     const restored = await request();
     expect(restored.status).toBe(200);
