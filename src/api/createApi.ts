@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { errorResponse, unexpectedErrorResponse } from "./http/error-response";
+import { errorResponse, unexpectedErrorResponse } from "./http/responseUtils";
 import type { SessionService } from "./app/services/SessionService";
 import { findScenario } from "../app/scenarios";
 import { persistenceHeader } from "../app/protocol";
