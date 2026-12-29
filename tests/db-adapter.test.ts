@@ -20,7 +20,10 @@ describe(createDbAdapter.name, () => {
 
   it("binds repositories to the transaction and trace of their adapter", async () => {
     await using db = await openTemporaryDatabase();
-    await db.exec("CREATE TABLE playground_policy (scenario_id text PRIMARY KEY, source text)");
+    await db.exec(`
+      CREATE SCHEMA "casl-playground";
+      CREATE TABLE "casl-playground".playground_policy (scenario_id text PRIMARY KEY, source text);
+    `);
     const policies = db.getRepository("Policy");
     await policies.initializeRows(["abac"]);
     const trace: ExecutionTrace = { authorization: [], sql: [], steps: [] };
@@ -44,7 +47,7 @@ describe(createDbAdapter.name, () => {
     expect(result.ok).toBe(false);
     expect(await policies.findSource("abac")).toBeNull();
     expect(trace.sql).toEqual([{
-      sql: "SELECT source FROM playground_policy WHERE scenario_id = $1 FOR SHARE",
+      sql: `SELECT source FROM "casl-playground".playground_policy WHERE scenario_id = $1 FOR SHARE`,
       params: ["abac"],
     }]);
   });
@@ -54,7 +57,10 @@ describe(createDbAdapter.name, () => {
     const policies = db.getRepository("Policy");
 
     const result = await db.withTemporary(async (temporary) => {
-      await temporary.exec("CREATE TABLE playground_policy (scenario_id text PRIMARY KEY, source text)");
+      await temporary.exec(`
+        CREATE SCHEMA "casl-playground";
+        CREATE TABLE "casl-playground".playground_policy (scenario_id text PRIMARY KEY, source text);
+      `);
       const temporaryPolicies = temporary.getRepository("Policy");
       await temporaryPolicies.initializeRows(["abac"]);
       expect(temporaryPolicies).not.toBe(policies);
@@ -64,7 +70,7 @@ describe(createDbAdapter.name, () => {
     });
 
     expect(result).toEqual(success("temporary source"));
-    expect((await db.query("SELECT to_regclass('playground_policy') AS table")).rows)
+    expect((await db.query(`SELECT to_regclass('"casl-playground".playground_policy') AS table`)).rows)
       .toEqual([{ table: null }]);
   });
 });

@@ -44,7 +44,7 @@ describe(PolicyService.name, () => {
     const unchanged = await service.load("rbac");
 
     expect(query).toHaveBeenCalledExactlyOnceWith(
-      "UPDATE playground_policy SET source = $2 WHERE scenario_id = $1",
+      `UPDATE "casl-playground".playground_policy SET source = $2 WHERE scenario_id = $1`,
       ["abac", null],
     );
     expect(findSource.mock.calls).toEqual([["abac"], ["rbac"]]);
@@ -73,7 +73,7 @@ describe(PolicyService.name, () => {
     await expect(service.save("abac", source)).resolves.toEqual({ ok: true, value: { source } });
     expect(query).toHaveBeenCalledOnce();
     expect(query.mock.calls[0]).toEqual([
-      "UPDATE playground_policy SET source = $2 WHERE scenario_id = $1",
+      `UPDATE "casl-playground".playground_policy SET source = $2 WHERE scenario_id = $1`,
       ["abac", source],
     ]);
   });
