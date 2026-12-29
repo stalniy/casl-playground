@@ -1070,7 +1070,7 @@ describe(EntityService.name, () => {
       const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
       const builder = new AbilityBuilder(createMongoAbility);
       rules(builder);
-      const service = new EntityService(db.withTrace(trace), entitySchemaService, trace);
+      const service = new EntityService(db.withTrace(trace).getRepository("Entity"), entitySchemaService, trace);
       const actor = {
         identity: { id: "alice", name: "Alice", role: "admin", tenantId: "a" },
         scenarioId: scenario,

@@ -5,12 +5,15 @@ import { EntitySchemaService } from "../src/api/app/services/EntitySchemaService
 import type { SessionStoreValues } from "../src/api/app/SessionStoreValues";
 import { SessionStore } from "../src/api/infra/SessionStore";
 
-export function createEntitySchemaService(db: DbAdapter) {
-  return new EntitySchemaService(db, new SessionStore<SessionStoreValues>({
+export function createEntitySchemaService(
+  db: DbAdapter,
+  store = new SessionStore<SessionStoreValues>({
     policySources: 1,
     abilityFactories: 1,
     entitySchemas: 1,
-  }));
+  }),
+) {
+  return new EntitySchemaService(db, store);
 }
 
 export async function createPostgresDb(sql: string, seeds: EntitySchemaSeeds) {

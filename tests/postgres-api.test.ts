@@ -11,6 +11,7 @@ import { DEFAULT_SCHEMA_SQL, DEFAULT_READONLY_SCHEMA_SQL } from "../src/api/infr
 import { getDefaultAbilitySource as defaultAbilitySource } from "../src/api/app/services/PolicyService";
 import type { ExecutionTrace } from "../src/api/app/trace";
 import type { EmbeddedEntitySaveInstruction, EntityTypeMetadata } from "../src/app/domain";
+import { resultValue } from "./result-value";
 
 describe("PostgreSQL API", () => {
   it("loads and traces the acting user only for authorized requests", async () => {
@@ -118,12 +119,11 @@ describe("PostgreSQL API", () => {
     await using fixture = setup(new SessionService());
     const { sessions } = fixture;
     const api = createApi("/api", sessions);
-    await sessions.use("invalid-persisted-ability", async ({ db }) => {
-      await db.query("INSERT INTO playground_policy (scenario_id, source) VALUES ($1, $2)", [
+    resultValue(await sessions.useResult("invalid-persisted-ability", async ({ db }) =>
+      success(await db.query("INSERT INTO playground_policy (scenario_id, source) VALUES ($1, $2)", [
         "abac",
         "export function rulesFor() {}",
-      ]);
-    });
+      ]))));
     const request = (method = "GET", data?: unknown) => api.fetch(
       new Request("http://localhost/api/ability", {
         method,
@@ -265,9 +265,8 @@ describe("PostgreSQL API", () => {
       expect(blocked.status).toBe(400);
       expect(await blocked.json()).toEqual({ error: expect.stringContaining("foreign key constraint"), kind: "invalid" });
       expect(await (await request(path)).json()).toEqual(before);
-      await sessions.use("invalid-key", async ({ db }) => {
-        await db.exec(`ALTER TABLE projects ALTER CONSTRAINT "projects_workspaceId_fkey" DEFERRABLE INITIALLY DEFERRED`);
-      });
+      resultValue(await sessions.useResult("invalid-key", async ({ db }) =>
+        success(await db.exec(`ALTER TABLE projects ALTER CONSTRAINT "projects_workspaceId_fkey" DEFERRABLE INITIALLY DEFERRED`))));
       const deferred = await request(path, "DELETE");
       expect(deferred.status).toBe(400);
       expect(await deferred.json()).toEqual({ error: expect.stringContaining("foreign key constraint"), kind: "invalid" });
@@ -295,7 +294,7 @@ describe("PostgreSQL API", () => {
       { trace: { sql: [], steps: [], authorization: [] } },
     );
     try {
-      await sessions.use("unexpected-save", async ({ db }) => {
+      resultValue(await sessions.useResult("unexpected-save", async ({ db }) => {
         await db.exec(`
           CREATE FUNCTION fail_membership() RETURNS trigger LANGUAGE plpgsql AS $$
           BEGIN
@@ -305,7 +304,8 @@ describe("PostgreSQL API", () => {
           CREATE TRIGGER fail_membership BEFORE INSERT ON project_memberships
           FOR EACH ROW EXECUTE FUNCTION fail_membership();
         `);
-      });
+        return success(undefined);
+      }));
       const entitySchema = await (await request("/entity-schema")).json() as { entities: EntityTypeMetadata[] };
       const foreignKey = entitySchema.entities.find(entity => entity.name === "Project")!.embeddings![0].foreignKeys[0];
       const path = `/entities/Project/${encodeURIComponent(JSON.stringify({ id: "atlas" }))}`;
@@ -544,16 +544,16 @@ describe("PostgreSQL API", () => {
     expect(
       await (await request(`/entities/Workspace/${key}`)).json(),
     ).toMatchObject({ name: "New" });
-    await sessions.use("test", async ({ db }) => {
-      await db.query("SET application_name = 'playground-test'");
-    });
+    resultValue(await sessions.useResult("test", async ({ db }) =>
+      success(await db.query("SET application_name = 'playground-test'"))));
     const dump = await request("/database");
     expect(dump.headers.get("content-type")).toContain("application/sql");
-    await sessions.use("test", async ({ db }) => {
+    resultValue(await sessions.useResult("test", async ({ db }) => {
       expect((await db.query("SHOW application_name")).rows)
         .toEqual([{ application_name: "playground-test" }]);
       expect((await db.query("SHOW row_security")).rows).toEqual([{ row_security: "on" }]);
-    });
+      return success(undefined);
+    }));
     const afterExport = await request("/entities/Workspace", "PUT", {
       action: "create",
       data: {
@@ -755,19 +755,17 @@ describe("PostgreSQL API", () => {
       data: { name: "Hidden" },
     });
     expect(hiddenUpdate.status, await hiddenUpdate.clone().text()).toBe(403);
-    await sessions.use("field-permissions", async ({ db }) => {
-      await db.query("UPDATE projects SET name = 'Hidden' WHERE id = 'beacon'");
-    });
+    resultValue(await sessions.useResult("field-permissions", async ({ db }) =>
+      success(await db.query("UPDATE projects SET name = 'Hidden' WHERE id = 'beacon'"))));
     const unreadableUpdate = await request("/entities/Project", "PUT", {
       action: "update",
       key: { id: "beacon" },
       data: { name: "Visible" },
     });
     expect(unreadableUpdate.status, await unreadableUpdate.clone().text()).toBe(403);
-    await sessions.use("field-permissions", async ({ db }) => {
-      const { rows } = await db.query("SELECT id, name FROM projects WHERE id IN ('atlas', 'beacon', 'hidden') ORDER BY id");
-      expect(rows).toEqual([{ id: "atlas", name: "Changed" }, { id: "beacon", name: "Hidden" }]);
-    });
+    const { rows: savedProjects } = resultValue(await sessions.useResult("field-permissions", async ({ db }) =>
+      success(await db.query("SELECT id, name FROM projects WHERE id IN ('atlas', 'beacon', 'hidden') ORDER BY id"))));
+    expect(savedProjects).toEqual([{ id: "atlas", name: "Changed" }, { id: "beacon", name: "Hidden" }]);
   });
 });
 

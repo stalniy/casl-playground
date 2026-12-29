@@ -6,10 +6,15 @@ import { createApi } from "../../src/api/createApi";
 import { defaultSeeds } from "../../src/api/infra/seeds/defaultSeeds";
 import { DEFAULT_SCHEMA_SQL } from "../../src/api/infra/seeds/defaultEntitySchema";
 import { resultValue } from "../result-value";
+import { createEntitySchemaService } from "../postgres-db";
 import { persistenceHeader } from "../../src/app/protocol";
+import { success } from "../../src/api/domain/result";
 
-const name = (sessions: SessionService, session: string) => sessions.use(session, async ({ db }) =>
-  (await db.query<{ name: string }>("SELECT name FROM projects WHERE id = 'atlas'")).rows[0].name);
+async function name(sessions: SessionService, session: string) {
+  const { rows } = resultValue(await sessions.useResult(session, async ({ db }) =>
+    success(await db.query<{ name: string }>("SELECT name FROM projects WHERE id = 'atlas'"))));
+  return rows[0].name;
+}
 
 describe("PGlite IndexedDB sessions", () => {
   it("persists changes across reopen and isolates session IDs", async () => {
@@ -22,13 +27,14 @@ describe("PGlite IndexedDB sessions", () => {
       expect(await name(sessions, session)).toBe("Atlas API");
       const dataDir = (await openDb.mock.results[0].value).dataDir;
       expect(dataDir).toBe(`idb://casl-playground-${session}`);
-      await sessions.use(session, ({ db }) => db.query("UPDATE projects SET name = 'Native edit' WHERE id = 'atlas'"));
+      resultValue(await sessions.useResult(session, async ({ db }) =>
+        success(await db.query("UPDATE projects SET name = 'Native edit' WHERE id = 'atlas'"))));
       await sessions.close();
       sessions = open();
       expect(await name(sessions, session)).toBe("Native edit");
       expect(await name(sessions, otherSession)).toBe("Atlas API");
-      resultValue(await sessions.useResult(session, ({ entitySchemaService }) =>
-        entitySchemaService.applySchema(DEFAULT_SCHEMA_SQL, defaultSeeds, false)));
+      resultValue(await sessions.useResult(session, ({ db, store }) =>
+        createEntitySchemaService(db, store).applySchema(DEFAULT_SCHEMA_SQL, defaultSeeds, false)));
       await sessions.close();
       sessions = open();
       expect(await name(sessions, session)).toBe("Atlas API");
@@ -54,12 +60,14 @@ describe("PGlite IndexedDB sessions", () => {
       expect(await name(sessions, session)).toBe("Atlas API");
       expect((await request()).headers.get(persistenceHeader)).toBe("ok");
       sync.mockRejectedValue(new Error("Storage quota"));
-      await sessions.use(session, ({ db }) => db.query("UPDATE projects SET name = 'Unsaved' WHERE id = 'atlas'"));
+      resultValue(await sessions.useResult(session, async ({ db }) =>
+        success(await db.query("UPDATE projects SET name = 'Unsaved' WHERE id = 'atlas'"))));
       expect(await name(sessions, session)).toBe("Unsaved");
       const response = await request();
       expect(response.status).toBe(200);
       expect(response.headers.get(persistenceHeader)).toBe("failed");
-      await sessions.use(session, ({ db }) => db.query("UPDATE projects SET name = 'Still working' WHERE id = 'atlas'"));
+      resultValue(await sessions.useResult(session, async ({ db }) =>
+        success(await db.query("UPDATE projects SET name = 'Still working' WHERE id = 'atlas'"))));
       expect(await name(sessions, session)).toBe("Still working");
       sync.mockRestore();
       expect((await request()).headers.get(persistenceHeader)).toBe("ok");
@@ -85,8 +93,8 @@ describe("PGlite IndexedDB sessions", () => {
         ...defaultSeeds,
         projects: defaultSeeds.projects.map(row => ({ ...row, name: "Applied entity schema" })),
       };
-      resultValue(await sessions.useResult(session, ({ entitySchemaService }) =>
-        entitySchemaService.applySchema(DEFAULT_SCHEMA_SQL, seeds)));
+      resultValue(await sessions.useResult(session, ({ db, store }) =>
+        createEntitySchemaService(db, store).applySchema(DEFAULT_SCHEMA_SQL, seeds)));
       expect(await name(sessions, session)).toBe("Applied entity schema");
       expect(openDb).toHaveBeenCalledTimes(1);
       expect(sessions.persistenceFailed(session)).toBe(true);
@@ -110,7 +118,8 @@ describe("PGlite IndexedDB sessions", () => {
     try {
       expect(await name(sessions, session)).toBe("Atlas API");
       expect(sessions.persistenceFailed(session)).toBe(true);
-      await sessions.use(session, ({ db }) => db.query("UPDATE projects SET name = 'In memory' WHERE id = 'atlas'"));
+      resultValue(await sessions.useResult(session, async ({ db }) =>
+        success(await db.query("UPDATE projects SET name = 'In memory' WHERE id = 'atlas'"))));
       expect(await name(sessions, session)).toBe("In memory");
       expect(sessions.persistenceFailed(session)).toBe(true);
     }

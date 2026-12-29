@@ -47,7 +47,7 @@ CREATE TABLE children (id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text, name
       can("create", "Child");
       return {
         db,
-        service: new EntityService(adapter, createEntitySchemaService(db), trace),
+        service: new EntityService(adapter.getRepository("Entity"), createEntitySchemaService(db), trace),
         actor: { identity: defaultSeeds.users[0], scenarioId: "abac" as const, ability: build() },
         async [Symbol.asyncDispose]() {
           await db.close();

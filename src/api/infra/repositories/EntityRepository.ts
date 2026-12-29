@@ -1,5 +1,6 @@
 import type { SaveEntityInstruction, EmbeddedEntitySaveInstruction, EntityTypeMetadata, Identity, Row, CreateEntityInstruction, UpdateEntityInstruction } from "../../../app/domain";
-import { quote, type DbAdapter } from "../db/createDbAdapter";
+import type { DbAdapter } from "../db/createDbAdapter";
+import { quote } from "../db/quote";
 import {
   hasRecordKey,
   validateUnchangedBindings,
@@ -179,7 +180,7 @@ export class EntityRepository {
       const metadata = entityType.metadata;
       const validation = validateSaveEntityInstruction(entityType, createInstruction);
       if (!validation.ok) return validation;
-      const records = new EntityRepository(dbInTx);
+      const records = dbInTx.getRepository("Entity");
       const supplied = entityType.withBoundValues(createInstruction.data ?? {}, user);
       if (!supplied.ok) return supplied;
       const insertWhere = combinePredicates(where, fieldPredicates);
@@ -209,15 +210,16 @@ export class EntityRepository {
       const metadata = entityType.metadata;
       const validation = validateSaveEntityInstruction(entityType, updateInstruction);
       if (!validation.ok) return validation;
-      const records = new EntityRepository(dbInTx);
+      const records = dbInTx.getRepository("Entity");
       const updateWhere = combinePredicates(where, fieldPredicates);
       const current = await records.find(entityType, updateInstruction.key, updateWhere);
       if (!current) return failure("denied", `${metadata.name}: Record unavailable.`);
-      const keys = validateUnchangedKeys(metadata, current.props, updateInstruction.data ?? {}, false);
+      const supplied = updateInstruction.data ?? {};
+      const keys = validateUnchangedKeys(metadata, current.props, supplied, false);
       if (!keys.ok) return keys;
-      const bindings = validateUnchangedBindings(metadata, current.props, updateInstruction.data ?? {});
+      const bindings = validateUnchangedBindings(metadata, current.props, supplied);
       if (!bindings.ok) return bindings;
-      const data = entityType.getUpdateSchema(false).parse(updateInstruction.data ?? {}) as Row;
+      const data = entityType.getUpdateSchema(false).parse(supplied) as Row;
       const updated = await records.update(current.type, current.props, data, updateWhere);
       const root = Object.keys(data).length && updated
         ? await records.find(updated.type, updated.props, where)

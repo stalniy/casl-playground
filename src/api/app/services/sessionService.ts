@@ -1,23 +1,18 @@
 import { success, type DomainError, type Result } from "../../domain/result";
 import { openDatabase, type DbAdapter, type DbConnection } from "../../infra/db/createDbAdapter";
-import { EntitySchemaRepository } from "../../infra/repositories/EntitySchemaRepository";
 import { DEFAULT_SCHEMA_SQL } from "../../infra/seeds/defaultEntitySchema";
 import { defaultSeeds } from "../../infra/seeds/defaultSeeds";
 import { scenarios } from "../../../app/scenarios";
 import { SessionStore } from "../../infra/SessionStore";
 import type { SessionStoreValues } from "../SessionStoreValues";
-import { EntitySchemaService } from "./EntitySchemaService";
 
-export interface SessionServices {
+export interface SessionScope {
   db: DbAdapter;
   store: SessionStore<SessionStoreValues>;
-  entitySchemaRepository: EntitySchemaRepository;
-  entitySchemaService: EntitySchemaService;
-  sessionService: SessionService;
 }
 
-type SessionWork<T> = (services: SessionServices) => Promise<Result<T, DomainError>>;
-type OpenSession = Omit<SessionServices, "entitySchemaService"> & { db: DbConnection };
+type SessionWork<T> = (scope: SessionScope) => Promise<Result<T, DomainError>>;
+type OpenSession = SessionScope & { db: DbConnection };
 
 export class SessionService {
   readonly #openDatabases = new Map<string, Promise<OpenSession>>();
@@ -34,7 +29,7 @@ export class SessionService {
     const db = await this.#openDb(id, reportPersistence);
     try {
       const initialized = await db.transaction(async (tx) => {
-        const repository = new EntitySchemaRepository(tx);
+        const repository = tx.getRepository("EntitySchema");
         if (await repository.schemaExists() || await repository.migrateLegacySchemaMetadata()) {
           return success(undefined);
         }
@@ -55,24 +50,20 @@ export class SessionService {
       else this.#failedPersistence.add(id);
     };
     let db = await this.#openInitialized(id, reportPersistence);
-    let entitySchemaRepository = new EntitySchemaRepository(db);
     try {
-      const legacyId = await entitySchemaRepository.getLegacyDatabaseId();
+      const legacyId = await db.getRepository("EntitySchema").getLegacyDatabaseId();
       if (legacyId && legacyId !== id) {
         await db.close();
         db = await this.#openInitialized(legacyId, reportPersistence);
-        entitySchemaRepository = new EntitySchemaRepository(db);
       }
 
       return {
         db,
-        entitySchemaRepository,
         store: new SessionStore<SessionStoreValues>({
           policySources: scenarios.length,
           abilityFactories: scenarios.length * 3,
           entitySchemas: 1,
         }),
-        sessionService: this,
       };
     }
     catch (error) {
@@ -104,16 +95,6 @@ export class SessionService {
     return operation.finally(() => this.#operations.delete(operation));
   }
 
-  async use<T>(
-    session: string,
-    work: (services: SessionServices) => Promise<T>,
-  ) {
-    const result = await this.useResult(session, async services =>
-      success(await work(services)));
-    if (!result.ok) throw new Error(result.error.message);
-    return result.value;
-  }
-
   useResult<T>(
     session: string,
     work: SessionWork<T>,
@@ -125,40 +106,34 @@ export class SessionService {
     session: string,
     work: SessionWork<T>,
   ) {
-    const sessionServices = await this.#get(session);
+    const { db, store } = await this.#get(session);
     let cachesCleared = false;
     try {
-      const result = await sessionServices.db.transaction(async (tx) => {
+      const result = await db.transaction(async (tx) => {
         try {
-          const entitySchemaRepository = sessionServices.entitySchemaRepository.fork(tx);
-          const result = await work({
-            ...sessionServices,
-            db: tx,
-            entitySchemaRepository,
-            entitySchemaService: new EntitySchemaService(tx, sessionServices.store),
-          });
+          const result = await work({ db: tx, store });
           if (!result.ok) {
-            sessionServices.store.clear("policySources");
-            sessionServices.store.clear("entitySchemas");
+            store.clear("policySources");
+            store.clear("entitySchemas");
             cachesCleared = true;
           }
           return result;
         }
         catch (error) {
-          sessionServices.store.clear("policySources");
-          sessionServices.store.clear("entitySchemas");
+          store.clear("policySources");
+          store.clear("entitySchemas");
           throw error;
         }
       });
       if (!result.ok && !cachesCleared) {
-        sessionServices.store.clear("policySources");
-        sessionServices.store.clear("entitySchemas");
+        store.clear("policySources");
+        store.clear("entitySchemas");
       }
       return result;
     }
     catch (error) {
-      sessionServices.store.clear("policySources");
-      sessionServices.store.clear("entitySchemas");
+      store.clear("policySources");
+      store.clear("entitySchemas");
       throw error;
     }
   }

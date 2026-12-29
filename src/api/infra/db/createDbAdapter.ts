@@ -3,11 +3,28 @@ import { pgDump } from "@electric-sql/pglite-tools/pg_dump";
 import type { ExecutionTrace, SqlTrace } from "../../app/trace";
 import type { Value } from "../../../app/domain";
 import type { DomainError, Result } from "../../domain/result";
+import { EntityRepository } from "../repositories/EntityRepository";
+import { EntitySchemaRepository } from "../repositories/EntitySchemaRepository";
+import { PolicyRepository } from "../repositories/PolicyRepository";
+import { UserRepository } from "../repositories/UserRepository";
 import { DATABASE_INPUT_ERRORS, invalidDatabaseInput } from "./invalidDatabaseInput";
 
-export const quote = (value: string) => `"${value.replaceAll("\"", "\"\"")}"`;
+interface Repositories {
+  Entity: EntityRepository;
+  EntitySchema: EntitySchemaRepository;
+  Policy: PolicyRepository;
+  User: UserRepository;
+}
+
+const repositoryFactories: { [K in keyof Repositories]: (db: DbAdapter) => Repositories[K] } = {
+  Entity: db => new EntityRepository(db),
+  EntitySchema: db => new EntitySchemaRepository(db),
+  Policy: db => new PolicyRepository(db),
+  User: db => new UserRepository(db),
+};
 
 export interface DbAdapter {
+  getRepository<K extends keyof Repositories>(name: K): Repositories[K];
   query<T = Record<string, unknown>>(
     sql: string,
     params?: unknown[],
@@ -31,15 +48,16 @@ export function createDbAdapter(db: PGlite, trace?: ExecutionTrace): DbConnectio
   async function close() {
     if (!db.closed) await db.close();
   }
-  return {
-    ...adapterFor(db, db, trace),
+  return Object.assign(adapterFor(db, db, trace), {
     dataDir: db.dataDir,
     close,
     [Symbol.asyncDispose]: close,
-  };
+  });
 }
 
 function adapterFor(database: PGlite, db: PGlite | Transaction, trace?: ExecutionTrace): DbAdapter {
+  const repositories: Partial<Repositories> = {};
+
   function traceQuery(sql: string, params: unknown[] = []) {
     if (!trace) return;
     const entry: SqlTrace = { sql, params: params as Value[] };
@@ -71,6 +89,9 @@ function adapterFor(database: PGlite, db: PGlite | Transaction, trace?: Executio
   }
 
   const adapter: DbAdapter = {
+    getRepository<K extends keyof Repositories>(name: K): Repositories[K] {
+      return repositories[name] ??= repositoryFactories[name](adapter);
+    },
     query,
     exec,
     execScript(sql) {

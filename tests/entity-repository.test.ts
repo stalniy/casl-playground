@@ -1,7 +1,7 @@
 import { resultValue } from "./result-value";
 import { describe, expect, it, vi } from "vitest";
 import { createPostgresDb } from "./postgres-db";
-import { quote } from "../src/api/infra/db/createDbAdapter";
+import { quote } from "../src/api/infra/db/quote";
 import {
   EntityRepository,
   type RecordPredicate,

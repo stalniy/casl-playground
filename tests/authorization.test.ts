@@ -89,7 +89,7 @@ describe("Authorization", () => {
           const ability = compileAbilitySource(scenario.abilitySource)(user);
           const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
           const adapter = db.withTrace(trace);
-          const service = new EntityService(adapter, entitySchemaService, trace);
+          const service = new EntityService(adapter.getRepository("Entity"), entitySchemaService, trace);
           const actor = { identity: user, scenarioId: scenario.id, ability };
           const expected = projects.filter(project => grants.read.includes(project.id));
           const actual = resultValue(await service.list(actor, "Project")).map(({ props }) => props);
@@ -146,7 +146,7 @@ describe("Authorization", () => {
     await using fixture = await setup();
     const { db, entitySchemaService } = fixture;
     const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
-    const service = new EntityService(db.withTrace(trace), entitySchemaService, trace);
+    const service = new EntityService(db.withTrace(trace).getRepository("Entity"), entitySchemaService, trace);
     const identity = defaultSeeds.users[0];
     const ability = createMongoAbility([
       { action: "read", subject: "Project", conditions: { id: "atlas" } },
