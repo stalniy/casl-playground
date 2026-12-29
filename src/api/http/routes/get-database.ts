@@ -1,7 +1,7 @@
 import type { UseAuthorizedSession } from "../session";
 import type { Api } from "../context";
 import { success } from "../../domain/result";
-import { errorResponse } from "../error-response";
+import { errorResponse } from "../responseUtils";
 
 export function registerGetDatabase(app: Api, useAuthorized: UseAuthorizedSession) {
   app.get("/database", async (c) => {

@@ -1,7 +1,7 @@
 import type { UseSession } from "../session";
 import type { Api } from "../context";
 import { success } from "../../domain/result";
-import { errorResponse } from "../error-response";
+import { errorResponse } from "../responseUtils";
 
 export function registerDeleteAbility(app: Api, use: UseSession) {
   app.delete("/ability", async (c) => {
