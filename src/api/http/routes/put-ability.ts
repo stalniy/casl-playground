@@ -1,18 +1,20 @@
 import { z } from "zod";
 import { maxAbilitySourceLength } from "../../app/compileAbilitySource";
 import { body } from "../validation";
-import { respondWithResult } from "../responseUtils";
+import { errorResponse } from "../responseUtils";
 import type { UseSession } from "../session";
 import type { Api } from "../context";
 
 export function registerPutAbility(app: Api, use: UseSession) {
-  app.put("/ability", respondWithResult(async (c) => {
+  app.put("/ability", async (c) => {
     const input = await body(
       c,
-      z.strictObject({ source: z.string().max(maxAbilitySourceLength) }),
+      z.strictObject({ source: z.string().max(maxAbilitySourceLength).nullable() }),
     );
-    if (!input.ok) return input;
+    if (!input.ok) return errorResponse(c, input.error);
     const scenario = c.get("scenario");
-    return use(c, ({ policy }) => policy.save(scenario.id, input.value.source));
-  }));
+    const result = await use(c, ({ policy }) => policy.save(scenario.id, input.value.source));
+    if (!result.ok) return errorResponse(c, result.error);
+    return result.value.source === null ? c.body(null, 204) : c.json(result.value);
+  });
 }

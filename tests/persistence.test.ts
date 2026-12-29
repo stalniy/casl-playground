@@ -7,6 +7,10 @@ import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
 import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
 import { persistentSessions } from "./persistent-sessions";
 import { failure, success } from "../src/api/domain/result";
+import { scenarios } from "../src/app/scenarios";
+
+const scenarioIds = scenarios.map(({ id }) => id).sort();
+const defaultPolicies = scenarioIds.map(scenario_id => ({ scenario_id, source: null }));
 
 async function name(sessions: SessionService, session = "test") {
   const { rows } = resultValue(await sessions.useResult(session, async ({ db }) =>
@@ -108,7 +112,7 @@ describe("Session persistence", () => {
       expect(await name(sessions)).toBe("Atlas API");
       const previous = sessions.useResult("test", async ({ db }) => {
         await db.exec("CREATE SCHEMA obsolete; CREATE TABLE obsolete.notes (body TEXT)");
-        await db.query("INSERT INTO playground_policy VALUES ('abac', 'saved before application')");
+        await db.query("UPDATE playground_policy SET source = 'saved before application' WHERE scenario_id = 'abac'");
         started();
         await paused;
         return success(undefined);
@@ -134,7 +138,7 @@ describe("Session persistence", () => {
       expect(projectName).toBe("Applied");
       expect(open).toHaveBeenCalledTimes(1);
       const savedPolicies = resultValue(await sessions.useResult("test", async ({ db }) =>
-        success(await db.query("SELECT source FROM playground_policy"))));
+        success(await db.query("SELECT source FROM playground_policy WHERE source IS NOT NULL"))));
       expect(savedPolicies.rows).toEqual([{ source: "saved before application" }]);
       const obsoleteSchema = resultValue(await sessions.useResult("test", async ({ db }) =>
         success(await db.query("SELECT to_regnamespace('obsolete') AS schema"))));
@@ -144,8 +148,8 @@ describe("Session persistence", () => {
       expect(open).toHaveBeenCalledTimes(1);
       expect(await name(sessions)).toBe("Atlas API");
       const resetPolicies = resultValue(await sessions.useResult("test", async ({ db }) =>
-        success(await db.query("SELECT source FROM playground_policy"))));
-      expect(resetPolicies.rows).toEqual([]);
+        success(await db.query("SELECT scenario_id, source FROM playground_policy ORDER BY scenario_id"))));
+      expect(resetPolicies.rows).toEqual(defaultPolicies);
     }
     finally {
       release();
@@ -184,6 +188,10 @@ describe("Session persistence", () => {
 
   it("preserves entity schema metadata, records, and policies on reload", async () => {
     await using storage = persistentSessions();
+    const initialized = resultValue(await storage.sessions.useResult("test", async ({ db }) =>
+      success(await db.query("SELECT scenario_id, source FROM playground_policy ORDER BY scenario_id"))));
+    expect(initialized.rows).toEqual(defaultPolicies);
+
     const seeds = {
       ...defaultSeeds,
       projects: defaultSeeds.projects.map(row => ({ ...row, name: "Applied" })),
@@ -193,7 +201,8 @@ describe("Session persistence", () => {
       createEntitySchemaService(db, store).applySchema(sql, seeds)));
     resultValue(await storage.sessions.useResult("test", async ({ db }) => success(await db.exec(`
       INSERT INTO notes VALUES ('saved');
-      INSERT INTO playground_policy VALUES ('abac', 'saved policy');
+      UPDATE playground_policy SET source = 'saved policy' WHERE scenario_id = 'abac';
+      DELETE FROM playground_policy WHERE scenario_id = 'rbac';
     `))));
 
     const sessions = await storage.reload();
@@ -205,8 +214,11 @@ describe("Session persistence", () => {
       success(await db.query("SELECT code FROM notes"))));
     expect(notes.rows).toEqual([{ code: "saved" }]);
     const policies = resultValue(await sessions.useResult("test", async ({ db }) =>
-      success(await db.query("SELECT source FROM playground_policy"))));
-    expect(policies.rows).toEqual([{ source: "saved policy" }]);
+      success(await db.query<{ scenario_id: string; source: string | null }>(
+        "SELECT scenario_id, source FROM playground_policy ORDER BY scenario_id",
+      ))));
+    expect(policies.rows.map(row => row.scenario_id)).toEqual(scenarioIds);
+    expect(policies.rows.filter(row => row.source !== null)).toEqual([{ scenario_id: "abac", source: "saved policy" }]);
     expect(await name(await storage.reload())).toBe("Applied");
   });
 

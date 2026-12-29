@@ -26,7 +26,7 @@ export function defineAbility(user) {
 }`;
 
 describe("Session policy caching", () => {
-  it("reuses factories across identities, replacements, deletions and schema changes", async () => {
+  it("reuses factories across identities, replacements, resets and schema changes", async () => {
     await using fixture = setup();
     const { sessions, request, compile } = fixture;
     const alice = await request("/ability");
@@ -45,9 +45,15 @@ describe("Session policy caching", () => {
     compile.mockClear();
     const updated = await request("/ability");
     expect(await updated.response.json()).toMatchObject({ source, isDefault: false });
-    expect(JSON.stringify(updated.trace.sql)).toContain("playground_policy");
+    expect(updated.trace.sql).toContainEqual({
+      sql: "SELECT source FROM playground_policy WHERE scenario_id = $1 FOR SHARE",
+      params: ["abac"],
+    });
     const warm = await request("/entities/Project", { identity: "noah" });
-    expect(JSON.stringify(warm.trace.sql)).not.toContain("playground_policy");
+    expect(warm.trace.sql).toContainEqual({
+      sql: "SELECT source FROM playground_policy WHERE scenario_id = $1 FOR SHARE",
+      params: ["abac"],
+    });
 
     await request("/entities/User", { method: "PUT", data: {
       action: "update",
@@ -69,7 +75,7 @@ describe("Session policy caching", () => {
       isDefault: false,
     });
 
-    await request("/ability", { method: "DELETE", status: 204 });
+    await request("/ability", { method: "PUT", data: { source: null }, status: 204 });
     expect(await (await request("/ability")).response.json()).toMatchObject({
       source: defaultAbilitySource("abac"),
       isDefault: true,
@@ -110,20 +116,20 @@ describe("Session policy caching", () => {
     await request("/ability");
     expect(compile).not.toHaveBeenCalled();
 
-    const rolledBackDeletion = await sessions.useResult("cache", async ({ db, store }) => {
+    const rolledBackReset = await sessions.useResult("cache", async ({ db, store }) => {
       const policy = new PolicyService(new PolicyRepository(db), store);
-      await policy.clear("abac");
+      resultValue(await policy.save("abac", null));
       expect((await policy.load("abac")).isDefault).toBe(true);
-      return failure("invalid", "Roll back policy deletion");
+      return failure("invalid", "Roll back policy reset");
     });
-    expect(rolledBackDeletion.ok).toBe(false);
+    expect(rolledBackReset.ok).toBe(false);
     expect(await (await request("/ability")).response.json()).toMatchObject({
       source: replacement,
       isDefault: false,
     });
     expect(compile).toHaveBeenCalledExactlyOnceWith(defaultAbilitySource("abac"));
     compile.mockClear();
-    await request("/ability", { method: "DELETE", status: 204 });
+    await request("/ability", { method: "PUT", data: { source: null }, status: 204 });
     expect(await (await request("/ability")).response.json()).toMatchObject({
       source: defaultAbilitySource("abac"),
       isDefault: true,
@@ -158,7 +164,7 @@ describe("Session entity schema caching", () => {
     await request("/users");
     await request("/ability");
     await request("/ability", { method: "PUT", data: { source } });
-    await request("/ability", { method: "DELETE", status: 204 });
+    await request("/ability", { method: "PUT", data: { source: null }, status: 204 });
     await request("/database");
     expect(loadActiveSchema).not.toHaveBeenCalled();
     expect(findSchema).not.toHaveBeenCalled();
@@ -297,7 +303,7 @@ describe("Session entity schema caching", () => {
       data: { name: "Changed" },
     } });
     await request("/entities/Project");
-    await request("/ability", { method: "DELETE", status: 204 });
+    await request("/ability", { method: "PUT", data: { source: null }, status: 204 });
 
     const reused = await loadSchema();
     expect(reused).toBe(schema);

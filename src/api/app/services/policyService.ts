@@ -6,7 +6,7 @@ import { compileAbilitySource } from "../compileAbilitySource";
 import type { SessionStore } from "../../infra/SessionStore";
 import type { SessionStoreValues } from "../SessionStoreValues";
 
-export type PolicyStoreValues = Pick<SessionStoreValues, "policySources" | "abilityFactories">;
+export type PolicyStoreValues = Pick<SessionStoreValues, "abilityFactories">;
 
 export class PolicyService {
   readonly #repository: PolicyRepository;
@@ -18,11 +18,7 @@ export class PolicyService {
   }
 
   async load(scenarioId: ScenarioId) {
-    let savedSource = this.#store.get("policySources", scenarioId);
-    if (savedSource === undefined) {
-      savedSource = await this.#repository.findSource(scenarioId);
-      this.#store.set("policySources", scenarioId, savedSource);
-    }
+    const savedSource = await this.#repository.findSource(scenarioId);
     const source = savedSource ?? getDefaultAbilitySource(scenarioId);
     return {
       source,
@@ -40,22 +36,18 @@ export class PolicyService {
     return factory;
   }
 
-  async save(scenarioId: ScenarioId, source: string) {
-    try {
-      this.#factoryFor(source);
-    }
-    catch {
-      return failure("invalid", "Invalid ability source");
+  async save(scenarioId: ScenarioId, source: string | null) {
+    if (source !== null) {
+      try {
+        this.#factoryFor(source);
+      }
+      catch {
+        return failure("invalid", "Invalid ability source");
+      }
     }
 
     await this.#repository.save(scenarioId, source);
-    this.#store.delete("policySources", scenarioId);
     return success({ source });
-  }
-
-  async clear(scenarioId: ScenarioId): Promise<void> {
-    await this.#repository.remove(scenarioId);
-    this.#store.delete("policySources", scenarioId);
   }
 }
 

@@ -22,6 +22,7 @@ describe(createDbAdapter.name, () => {
     await using db = await openTemporaryDatabase();
     await db.exec("CREATE TABLE playground_policy (scenario_id text PRIMARY KEY, source text)");
     const policies = db.getRepository("Policy");
+    await policies.initializeRows(["abac"]);
     const trace: ExecutionTrace = { authorization: [], sql: [], steps: [] };
 
     const result = await db.transaction(async (tx) => {
@@ -43,7 +44,7 @@ describe(createDbAdapter.name, () => {
     expect(result.ok).toBe(false);
     expect(await policies.findSource("abac")).toBeNull();
     expect(trace.sql).toEqual([{
-      sql: "SELECT source FROM playground_policy WHERE scenario_id = $1",
+      sql: "SELECT source FROM playground_policy WHERE scenario_id = $1 FOR SHARE",
       params: ["abac"],
     }]);
   });
@@ -55,6 +56,7 @@ describe(createDbAdapter.name, () => {
     const result = await db.withTemporary(async (temporary) => {
       await temporary.exec("CREATE TABLE playground_policy (scenario_id text PRIMARY KEY, source text)");
       const temporaryPolicies = temporary.getRepository("Policy");
+      await temporaryPolicies.initializeRows(["abac"]);
       expect(temporaryPolicies).not.toBe(policies);
       expect(temporary.getRepository("Policy")).toBe(temporaryPolicies);
       await temporaryPolicies.save("abac", "temporary source");

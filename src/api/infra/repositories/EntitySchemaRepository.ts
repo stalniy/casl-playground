@@ -3,6 +3,7 @@ import { quote } from "../db/quote";
 import { DATABASE_INPUT_ERRORS, invalidDatabaseInput } from "../db/invalidDatabaseInput";
 import { DEFAULT_READONLY_SCHEMA_SQL } from "../seeds/defaultEntitySchema";
 import type { Column, EntityTypeMetadata, ForeignKey, Identity } from "../../../app/domain";
+import { scenarios } from "../../../app/scenarios";
 
 import { parseTableMetadata } from "../../domain/parseTableMetadata";
 import { EntitySchema } from "../../domain/EntitySchema";
@@ -249,8 +250,9 @@ async function initializeSchema(
   try {
     await tx.exec(`
     CREATE TABLE playground_entity_schema (id INTEGER PRIMARY KEY CHECK (id = 1), sql TEXT NOT NULL, seeds TEXT NOT NULL);
-    CREATE TABLE playground_policy (scenario_id TEXT PRIMARY KEY, source TEXT NOT NULL);
+    CREATE TABLE playground_policy (scenario_id TEXT PRIMARY KEY, source TEXT);
   `);
+    await tx.getRepository("Policy").initializeRows(scenarios.map(({ id }) => id));
     await tx.query("INSERT INTO playground_entity_schema VALUES (1, $1, $2)", [
       sql,
       "{}",

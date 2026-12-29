@@ -93,7 +93,10 @@ describe(CaslPlayground.name + " analytics", () => {
     );
     state.inspector.dispatchEvent(read);
     await read.response;
-    const restore = new AuthorizationRequestEvent({ method: "DELETE", path: "/ability" }, "restore-ability");
+    const restore = new AuthorizationRequestEvent(
+      { method: "PUT", path: "/ability", body: JSON.stringify({ source: null }) },
+      "restore-ability",
+    );
     state.authorization.dispatchEvent(restore);
     await restore.response;
     expect(state.observations).toEqual([{ event: "scenario-used", scenario: "abac" }]);

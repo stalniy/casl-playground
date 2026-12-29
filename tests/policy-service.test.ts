@@ -11,15 +11,13 @@ type EmptyQuery = (...args: Parameters<DbAdapter["query"]>) => Promise<{
 }>;
 
 describe(PolicyService.name, () => {
-  it("loads missing policies once and caches the compiled default source", async () => {
-    const { query, service } = setup();
+  it("fetches the active policy on each read and caches the compiled default source", async () => {
+    const { repository, service } = setup();
+    const findSource = vi.spyOn(repository, "findSource").mockResolvedValue(null);
     const first = await service.load("abac");
     const second = await service.load("abac");
 
-    expect(query).toHaveBeenCalledExactlyOnceWith(
-      "SELECT source FROM playground_policy WHERE scenario_id = $1",
-      ["abac"],
-    );
+    expect(findSource.mock.calls).toEqual([["abac"], ["abac"]]);
     expect(first).toEqual({
       source: defaultAbilitySource("abac"),
       isDefault: true,
@@ -28,7 +26,7 @@ describe(PolicyService.name, () => {
     expect(second.createAbility).toBe(first.createAbility);
   });
 
-  it("reuses factories across scenarios and invalidates only the deleted source", async () => {
+  it("reuses factories across scenarios even when one policy resets", async () => {
     const { query, repository, service } = setup();
     const source = "export function defineAbility() { throw new Error('Evaluation only'); }";
     const findSource = vi.spyOn(repository, "findSource").mockResolvedValue(source);
@@ -41,15 +39,15 @@ describe(PolicyService.name, () => {
     findSource.mockClear();
     findSource.mockResolvedValueOnce(null);
 
-    await service.clear("abac");
+    resultValue(await service.save("abac", null));
     const restored = await service.load("abac");
     const unchanged = await service.load("rbac");
 
     expect(query).toHaveBeenCalledExactlyOnceWith(
-      "DELETE FROM playground_policy WHERE scenario_id = $1",
-      ["abac"],
+      "UPDATE playground_policy SET source = $2 WHERE scenario_id = $1",
+      ["abac", null],
     );
-    expect(findSource).toHaveBeenCalledExactlyOnceWith("abac");
+    expect(findSource.mock.calls).toEqual([["abac"], ["rbac"]]);
     expect(restored).toMatchObject({ source: defaultAbilitySource("abac"), isDefault: true });
     expect(unchanged).toEqual(rbac);
     expect(unchanged.createAbility).toBe(abac.createAbility);
@@ -64,7 +62,7 @@ describe(PolicyService.name, () => {
 
     expect(reloaded.source).toBe(first.source);
     expect(reloaded.createAbility).not.toBe(first.createAbility);
-    expect(findSource.mock.calls).toEqual([["abac"], ["rbac"]]);
+    expect(findSource.mock.calls).toEqual([["abac"], ["rbac"], ["abac"]]);
   });
 
   it("saves policies without executing user branches or querying entity tables", async () => {
@@ -75,7 +73,7 @@ describe(PolicyService.name, () => {
     await expect(service.save("abac", source)).resolves.toEqual({ ok: true, value: { source } });
     expect(query).toHaveBeenCalledOnce();
     expect(query.mock.calls[0]).toEqual([
-      expect.stringContaining("INSERT INTO playground_policy"),
+      "UPDATE playground_policy SET source = $2 WHERE scenario_id = $1",
       ["abac", source],
     ]);
   });
@@ -91,7 +89,6 @@ function setup(factoryCapacity = 32) {
   const query = vi.fn<EmptyQuery>(async () => ({ rows: [], fields: [] }));
   const repository = new PolicyRepository({ query });
   const store = new SessionStore<PolicyStoreValues>({
-    policySources: 5,
     abilityFactories: factoryCapacity,
   });
   return { query, repository, service: new PolicyService(repository, store) };

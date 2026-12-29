@@ -117,9 +117,7 @@ export class AuthorizationDrafts {
     this.host.update();
     try {
       const response = await this.host.request(
-        restore
-          ? { method: "DELETE", path: "/ability" }
-          : { method: "PUT", path: "/ability", body: json({ source: submittedSource }) },
+        { method: "PUT", path: "/ability", body: json({ source: restore ? null : submittedSource }) },
         restore ? "restore-ability" : "save-ability",
       );
       await readResponse(response);

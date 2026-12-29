@@ -93,7 +93,6 @@ describe("PostgreSQL schema", () => {
   it("applies and generates seeds with text user fields when enum conversion is omitted", async () => {
     await using db = await openTemporaryDatabase();
     const service = new EntitySchemaService(db, new SessionStore<SessionStoreValues>({
-      policySources: 5,
       abilityFactories: 32,
       entitySchemas: 1,
     }));
@@ -117,7 +116,6 @@ describe("PostgreSQL schema", () => {
   it("returns generated seeds for editing and validates them when applied", async () => {
     await using db = await openTemporaryDatabase();
     const service = new EntitySchemaService(db, new SessionStore<SessionStoreValues>({
-      policySources: 5,
       abilityFactories: 32,
       entitySchemas: 1,
     }));

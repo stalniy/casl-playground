@@ -9,7 +9,6 @@ import { identifier, validate } from "./http/validation";
 import { registerGetHealth } from "./http/routes/get-health";
 import { registerGetAbility } from "./http/routes/get-ability";
 import { registerPutAbility } from "./http/routes/put-ability";
-import { registerDeleteAbility } from "./http/routes/delete-ability";
 import { registerListUsers } from "./http/routes/list-users";
 import { registerEntities } from "./http/routes/entities";
 import { registerGetSchema, registerApplySchema, registerGenerateSeeds, registerResetEverything } from "./http/routes/entity-schema";
@@ -47,7 +46,6 @@ export function createApi(basePath: string, sessions: SessionService) {
 
   registerGetAbility(app, useAuthorized);
   registerPutAbility(app, use);
-  registerDeleteAbility(app, use);
   registerListUsers(app, use);
   registerEntities(app, useAuthorized);
   registerGetSchema(app, use);

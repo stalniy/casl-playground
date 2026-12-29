@@ -10,35 +10,38 @@ export class PolicyRepository {
     this.#db = db;
   }
 
-  async findSource(scenarioId: ScenarioId): Promise<string | null> {
-    const { rows } = await this.#db.query<{ source: string }>(
-      "SELECT source FROM playground_policy WHERE scenario_id = $1",
-      [scenarioId],
+  async initializeRows(scenarioIds: ScenarioId[]) {
+    await this.#db.query(
+      "INSERT INTO playground_policy (scenario_id) SELECT unnest($1::text[]) ON CONFLICT (scenario_id) DO NOTHING",
+      [scenarioIds],
     );
-    return rows[0]?.source ?? null;
   }
 
-  async save(scenarioId: ScenarioId, source: string) {
+  async findSource(scenarioId: ScenarioId): Promise<string | null> {
+    const { rows } = await this.#db.query<{ source: string | null }>(
+      "SELECT source FROM playground_policy WHERE scenario_id = $1 FOR SHARE",
+      [scenarioId],
+    );
+    return rows[0].source;
+  }
+
+  async save(scenarioId: ScenarioId, source: string | null) {
     await this.#db.query(
-      "INSERT INTO playground_policy (scenario_id, source) VALUES ($1, $2) ON CONFLICT(scenario_id) DO UPDATE SET source = excluded.source",
+      "UPDATE playground_policy SET source = $2 WHERE scenario_id = $1",
       [scenarioId, source],
     );
   }
 
-  async remove(scenarioId: ScenarioId) {
-    await this.#db.query("DELETE FROM playground_policy WHERE scenario_id = $1", [scenarioId]);
-  }
-
   async list() {
     const { rows } = await this.#db.query<SavedPolicy>(
-      "SELECT scenario_id, source FROM playground_policy",
+      "SELECT scenario_id, source FROM playground_policy WHERE source IS NOT NULL",
     );
     return rows;
   }
 
   async restore(policies: SavedPolicy[]) {
     for (const { scenario_id, source } of policies) {
-      await this.#db.query("INSERT INTO playground_policy (scenario_id, source) VALUES ($1, $2)", [scenario_id, source]);
+      await this.save(scenario_id, source);
     }
   }
 }
