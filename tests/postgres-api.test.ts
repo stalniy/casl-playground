@@ -37,13 +37,13 @@ describe("PostgreSQL API", () => {
       ["/ability", "PUT", 200, { source }],
       ["/users", "GET", 200],
       ["/entity-schema", "GET", 200],
-      ["/ability", "DELETE", 204],
+      ["/ability", "PUT", 204, { source: null }],
     ] as const) {
       const { response, trace } = await request(path, method, "unknown", data);
       expect(response.status).toBe(status);
       expect(trace.sql.map(statement => statement.sql)).not.toContain(identityLookup);
       expect(trace.sql.map(statement => statement.sql)).not.toContain(
-        "SELECT source FROM playground_policy WHERE scenario_id = $1",
+        "SELECT source FROM playground_policy WHERE scenario_id = $1 FOR SHARE",
       );
       expect(trace.steps.filter(step => step.kind === "identity")).toEqual([]);
       expect(trace.authorization).toEqual([]);
@@ -120,7 +120,7 @@ describe("PostgreSQL API", () => {
     const { sessions } = fixture;
     const api = createApi("/api", sessions);
     resultValue(await sessions.useResult("invalid-persisted-ability", async ({ db }) =>
-      success(await db.query("INSERT INTO playground_policy (scenario_id, source) VALUES ($1, $2)", [
+      success(await db.query("UPDATE playground_policy SET source = $2 WHERE scenario_id = $1", [
         "abac",
         "export function rulesFor() {}",
       ]))));
@@ -146,7 +146,12 @@ describe("PostgreSQL API", () => {
     const invalidUpload = await request("PUT", { source: "export function defineAbility( {" });
     expect(invalidUpload.status).toBe(400);
     expect(await invalidUpload.json()).toEqual({ error: "Invalid ability source", kind: "invalid" });
-    expect((await request("DELETE")).status).toBe(204);
+    expect((await request("PUT")).status).toBe(400);
+    expect((await request("DELETE")).status).toBe(404);
+    expect((await request("PUT", { source: null })).status).toBe(204);
+    const { rows } = resultValue(await sessions.useResult("invalid-persisted-ability", async ({ db }) =>
+      success(await db.query("SELECT source FROM playground_policy WHERE scenario_id = 'abac'"))));
+    expect(rows).toEqual([{ source: null }]);
     const restored = await request();
     expect(restored.status).toBe(200);
     expect(await restored.json()).toEqual({

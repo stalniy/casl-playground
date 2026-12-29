@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { RequestDraft } from "../src/ui/services/client";
 import { AuthorizationDrafts } from "../src/ui/playground/authorization-drafts";
 import { scenarios } from "../src/app/scenarios";
+import { json } from "../src/ui/shared/json";
 
 describe(AuthorizationDrafts.name, () => {
   it("preserves unsaved edits on refresh and synchronizes clean drafts with the applied policy", () => {
@@ -108,7 +109,7 @@ describe(AuthorizationDrafts.name, () => {
     state.view().updateDraft("unsaved policy");
     await state.drafts.restore();
     expect(state.request).toHaveBeenCalledExactlyOnceWith(
-      { method: "DELETE", path: "/ability" },
+      { method: "PUT", path: "/ability", body: json({ source: null }) },
       "restore-ability",
     );
     expect(state.view()).toMatchObject({

@@ -46,7 +46,7 @@ describe("Shared scenario database", () => {
         rules: [{ action: "read", subject: "Project", conditions: { tenantId } }],
       });
     }
-    expect((await app.request("/ability", "abac", "DELETE")).status).toBe(204);
+    expect((await app.request("/ability", "abac", "PUT", { source: null })).status).toBe(204);
     const scenario = scenarios.find(scenario => scenario.id === "abac")!;
     expect(await (await app.request("/ability")).json()).toEqual({
       source: scenario.abilitySource,
@@ -61,6 +61,8 @@ describe("Shared scenario database", () => {
     const restricted = policy("can('read', 'Project', { tenantId: user.tenantId });");
     expect((await app.request("/ability", "abac", "PUT", { source: allowed })).status).toBe(200);
     expect((await app.request("/ability", "rbac", "PUT", { source: restricted })).status).toBe(200);
+    expect((await app.request("/ability", "abac", "PUT", { source: "invalid" })).status).toBe(400);
+    expect(await (await app.request("/ability", "abac")).json()).toMatchObject({ source: allowed, isDefault: false });
     const projects = async (scenario: ScenarioId, identity = "alice") => {
       const response = await app.request("/entities/Project", scenario, "GET", undefined, "shared", identity);
       expect(response.status).toBe(200);
@@ -80,7 +82,7 @@ describe("Shared scenario database", () => {
     expect((await projects("rbac")).find(row => row.id === "atlas")?.name).toBe("Shared edit");
     expect(await (await app.request("/ability", "abac")).json()).toMatchObject({ source: allowed, isDefault: false });
     expect(await (await app.request("/ability", "rbac")).json()).toMatchObject({ source: restricted, isDefault: false });
-    expect((await app.request("/ability", "abac", "DELETE")).status).toBe(204);
+    expect((await app.request("/ability", "abac", "PUT", { source: null })).status).toBe(204);
     expect(await (await app.request("/ability", "abac")).json()).toMatchObject({
       source: defaultAbilitySource("abac"),
       isDefault: true,

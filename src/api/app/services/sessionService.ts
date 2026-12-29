@@ -15,7 +15,6 @@ type SessionWork<T> = (scope: SessionScope) => Promise<Result<T, DomainError>>;
 type OpenSession = SessionScope & { db: DbConnection };
 
 const CACHE_RETENTION_CONFIG = {
-  policySources: scenarios.length,
   abilityFactories: scenarios.length * 3,
   entitySchemas: 1,
 };
@@ -36,6 +35,7 @@ export class SessionService {
       const initialized = await db.transaction(async (tx) => {
         const repository = tx.getRepository("EntitySchema");
         if (await repository.schemaExists()) {
+          await tx.getRepository("Policy").initializeRows(scenarios.map(({ id }) => id));
           return success(undefined);
         }
         return repository.initializeEntitySchema(DEFAULT_SCHEMA_SQL, defaultSeeds);
@@ -102,26 +102,22 @@ export class SessionService {
         try {
           const result = await work({ db: tx, store });
           if (!result.ok) {
-            store.clear("policySources");
             store.clear("entitySchemas");
             cachesCleared = true;
           }
           return result;
         }
         catch (error) {
-          store.clear("policySources");
           store.clear("entitySchemas");
           throw error;
         }
       });
       if (!result.ok && !cachesCleared) {
-        store.clear("policySources");
         store.clear("entitySchemas");
       }
       return result;
     }
     catch (error) {
-      store.clear("policySources");
       store.clear("entitySchemas");
       throw error;
     }

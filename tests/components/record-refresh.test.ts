@@ -38,7 +38,7 @@ describe(CaslPlayground.name + " record refresh", () => {
     const requests: string[] = [];
     const fetch = vi.spyOn(Client.prototype, "fetch").mockImplementation(async (_, draft) => {
       requests.push(`${draft.method} ${draft.path}`);
-      if (draft.method === "DELETE" && draft.path === "/ability") {
+      if (draft.method === "PUT" && draft.path === "/ability") {
         policy = { source: defaultSource, isDefault: true, rules: [{ action: "manage", subject: "Project" }] };
         return new Response(null, { status: 204 });
       }
@@ -92,7 +92,7 @@ describe(CaslPlayground.name + " record refresh", () => {
       expect(authorization.source).toBe(defaultSource);
       expect(notifications.querySelector("[role=alert]")).toBeNull();
       expect(app.view?.ability.can("read", "Project")).toBe(true);
-      expect(requests).toContain("DELETE /ability");
+      expect(requests).toContain("PUT /ability");
       expect(requests.filter(request => request === "GET /entities/projects")).toHaveLength(1);
     }
     finally {

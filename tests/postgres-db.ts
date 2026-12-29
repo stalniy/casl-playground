@@ -8,7 +8,6 @@ import { SessionStore } from "../src/api/infra/SessionStore";
 export function createEntitySchemaService(
   db: DbAdapter,
   store = new SessionStore<SessionStoreValues>({
-    policySources: 1,
     abilityFactories: 1,
     entitySchemas: 1,
   }),

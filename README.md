@@ -61,7 +61,7 @@ The default API base is `/api/casl-playground`. Requests carry `x-playground-ses
 | PUT | `/entities/:entity` | Atomically save a parent and explicit embedded operations |
 | PATCH | `/entities/:entity/:key/relations/:child/:fk` | Atomically assign inverse children |
 | GET | `/users` | Acting identity directory |
-| GET, PUT, DELETE | `/ability` | Read, save, or restore a policy |
+| GET, PUT | `/ability` | Read or save a policy; send `{"source": null}` to restore the default |
 | POST | `/reset-all` | Reset the session’s shared database and all policies |
 | GET | `/database` | Download a PostgreSQL SQL dump |
 

@@ -71,7 +71,6 @@ export class EntitySchemaService {
     const validated = await initializeSchema(this.#db, sql, seeds);
     if (!validated.ok) return validated;
     await policies.restore(savedPolicies);
-    this.#store.clear("policySources");
     this.#store.delete("entitySchemas", "active");
     return validated;
   }
