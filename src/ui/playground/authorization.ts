@@ -20,7 +20,7 @@ export interface AuthorizationEditorView extends EntitySchema {
   source: string;
   draft: string;
   theme: Theme;
-  edited: boolean;
+  isDefault: boolean;
   status: string;
   error: string;
   saving: boolean;
@@ -100,7 +100,7 @@ export class Authorization extends LitElement {
     return this.#drafts.restoreState;
   }
 
-  load(scope: string, policy: Pick<AbilityDefinition, "source" | "edited" | "rulesEvaluationError">) {
+  load(scope: string, policy: Pick<AbilityDefinition, "source" | "isDefault" | "rulesEvaluationError">) {
     this.#drafts.load(scope, policy);
     this.#changed();
   }

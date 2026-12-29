@@ -7,7 +7,7 @@ import { respondWithResult } from "../responseUtils";
 
 export function registerGetAbility(app: Api, use: UseAuthorizedSession) {
   app.get("/ability", respondWithResult(c => use(c, (di) => {
-    const { source, edited } = di.effectivePolicy;
+    const { source, isDefault } = di.effectivePolicy;
     let rulesEvaluationError: string | undefined;
     let ability: AnyAbility | undefined;
     try {
@@ -19,7 +19,7 @@ export function registerGetAbility(app: Api, use: UseAuthorizedSession) {
     }
     return success<AbilityDefinition>({
       source,
-      edited,
+      isDefault,
       rules: ability.rules,
       rulesEvaluationError,
     });

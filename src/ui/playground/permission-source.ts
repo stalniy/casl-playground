@@ -65,7 +65,7 @@ export class PermissionSource extends LitElement {
                 @click=${view.save}
               >Save &amp; apply</button>`
             : nothing}
-          ${view.edited
+          ${!view.isDefault
             ? html`
               <button
                 class="btn"

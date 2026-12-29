@@ -49,7 +49,7 @@ describe(Authorization.name, () => {
     await expect.poll(() => applied.mock.calls.length).toBe(1);
     expect(request).toHaveBeenCalledOnce();
     expect(state.element.busy).toBe(true);
-    state.element.load("first", { source: editedSource, edited: true });
+    state.element.load("first", { source: editedSource, isDefault: false });
     refresh.resolve();
     await expect.poll(() => state.element.busy).toBe(false);
     expect(state.element.dirty).toBe(false);
@@ -141,14 +141,14 @@ describe(Authorization.name, () => {
     expect(editor.value).toBe(defaultSource);
     expect(editor.applied).toBe(defaultSource);
     await expect.element(button).not.toBeInTheDocument();
-    state.element.load("first", { source: "saved policy", edited: true });
+    state.element.load("first", { source: "saved policy", isDefault: false });
     const restore = vi.fn();
     state.screen.container.addEventListener("authorization-restore", restore);
     await button.click();
     expect(restore).toHaveBeenCalledOnce();
     await state.screen.getByRole("button", { name: "Cancel" }).click();
     expect(editor.value).toBe("saved policy");
-    state.element.load("first", { source: defaultSource, edited: false });
+    state.element.load("first", { source: defaultSource, isDefault: true });
     await expect.element(button).not.toBeInTheDocument();
     expect(editor.value).toBe(defaultSource);
   });
@@ -169,7 +169,7 @@ async function setup() {
   } satisfies AuthorizationView}></casl-authorization>`);
   const element = screen.container.querySelector("casl-authorization")!;
   await element.updateComplete;
-  element.load("first", { source: defaultSource, edited: false });
+  element.load("first", { source: defaultSource, isDefault: true });
   await element.updateComplete;
   return {
     screen,
