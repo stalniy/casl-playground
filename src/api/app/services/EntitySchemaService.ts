@@ -64,13 +64,15 @@ export class EntitySchemaService {
     });
   }
 
-  async applySchema(sql: string, seeds: EntitySchemaSeeds, preservePolicies = true) {
-    await this.#db.getRepository("EntitySchema").resetSchema();
-    const validated = await initializeSchema(this.#db, sql, seeds);
-    if (!validated.ok) return validated;
-    if (!preservePolicies) await this.#db.getRepository("Policy").clear();
-    this.#store.delete("entitySchemas", "active");
-    return validated;
+  applySchema(sql: string, seeds: EntitySchemaSeeds, preservePolicies = true) {
+    return this.#db.transaction(async (tx) => {
+      await tx.getRepository("EntitySchema").resetSchema();
+      const validated = await initializeSchema(tx, sql, seeds);
+      if (!validated.ok) return validated;
+      if (!preservePolicies) await tx.getRepository("Policy").clear();
+      this.#store.delete("entitySchemas", "active");
+      return validated;
+    });
   }
 }
 

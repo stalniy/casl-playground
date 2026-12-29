@@ -1,7 +1,8 @@
 import { resultValue } from "./result-value";
 import { describe, expect, it, vi } from "vitest";
 import { openTemporaryDatabase } from "../src/api/infra/db/createDbAdapter";
-import { createEntitySchemaService } from "./postgres-db";
+import type { EntitySchemaSeeds } from "../src/api/infra/repositories/EntitySchemaRepository";
+import { createEntitySchemaService, createPostgresDb } from "./postgres-db";
 import { SessionService } from "../src/api/app/services/SessionService";
 import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
 import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
@@ -97,8 +98,11 @@ describe("Session persistence", () => {
   });
 
   it("rebuilds the existing database between requests and preserves saved policies", async () => {
-    const open = vi.fn(openTemporaryDatabase);
+    await using connection = await openTemporaryDatabase();
+    const open = vi.fn(async () => connection);
     const sessions = new SessionService(open);
+    const readSchema = () => sessions.useResult("test", ({ db, store }) =>
+      createEntitySchemaService(db, store).get());
     let release!: () => void;
     let started!: () => void;
     const paused = new Promise<void>((resolve) => {
@@ -110,6 +114,10 @@ describe("Session persistence", () => {
     const operations: Promise<unknown>[] = [];
     try {
       expect(await name(sessions)).toBe("Atlas API");
+      const schemaService = resultValue(await sessions.useResult("test", async ({ db, store }) => {
+        await createEntitySchemaService(db, store).load();
+        return success(createEntitySchemaService(connection, store));
+      }));
       const previous = sessions.useResult("test", async ({ db }) => {
         await db.exec("CREATE SCHEMA playground; CREATE TABLE playground.notes (body TEXT)");
         await db.getRepository("Policy").save("abac", "saved before application");
@@ -123,19 +131,24 @@ describe("Session persistence", () => {
         ...defaultSeeds,
         projects: defaultSeeds.projects.map(row => ({ ...row, name: "Applied" })),
       };
-      const applied = sessions.useResult("test", ({ db, store }) =>
-        createEntitySchemaService(db, store).applySchema(DEFAULT_SCHEMA_SQL, seeds));
-      const read = name(sessions);
+      const sql = `${DEFAULT_SCHEMA_SQL}\nCREATE TABLE notes (code text primary key);`;
+      const applied = schemaService.applySchema(sql, seeds);
+      const read = readSchema();
       operations.push(applied, read);
       release();
-      const [previousResult, appliedResult, projectName] = await Promise.all([
+      const [previousResult, appliedResult, appliedSchema] = await Promise.all([
         previous,
         applied,
         read,
       ]);
       resultValue(previousResult);
       resultValue(appliedResult);
-      expect(projectName).toBe("Applied");
+      expect(resultValue(appliedSchema)).toMatchObject({
+        sql,
+        seeds: JSON.stringify(seeds),
+        entities: expect.arrayContaining([expect.objectContaining({ name: "Note" })]),
+      });
+      expect(await name(sessions)).toBe("Applied");
       expect(open).toHaveBeenCalledTimes(1);
       const savedPolicies = resultValue(await sessions.useResult("test", async ({ db }) =>
         success(await db.query(`SELECT source FROM "casl-playground".playground_policy WHERE source IS NOT NULL`))));
@@ -143,8 +156,17 @@ describe("Session persistence", () => {
       const obsoleteSchema = resultValue(await sessions.useResult("test", async ({ db }) =>
         success(await db.query("SELECT to_regnamespace('playground') AS schema"))));
       expect(obsoleteSchema.rows).toEqual([{ schema: null }]);
-      resultValue(await sessions.useResult("test", ({ db, store }) =>
-        createEntitySchemaService(db, store).applySchema(DEFAULT_SCHEMA_SQL, defaultSeeds, false)));
+      const reset = schemaService.applySchema(DEFAULT_SCHEMA_SQL, defaultSeeds, false);
+      const readAfterReset = readSchema();
+      operations.push(reset, readAfterReset);
+      const [resetResult, resetSchema] = await Promise.all([reset, readAfterReset]);
+      resultValue(resetResult);
+      const restored = resultValue(resetSchema);
+      expect(restored).toMatchObject({
+        sql: DEFAULT_SCHEMA_SQL,
+        seeds: JSON.stringify(defaultSeeds),
+      });
+      expect(restored.entities.map(entity => entity.name)).not.toContain("Note");
       expect(open).toHaveBeenCalledTimes(1);
       expect(await name(sessions)).toBe("Atlas API");
       const resetPolicies = resultValue(await sessions.useResult("test", async ({ db }) =>
@@ -156,6 +178,41 @@ describe("Session persistence", () => {
       await Promise.allSettled(operations);
       await sessions.close();
     }
+  });
+
+  it.each<{ phase: string; sql: string; seeds: EntitySchemaSeeds; message: string }>([
+    { phase: "rebuild", sql: "CREATE TABLE bad (", seeds: {}, message: "syntax error" },
+    {
+      phase: "validation",
+      sql: "CREATE TABLE notes (code text primary key)",
+      seeds: {},
+      message: "Provide at least one User",
+    },
+    {
+      phase: "commit",
+      sql: `CREATE TABLE notes (
+        code text primary key,
+        author text REFERENCES users(id) DEFERRABLE INITIALLY DEFERRED
+      );`,
+      seeds: { users: defaultSeeds.users, notes: [{ code: "example", author: "missing" }] },
+      message: "foreign key constraint",
+    },
+  ])("restores the previous state after a standalone failure during $phase", async (testCase) => {
+    const { sql, seeds, message } = testCase;
+    await using db = resultValue(await createPostgresDb(DEFAULT_SCHEMA_SQL, defaultSeeds));
+    const schemaService = createEntitySchemaService(db);
+    const originalSchema = resultValue(await schemaService.get());
+    await db.query("UPDATE projects SET name = 'Saved edit' WHERE id = 'atlas'");
+    await db.getRepository("Policy").save("abac", "saved policy");
+
+    await expect(schemaService.applySchema(sql, seeds, false)).resolves.toMatchObject({
+      ok: false,
+      error: { message: expect.stringContaining(message) },
+    });
+
+    expect(resultValue(await schemaService.get())).toEqual(originalSchema);
+    expect((await db.query("SELECT name FROM projects WHERE id = 'atlas'")).rows).toEqual([{ name: "Saved edit" }]);
+    expect(await db.getRepository("Policy").findSource("abac")).toBe("saved policy");
   });
 
   it("reopens previously published databases and applies changes in place", async () => {
@@ -246,6 +303,8 @@ describe("Session persistence", () => {
       resultValue(await sessions.useResult("test", ({ db, store }) =>
         createEntitySchemaService(db, store).validateSchema(DEFAULT_SCHEMA_SQL, seeds)));
       expect(await name(sessions)).toBe("Atlas API");
+      resultValue(await sessions.useResult("test", async ({ db }) =>
+        success(await db.getRepository("Policy").save("abac", "saved policy"))));
       resultValue(await sessions.useResult("test", ({ db, store }) =>
         createEntitySchemaService(db, store).applySchema(DEFAULT_SCHEMA_SQL, seeds)));
       expect(await name(sessions)).toBe("Applied");
@@ -255,13 +314,18 @@ describe("Session persistence", () => {
       expect(await name(sessions)).toBe("Applied");
       const restarted = await storage.reload();
       expect(await name(restarted)).toBe("Applied");
+      expect(resultValue(await restarted.useResult("test", async ({ db }) =>
+        success(await db.getRepository("Policy").findSource("abac"))))).toBe("saved policy");
       resultValue(await restarted.useResult("unrelated", ({ db, store }) =>
         createEntitySchemaService(db, store).applySchema(DEFAULT_SCHEMA_SQL, seeds)));
       resultValue(await restarted.useResult("test", ({ db, store }) =>
         createEntitySchemaService(db, store).applySchema(DEFAULT_SCHEMA_SQL, defaultSeeds, false)));
       expect(await name(restarted)).toBe("Atlas API");
       expect(await name(restarted, "unrelated")).toBe("Applied");
-      expect(await name(await storage.reload())).toBe("Atlas API");
+      const reopened = await storage.reload();
+      expect(await name(reopened)).toBe("Atlas API");
+      expect(resultValue(await reopened.useResult("test", async ({ db }) =>
+        success(await db.getRepository("Policy").findSource("abac"))))).toBeNull();
     }
     finally {
       await storage.close();
