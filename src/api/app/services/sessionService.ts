@@ -14,10 +14,15 @@ export interface SessionScope {
 type SessionWork<T> = (scope: SessionScope) => Promise<Result<T, DomainError>>;
 type OpenSession = SessionScope & { db: DbConnection };
 
+const CACHE_RETENTION_CONFIG = {
+  policySources: scenarios.length,
+  abilityFactories: scenarios.length * 3,
+  entitySchemas: 1,
+};
+
 export class SessionService {
   readonly #openDatabases = new Map<string, Promise<OpenSession>>();
   readonly #failedPersistence = new Set<string>();
-  readonly #operations = new Set<Promise<unknown>>();
   readonly #openDb: typeof openDatabase;
   #closing?: Promise<void>;
 
@@ -30,7 +35,7 @@ export class SessionService {
     try {
       const initialized = await db.transaction(async (tx) => {
         const repository = tx.getRepository("EntitySchema");
-        if (await repository.schemaExists() || await repository.migrateLegacySchemaMetadata()) {
+        if (await repository.schemaExists()) {
           return success(undefined);
         }
         return repository.initializeEntitySchema(DEFAULT_SCHEMA_SQL, defaultSeeds);
@@ -59,11 +64,7 @@ export class SessionService {
 
       return {
         db,
-        store: new SessionStore<SessionStoreValues>({
-          policySources: scenarios.length,
-          abilityFactories: scenarios.length * 3,
-          entitySchemas: 1,
-        }),
+        store: new SessionStore<SessionStoreValues>(CACHE_RETENTION_CONFIG),
       };
     }
     catch (error) {
@@ -90,22 +91,10 @@ export class SessionService {
     await this.#get(session);
   }
 
-  #track<T>(operation: Promise<T>) {
-    this.#operations.add(operation);
-    return operation.finally(() => this.#operations.delete(operation));
-  }
-
-  useResult<T>(
+  async useResult<T>(
     session: string,
     work: SessionWork<T>,
   ): Promise<Result<T, DomainError>> {
-    return this.#track(this.#use(session, work));
-  }
-
-  async #use<T>(
-    session: string,
-    work: SessionWork<T>,
-  ) {
     const { db, store } = await this.#get(session);
     let cachesCleared = false;
     try {
@@ -150,7 +139,6 @@ export class SessionService {
   }
 
   async #close() {
-    await Promise.allSettled(this.#operations);
     await Promise.allSettled(this.#openDatabases.values());
     const closed = await Promise.allSettled([...this.#openDatabases].map(async ([id, opening]) => {
       const session = await opening;

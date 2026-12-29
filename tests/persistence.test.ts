@@ -38,30 +38,32 @@ describe("Session persistence", () => {
   it("opens one database for concurrent requests and serializes whole transactions", async () => {
     const open = vi.fn(openTemporaryDatabase);
     const sessions = new SessionService(open);
+    let release!: () => void;
+    let started!: () => void;
+    const paused = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const inserting = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const warmup = sessions.warmup("test");
+    const first = sessions.useResult("test", async ({ db }) => {
+      await db.query("INSERT INTO workspaces VALUES ('first', 'first', 'tenant-1')");
+      started();
+      await paused;
+      return success(undefined);
+    });
+    const second = sessions.useResult("test", async ({ db }) => {
+      expect((await db.query("SELECT id FROM workspaces WHERE id = 'first'")).rows).toEqual([{ id: "first" }]);
+      await db.query("INSERT INTO workspaces VALUES ('second', 'second', 'tenant-1')");
+      return success(undefined);
+    });
+    const operations = [warmup, first, second] as const;
     try {
-      let release!: () => void;
-      let started!: () => void;
-      const paused = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      const inserting = new Promise<void>((resolve) => {
-        started = resolve;
-      });
-      const warmup = sessions.warmup("test");
-      const first = sessions.useResult("test", async ({ db }) => {
-        await db.query("INSERT INTO workspaces VALUES ('first', 'first', 'tenant-1')");
-        started();
-        await paused;
-        return success(undefined);
-      });
-      const second = sessions.useResult("test", async ({ db }) => {
-        expect((await db.query("SELECT id FROM workspaces WHERE id = 'first'")).rows).toEqual([{ id: "first" }]);
-        await db.query("INSERT INTO workspaces VALUES ('second', 'second', 'tenant-1')");
-        return success(undefined);
-      });
-      await inserting;
-      release();
-      const [, firstResult, secondResult] = await Promise.all([warmup, first, second]);
+      const [, firstResult, secondResult] = await Promise.all([
+        ...operations,
+        inserting.then(release),
+      ]);
       resultValue(firstResult);
       resultValue(secondResult);
       expect(open).toHaveBeenCalledTimes(1);
@@ -70,6 +72,8 @@ describe("Session persistence", () => {
       expect(rows).toEqual([{ id: "first" }, { id: "second" }]);
     }
     finally {
+      release();
+      await Promise.allSettled(operations);
       await sessions.close();
     }
   });
@@ -99,6 +103,7 @@ describe("Session persistence", () => {
     const writing = new Promise<void>((resolve) => {
       started = resolve;
     });
+    const operations: Promise<unknown>[] = [];
     try {
       expect(await name(sessions)).toBe("Atlas API");
       const previous = sessions.useResult("test", async ({ db }) => {
@@ -108,7 +113,8 @@ describe("Session persistence", () => {
         await paused;
         return success(undefined);
       });
-      await writing;
+      operations.push(previous);
+      await Promise.race([writing, previous]);
       const seeds = {
         ...defaultSeeds,
         projects: defaultSeeds.projects.map(row => ({ ...row, name: "Applied" })),
@@ -116,10 +122,16 @@ describe("Session persistence", () => {
       const applied = sessions.useResult("test", ({ db, store }) =>
         createEntitySchemaService(db, store).applySchema(DEFAULT_SCHEMA_SQL, seeds));
       const read = name(sessions);
+      operations.push(applied, read);
       release();
-      resultValue(await previous);
-      resultValue(await applied);
-      expect(await read).toBe("Applied");
+      const [previousResult, appliedResult, projectName] = await Promise.all([
+        previous,
+        applied,
+        read,
+      ]);
+      resultValue(previousResult);
+      resultValue(appliedResult);
+      expect(projectName).toBe("Applied");
       expect(open).toHaveBeenCalledTimes(1);
       const savedPolicies = resultValue(await sessions.useResult("test", async ({ db }) =>
         success(await db.query("SELECT source FROM playground_policy"))));
@@ -137,6 +149,7 @@ describe("Session persistence", () => {
     }
     finally {
       release();
+      await Promise.allSettled(operations);
       await sessions.close();
     }
   });
@@ -145,15 +158,11 @@ describe("Session persistence", () => {
     const storage = persistentSessions();
     try {
       resultValue(await storage.sessions.useResult("test", async ({ db }) => success(await db.exec(`
-        ALTER TABLE playground_entity_schema RENAME TO playground_model;
-        ALTER TABLE playground_model ADD COLUMN active_database TEXT;
-        UPDATE playground_model SET active_database = 'test.saved';
+        ALTER TABLE playground_entity_schema ADD COLUMN active_database TEXT;
+        UPDATE playground_entity_schema SET active_database = 'test.saved';
       `))));
       resultValue(await storage.sessions.useResult("test.saved", async ({ db }) =>
-        success(await db.exec(`
-          UPDATE projects SET name = 'Saved edit' WHERE id = 'atlas';
-          ALTER TABLE playground_entity_schema RENAME TO playground_model;
-        `))));
+        success(await db.exec("UPDATE projects SET name = 'Saved edit' WHERE id = 'atlas'"))));
       const sessions = await storage.reload();
       expect(await name(sessions)).toBe("Saved edit");
 
@@ -173,7 +182,7 @@ describe("Session persistence", () => {
     }
   });
 
-  it("migrates existing entity schema metadata and preserves records and policies", async () => {
+  it("preserves entity schema metadata, records, and policies on reload", async () => {
     await using storage = persistentSessions();
     const seeds = {
       ...defaultSeeds,
@@ -185,7 +194,6 @@ describe("Session persistence", () => {
     resultValue(await storage.sessions.useResult("test", async ({ db }) => success(await db.exec(`
       INSERT INTO notes VALUES ('saved');
       INSERT INTO playground_policy VALUES ('abac', 'saved policy');
-      ALTER TABLE playground_entity_schema RENAME TO playground_model;
     `))));
 
     const sessions = await storage.reload();
@@ -199,9 +207,6 @@ describe("Session persistence", () => {
     const policies = resultValue(await sessions.useResult("test", async ({ db }) =>
       success(await db.query("SELECT source FROM playground_policy"))));
     expect(policies.rows).toEqual([{ source: "saved policy" }]);
-    const legacyTable = resultValue(await sessions.useResult("test", async ({ db }) =>
-      success(await db.query("SELECT to_regclass('public.playground_model') AS legacy"))));
-    expect(legacyTable.rows).toEqual([{ legacy: null }]);
     expect(await name(await storage.reload())).toBe("Applied");
   });
 

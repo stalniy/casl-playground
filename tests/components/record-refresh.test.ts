@@ -34,12 +34,12 @@ describe(CaslPlayground.name + " record refresh", () => {
     };
     const source = "export function defineAbility() { throw new Error('Evaluation failed'); }";
     const defaultSource = "export function defineAbility() {}";
-    let policy: AbilityDefinition = { source, edited: true, rules: [], rulesEvaluationError: "Evaluation failed" };
+    let policy: AbilityDefinition = { source, isDefault: false, rules: [], rulesEvaluationError: "Evaluation failed" };
     const requests: string[] = [];
     const fetch = vi.spyOn(Client.prototype, "fetch").mockImplementation(async (_, draft) => {
       requests.push(`${draft.method} ${draft.path}`);
       if (draft.method === "DELETE" && draft.path === "/ability") {
-        policy = { source: defaultSource, edited: false, rules: [{ action: "manage", subject: "Project" }] };
+        policy = { source: defaultSource, isDefault: true, rules: [{ action: "manage", subject: "Project" }] };
         return new Response(null, { status: 204 });
       }
       switch (draft.path) {
@@ -139,7 +139,7 @@ describe(CaslPlayground.name + " record refresh", () => {
         });
         case "/ability": return Response.json({
           source: "",
-          edited: false,
+          isDefault: true,
           rules: [{ action: "manage", subject: "Project" }],
         });
         case "/entities/projects":

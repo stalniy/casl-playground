@@ -38,18 +38,20 @@ const keySchema = z.string().transform((raw) => {
 
 export function registerEntities(app: Api, useAuthorized: UseAuthorizedSession) {
   app.put("/entities/:entity", respondWithResult(async (c: ApiContext<"/entities/:entity">) => {
-    const input = await body(c, recordDraft);
-    if (!input.ok) return input;
-    const draft = input.value;
+    const inputValidation = await body(c, recordDraft);
+    if (!inputValidation.ok) return inputValidation;
+    const input = inputValidation.value;
+
     return useAuthorized(c, async ({ entities, actor }) => {
       const name = c.req.param("entity");
-      if (draft.action === "update") {
-        const current = await entities.get(actor, name, draft.key);
+      if (input.action === "update") {
+        const current = await entities.get(actor, name, input.key);
         if (!current.ok) return current;
       }
-      const saved = await entities.save(actor, name, draft);
-      if (!saved.ok) return saved;
-      const key = recordKey(saved.value.type.metadata, saved.value.props) as Row;
+      const savedResult = await entities.save(actor, name, input);
+      if (!savedResult.ok) return savedResult;
+
+      const key = recordKey(savedResult.value.type.metadata, savedResult.value.props) as Row;
       const readBack = await entities.get(actor, name, key);
       if (!readBack.ok) return readBack;
       return success(readableRecord(readBack.value));

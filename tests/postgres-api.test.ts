@@ -94,7 +94,7 @@ describe("PostgreSQL API", () => {
     expect(ability.status).toBe(200);
     expect(await ability.json()).toEqual({
       source,
-      edited: true,
+      isDefault: false,
       rules: [],
       rulesEvaluationError: error,
     });
@@ -110,7 +110,7 @@ describe("PostgreSQL API", () => {
     expect(recovered.status).toBe(200);
     expect(await recovered.json()).toEqual({
       source: replacement,
-      edited: true,
+      isDefault: false,
       rules: expect.any(Array),
     });
   });
@@ -151,7 +151,7 @@ describe("PostgreSQL API", () => {
     expect(restored.status).toBe(200);
     expect(await restored.json()).toEqual({
       source: defaultAbilitySource("abac"),
-      edited: false,
+      isDefault: true,
       rules: expect.any(Array),
     });
   });

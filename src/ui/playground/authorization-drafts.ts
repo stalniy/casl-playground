@@ -18,7 +18,7 @@ interface Host {
 }
 
 export class AuthorizationDrafts {
-  #policy?: Pick<AbilityDefinition, "source" | "edited" | "rulesEvaluationError">;
+  #policy?: Pick<AbilityDefinition, "source" | "isDefault" | "rulesEvaluationError">;
   #policyContext = "";
   #draftContext = "";
   #draft = "";
@@ -47,7 +47,7 @@ export class AuthorizationDrafts {
     return { busy: this.busy && this.#restoring, error: this.#restoreError };
   }
 
-  load(scope: string, policy: Pick<AbilityDefinition, "source" | "edited" | "rulesEvaluationError">) {
+  load(scope: string, policy: Pick<AbilityDefinition, "source" | "isDefault" | "rulesEvaluationError">) {
     this.#policyContext = scope;
     this.#policy = policy;
     if (this.#draftContext !== scope || !this.dirty) this.#draft = policy.source;
@@ -77,7 +77,7 @@ export class AuthorizationDrafts {
         presentation.restore();
       },
       draft: this.#draftContext === scope ? this.#draft : source,
-      edited: this.#policyContext === scope && !!this.#policy?.edited,
+      isDefault: this.#policyContext !== scope || this.#policy?.isDefault !== false,
       status: this.#status,
       error: this.#error,
       saving: this.busy && !this.#restoring,

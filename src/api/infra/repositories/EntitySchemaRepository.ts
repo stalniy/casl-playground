@@ -24,15 +24,6 @@ export class EntitySchemaRepository {
     return rows[0].initialized;
   }
 
-  async migrateLegacySchemaMetadata() {
-    const { rows } = await this.#db.query<{ initialized: boolean }>(
-      "SELECT to_regclass('public.playground_model') IS NOT NULL AS initialized",
-    );
-    if (!rows[0].initialized) return false;
-    await this.#db.exec("ALTER TABLE public.playground_model RENAME TO playground_entity_schema");
-    return true;
-  }
-
   async getEntitySchemaMetadata() {
     const { rows } = await this.#db.query<{ sql: string; seeds: string }>(
       "SELECT sql, seeds FROM playground_entity_schema WHERE id = 1",

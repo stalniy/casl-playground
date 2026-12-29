@@ -22,7 +22,7 @@ describe(PolicyService.name, () => {
     );
     expect(first).toEqual({
       source: defaultAbilitySource("abac"),
-      edited: false,
+      isDefault: true,
       createAbility: expect.any(Function),
     });
     expect(second.createAbility).toBe(first.createAbility);
@@ -50,7 +50,7 @@ describe(PolicyService.name, () => {
       ["abac"],
     );
     expect(findSource).toHaveBeenCalledExactlyOnceWith("abac");
-    expect(restored).toMatchObject({ source: defaultAbilitySource("abac"), edited: false });
+    expect(restored).toMatchObject({ source: defaultAbilitySource("abac"), isDefault: true });
     expect(unchanged).toEqual(rbac);
     expect(unchanged.createAbility).toBe(abac.createAbility);
   });

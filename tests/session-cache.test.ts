@@ -44,7 +44,7 @@ describe("Session policy caching", () => {
     expect(compile).toHaveBeenCalledExactlyOnceWith(source);
     compile.mockClear();
     const updated = await request("/ability");
-    expect(await updated.response.json()).toMatchObject({ source, edited: true });
+    expect(await updated.response.json()).toMatchObject({ source, isDefault: false });
     expect(JSON.stringify(updated.trace.sql)).toContain("playground_policy");
     const warm = await request("/entities/Project", { identity: "noah" });
     expect(JSON.stringify(warm.trace.sql)).not.toContain("playground_policy");
@@ -66,23 +66,23 @@ describe("Session policy caching", () => {
     compile.mockClear();
     expect(await (await request("/ability")).response.json()).toMatchObject({
       source: replacement,
-      edited: true,
+      isDefault: false,
     });
 
     await request("/ability", { method: "DELETE", status: 204 });
     expect(await (await request("/ability")).response.json()).toMatchObject({
       source: defaultAbilitySource("abac"),
-      edited: false,
+      isDefault: true,
     });
     await request("/ability", { method: "PUT", data: { source } });
-    expect(await (await request("/ability")).response.json()).toMatchObject({ source, edited: true });
+    expect(await (await request("/ability")).response.json()).toMatchObject({ source, isDefault: false });
     resultValue(await sessions.useResult("cache", ({ db, store }) =>
       createEntitySchemaService(db, store).applySchema(DEFAULT_SCHEMA_SQL, defaultSeeds)));
-    expect(await (await request("/ability")).response.json()).toMatchObject({ source, edited: true });
+    expect(await (await request("/ability")).response.json()).toMatchObject({ source, isDefault: false });
     await request("/reset-all", { method: "POST", status: 204 });
     expect(await (await request("/ability")).response.json()).toMatchObject({
       source: defaultAbilitySource("abac"),
-      edited: false,
+      isDefault: true,
     });
     expect(compile).not.toHaveBeenCalled();
   }, 30000);
@@ -102,7 +102,7 @@ describe("Session policy caching", () => {
       return failure("invalid", "Roll back policy update");
     });
     expect(rolledBack.ok).toBe(false);
-    expect(await (await request("/ability")).response.json()).toMatchObject({ source, edited: true });
+    expect(await (await request("/ability")).response.json()).toMatchObject({ source, isDefault: false });
     expect(compile).toHaveBeenCalledExactlyOnceWith(replacement);
     compile.mockClear();
 
@@ -113,20 +113,20 @@ describe("Session policy caching", () => {
     const rolledBackDeletion = await sessions.useResult("cache", async ({ db, store }) => {
       const policy = new PolicyService(new PolicyRepository(db), store);
       await policy.clear("abac");
-      expect((await policy.load("abac")).edited).toBe(false);
+      expect((await policy.load("abac")).isDefault).toBe(true);
       return failure("invalid", "Roll back policy deletion");
     });
     expect(rolledBackDeletion.ok).toBe(false);
     expect(await (await request("/ability")).response.json()).toMatchObject({
       source: replacement,
-      edited: true,
+      isDefault: false,
     });
     expect(compile).toHaveBeenCalledExactlyOnceWith(defaultAbilitySource("abac"));
     compile.mockClear();
     await request("/ability", { method: "DELETE", status: 204 });
     expect(await (await request("/ability")).response.json()).toMatchObject({
       source: defaultAbilitySource("abac"),
-      edited: false,
+      isDefault: true,
     });
     expect(compile).not.toHaveBeenCalled();
   });

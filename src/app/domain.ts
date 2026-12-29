@@ -25,7 +25,7 @@ export interface UserDirectory {
 
 export interface AbilityDefinition {
   source: string;
-  edited: boolean;
+  isDefault: boolean;
   rules: RawRuleOf<AnyAbility>[];
   rulesEvaluationError?: string;
 }

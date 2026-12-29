@@ -26,7 +26,7 @@ export class PolicyService {
     const source = savedSource ?? getDefaultAbilitySource(scenarioId);
     return {
       source,
-      edited: savedSource !== null,
+      isDefault: savedSource === null,
       createAbility: this.#factoryFor(source),
     };
   }

@@ -11,20 +11,20 @@ describe(AuthorizationDrafts.name, () => {
     expect(state.view()).toMatchObject({
       source: state.defaults,
       draft: state.defaults,
-      edited: false,
+      isDefault: true,
     });
     state.view().updateDraft("unsaved policy");
-    state.drafts.load("first", { source: "external policy", edited: true });
-    expect(state.view()).toMatchObject({ draft: "unsaved policy", source: "external policy", edited: true });
+    state.drafts.load("first", { source: "external policy", isDefault: false });
+    expect(state.view()).toMatchObject({ draft: "unsaved policy", source: "external policy", isDefault: false });
     expect(state.drafts.dirty).toBe(true);
     state.view().discard();
     expect(state.drafts.dirty).toBe(false);
-    state.drafts.load("first", { source: "new policy", edited: true });
+    state.drafts.load("first", { source: "new policy", isDefault: false });
     expect(state.view().draft).toBe("new policy");
     state.select("second");
     expect(state.drafts.source).toBeNull();
-    expect(state.view()).toMatchObject({ source: "", draft: "", edited: false });
-    state.drafts.load("second", { source: state.defaults, edited: false });
+    expect(state.view()).toMatchObject({ source: "", draft: "", isDefault: true });
+    state.drafts.load("second", { source: state.defaults, isDefault: true });
     expect(state.drafts.dirty).toBe(false);
   });
 
@@ -60,13 +60,13 @@ describe(AuthorizationDrafts.name, () => {
     const state = setup();
     state.view().updateDraft("broken policy");
     state.applied.mockImplementationOnce(async () => {
-      state.drafts.load("first", { source: "broken policy", edited: true, rulesEvaluationError: "Evaluation failed" });
+      state.drafts.load("first", { source: "broken policy", isDefault: false, rulesEvaluationError: "Evaluation failed" });
     });
     await state.view().save();
     expect(state.view()).toMatchObject({
       source: "broken policy",
       draft: "broken policy",
-      edited: true,
+      isDefault: false,
       status: "Ability source saved.",
     });
     expect(state.drafts.dirty).toBe(false);
@@ -79,7 +79,7 @@ describe(AuthorizationDrafts.name, () => {
       state.drafts.cancel();
       state.drafts.invalidate();
       state.select("second");
-      state.drafts.load("second", { source: "second policy", edited: true });
+      state.drafts.load("second", { source: "second policy", isDefault: false });
       return Response.json({});
     });
     await state.view().save();
@@ -104,7 +104,7 @@ describe(AuthorizationDrafts.name, () => {
 
   it("restores the default policy and discards unsaved edits", async () => {
     const state = setup();
-    state.drafts.load("first", { source: "saved policy", edited: true });
+    state.drafts.load("first", { source: "saved policy", isDefault: false });
     state.view().updateDraft("unsaved policy");
     await state.drafts.restore();
     expect(state.request).toHaveBeenCalledExactlyOnceWith(
@@ -114,7 +114,7 @@ describe(AuthorizationDrafts.name, () => {
     expect(state.view()).toMatchObject({
       draft: state.defaults,
       source: state.defaults,
-      edited: false,
+      isDefault: true,
       status: "Default ability restored.",
     });
     expect(state.drafts.dirty).toBe(false);
@@ -128,7 +128,7 @@ describe(AuthorizationDrafts.name, () => {
       async () => Response.json({}),
     );
     const applied = vi.fn(async (_response: Response, restore: boolean) => {
-      drafts.load(scope, { source: restore ? defaults : "saved policy", edited: !restore });
+      drafts.load(scope, { source: restore ? defaults : "saved policy", isDefault: restore });
     });
     const drafts = new AuthorizationDrafts({
       scope: () => scope,
@@ -149,7 +149,7 @@ describe(AuthorizationDrafts.name, () => {
       restore: vi.fn(),
       inspect: vi.fn(),
     });
-    drafts.load(scope, { source: defaults, edited: false });
+    drafts.load(scope, { source: defaults, isDefault: true });
     return {
       drafts,
       request,
