@@ -51,8 +51,8 @@ export function createApi(basePath: string, sessions: SessionService) {
   registerListUsers(app, use);
   registerEntities(app, useAuthorized);
   registerGetSchema(app, use);
-  registerApplySchema(app, sessions);
-  registerGenerateSeeds(app, sessions);
+  registerApplySchema(app, use);
+  registerGenerateSeeds(app, use);
   registerResetEverything(app, use);
   registerGetDatabase(app, useAuthorized);
 

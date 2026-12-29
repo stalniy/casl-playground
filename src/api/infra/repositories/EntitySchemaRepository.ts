@@ -1,4 +1,5 @@
-import { quote, type DbAdapter } from "../db/createDbAdapter";
+import type { DbAdapter } from "../db/createDbAdapter";
+import { quote } from "../db/quote";
 import { DATABASE_INPUT_ERRORS, invalidDatabaseInput } from "../db/invalidDatabaseInput";
 import { DEFAULT_READONLY_SCHEMA_SQL } from "../seeds/defaultEntitySchema";
 import type { Column, EntityTypeMetadata, ForeignKey, Identity } from "../../../app/domain";
@@ -14,10 +15,6 @@ export class EntitySchemaRepository {
 
   constructor(db: DbAdapter) {
     this.#db = db;
-  }
-
-  fork(db: DbAdapter): EntitySchemaRepository {
-    return new EntitySchemaRepository(db);
   }
 
   async schemaExists() {
@@ -71,7 +68,7 @@ export class EntitySchemaRepository {
     return this.#db.transaction(async (tx) => {
       const initialized = await initializeSchema(tx, sql, seeds);
       if (!initialized.ok) return initialized;
-      return this.fork(tx).findEntitySchema();
+      return tx.getRepository("EntitySchema").findEntitySchema();
     });
   }
 

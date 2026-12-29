@@ -352,7 +352,7 @@ describe("Embedded save", () => {
       const entitySchemaService = createEntitySchemaService(recursive);
       const recursiveEntitySchema = await entitySchemaService.load();
       const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
-      const service = new EntityService(recursive.withTrace(trace), entitySchemaService, trace);
+      const service = new EntityService(recursive.withTrace(trace).getRepository("Entity"), entitySchemaService, trace);
       const actor: EntityActor = {
         identity: defaultSeeds.users[0],
         scenarioId: "rebac",
@@ -397,7 +397,7 @@ describe("Embedded save", () => {
         project_memberships: { $elemMatch: { userId: "alice", projectId: "atlas" } },
       } } });
       const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
-      const service = new EntityService(database.withTrace(trace), entitySchemaService, trace);
+      const service = new EntityService(database.withTrace(trace).getRepository("Entity"), entitySchemaService, trace);
       const actor: EntityActor = {
         identity: defaultSeeds.users[0],
         scenarioId: "rebac",
@@ -476,7 +476,7 @@ describe("Embedded save", () => {
         const builder = new AbilityBuilder(createMongoAbility);
         rules(builder);
         const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
-        const service = new EntityService(db.withTrace(trace), entitySchemaService, trace);
+        const service = new EntityService(db.withTrace(trace).getRepository("Entity"), entitySchemaService, trace);
         const actor: EntityActor = {
           identity: defaultSeeds.users[0],
           scenarioId: "rebac",

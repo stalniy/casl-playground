@@ -1,10 +1,10 @@
 import { z } from "zod";
-import type { SessionService } from "../../app/services/SessionService";
 import type { UseSession } from "../session";
 import type { Api } from "../context";
 import { body } from "../validation";
 import { respondWithResult } from "../respond-with-result";
 import { errorResponse } from "../error-response";
+import { success } from "../../domain/result";
 import { DEFAULT_SCHEMA_SQL } from "../../infra/seeds/defaultEntitySchema";
 import { defaultSeeds } from "../../infra/seeds/defaultSeeds";
 
@@ -12,7 +12,7 @@ const applySchemaInput = z.strictObject({
   sql: z.string().min(1).max(100_000),
   seeds: z.record(z.string(), z.array(z.record(z.string(), z.unknown()))),
 });
-export function registerApplySchema(app: Api, sessions: SessionService) {
+export function registerApplySchema(app: Api, use: UseSession) {
   for (const [path, method, save] of [
     ["/entity-schema/validate", "post", false],
     ["/entity-schema", "put", true],
@@ -21,22 +21,24 @@ export function registerApplySchema(app: Api, sessions: SessionService) {
       const draft = await body(c, applySchemaInput);
       if (!draft.ok) return draft;
       const { sql, seeds } = draft.value;
-      return save
-        ? sessions.useResult(c.get("session"), ({ entitySchemaService }) =>
-            entitySchemaService.applySchema(sql, seeds))
-        : sessions.use(c.get("session"), ({ entitySchemaService }) =>
-            entitySchemaService.validateDraft(sql, seeds));
+      if (save) {
+        return use(c, ({ entitySchemaService }) => entitySchemaService.applySchema(sql, seeds));
+      }
+      const result = await use(c, async ({ entitySchemaService }) =>
+        success(await entitySchemaService.validateSchema(sql, seeds)));
+      return result.ok ? result.value : result;
     }));
   }
 }
 
 const generateSeedsSchemaInput = applySchemaInput.pick({ sql: true });
-export function registerGenerateSeeds(app: Api, sessions: SessionService) {
+export function registerGenerateSeeds(app: Api, use: UseSession) {
   app.post("/entity-schema/generate-seeds", respondWithResult(async (c) => {
     const input = await body(c, generateSeedsSchemaInput);
     if (!input.ok) return input;
-    return sessions.use(c.get("session"), ({ entitySchemaService }) =>
-      entitySchemaService.generateSeeds(input.value.sql));
+    const result = await use(c, async ({ entitySchemaService }) =>
+      success(await entitySchemaService.generateSeeds(input.value.sql)));
+    return result.ok ? result.value : result;
   }));
 }
 

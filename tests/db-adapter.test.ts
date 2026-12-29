@@ -1,0 +1,68 @@
+import { describe, expect, expectTypeOf, it, vi } from "vitest";
+import type { ExecutionTrace } from "../src/api/app/trace";
+import { failure, success } from "../src/api/domain/result";
+import { createDbAdapter, openTemporaryDatabase } from "../src/api/infra/db/createDbAdapter";
+import * as usersModule from "../src/api/infra/repositories/UserRepository";
+
+describe(createDbAdapter.name, () => {
+  it("uses fixed repository keys and caches each repository on its adapter", async () => {
+    using constructUserRepository = vi.spyOn(usersModule, "UserRepository");
+    await using db = await openTemporaryDatabase();
+    expect(constructUserRepository).not.toHaveBeenCalled();
+    const users = db.getRepository("User");
+
+    expectTypeOf(users).toEqualTypeOf<usersModule.UserRepository>();
+    expectTypeOf<Parameters<typeof db.getRepository>[0]>()
+      .toEqualTypeOf<"Entity" | "EntitySchema" | "Policy" | "User">();
+    expect(db.getRepository("User")).toBe(users);
+    expect(constructUserRepository).toHaveBeenCalledExactlyOnceWith(db);
+  });
+
+  it("binds repositories to the transaction and trace of their adapter", async () => {
+    await using db = await openTemporaryDatabase();
+    await db.exec("CREATE TABLE playground_policy (scenario_id text PRIMARY KEY, source text)");
+    const policies = db.getRepository("Policy");
+    const trace: ExecutionTrace = { authorization: [], sql: [], steps: [] };
+
+    const result = await db.transaction(async (tx) => {
+      const txPolicies = tx.getRepository("Policy");
+      const traced = tx.withTrace(trace);
+      const tracedPolicies = traced.getRepository("Policy");
+      expect(txPolicies).not.toBe(policies);
+      expect(tracedPolicies).not.toBe(txPolicies);
+
+      await txPolicies.save("abac", "uncommitted source");
+      await traced.transaction(async (nested) => {
+        expect(nested.getRepository("Policy")).toBe(tracedPolicies);
+        expect(await tracedPolicies.findSource("abac")).toBe("uncommitted source");
+        return success(undefined);
+      });
+      return failure("invalid", "Discard changes");
+    });
+
+    expect(result.ok).toBe(false);
+    expect(await policies.findSource("abac")).toBeNull();
+    expect(trace.sql).toEqual([{
+      sql: "SELECT source FROM playground_policy WHERE scenario_id = $1",
+      params: ["abac"],
+    }]);
+  });
+
+  it("binds temporary repositories to an independent database", async () => {
+    await using db = await openTemporaryDatabase();
+    const policies = db.getRepository("Policy");
+
+    const result = await db.withTemporary(async (temporary) => {
+      await temporary.exec("CREATE TABLE playground_policy (scenario_id text PRIMARY KEY, source text)");
+      const temporaryPolicies = temporary.getRepository("Policy");
+      expect(temporaryPolicies).not.toBe(policies);
+      expect(temporary.getRepository("Policy")).toBe(temporaryPolicies);
+      await temporaryPolicies.save("abac", "temporary source");
+      return success(await temporaryPolicies.findSource("abac"));
+    });
+
+    expect(result).toEqual(success("temporary source"));
+    expect((await db.query("SELECT to_regclass('playground_policy') AS table")).rows)
+      .toEqual([{ table: null }]);
+  });
+});

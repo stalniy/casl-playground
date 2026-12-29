@@ -2,10 +2,9 @@ import type { AnyAbility } from "@casl/ability";
 import { failure, success } from "../../domain/result";
 import type { Action, EntityTypeMetadata, Identity, SaveEntityInstruction, Row, ScenarioId } from "../../../app/domain";
 import { ruleTarget } from "../../../app/inspectAbility";
-import { EntityRepository } from "../../infra/repositories/EntityRepository";
+import type { EntityRepository } from "../../infra/repositories/EntityRepository";
 import { traceAuthorization } from "../traceAuthorization";
 import type { ExecutionTrace } from "../trace";
-import type { DbAdapter } from "../../infra/db/createDbAdapter";
 import type { EntitySchemaService } from "./EntitySchemaService";
 
 import { hasRecordKey, type EntityType } from "../../domain/EntitySchema";
@@ -26,8 +25,12 @@ export class EntityService {
   readonly #entitySchemaService: EntitySchemaService;
   readonly #trace: ExecutionTrace;
 
-  constructor(db: DbAdapter, entitySchemaService: EntitySchemaService, trace: ExecutionTrace) {
-    this.#entityRepository = new EntityRepository(db);
+  constructor(
+    entityRepository: EntityRepository,
+    entitySchemaService: EntitySchemaService,
+    trace: ExecutionTrace,
+  ) {
+    this.#entityRepository = entityRepository;
     this.#entitySchemaService = entitySchemaService;
     this.#trace = trace;
   }

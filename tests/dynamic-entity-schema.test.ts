@@ -5,7 +5,7 @@ import { generateSeeds } from "../src/api/infra/seeds/generateSeeds";
 import { recordKey } from "../src/utils";
 import { SessionService } from "../src/api/app/services/SessionService";
 import { EntitySchemaRepository } from "../src/api/infra/repositories/EntitySchemaRepository";
-import { createPostgresDb } from "./postgres-db";
+import { createEntitySchemaService, createPostgresDb } from "./postgres-db";
 import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
 import { recordTitle } from "../src/ui/pm-app/record-title";
 
@@ -44,21 +44,21 @@ CREATE TABLE notes (code TEXT PRIMARY KEY, body TEXT NOT NULL);`;
   it("keeps the active database when schema or seeds fail to apply", async () => {
     await using fixture = setup(new SessionService());
     const { sessions } = fixture;
-    await sessions.use("dynamic", async () => undefined);
-    const before = resultValue(await sessions.use("dynamic", ({ entitySchemaRepository }) => entitySchemaRepository.findEntitySchema()));
+    const before = resultValue(await sessions.useResult("dynamic", ({ db }) =>
+      db.getRepository("EntitySchema").findEntitySchema()));
     await expect(
-      sessions.useResult("dynamic", ({ entitySchemaService }) =>
-        entitySchemaService.applySchema("CREATE TABLE bad (", { users: defaultSeeds.users })),
+      sessions.useResult("dynamic", ({ db, store }) =>
+        createEntitySchemaService(db, store).applySchema("CREATE TABLE bad (", { users: defaultSeeds.users })),
     ).resolves.toMatchObject({ ok: false });
     await expect(
-      sessions.useResult("dynamic", ({ entitySchemaService }) =>
-        entitySchemaService.applySchema(custom, {
+      sessions.useResult("dynamic", ({ db, store }) =>
+        createEntitySchemaService(db, store).applySchema(custom, {
           users: defaultSeeds.users,
           assignments: [{ teamCode: "missing", userId: "alice" }],
         })),
     ).resolves.toMatchObject({ ok: false });
-    await expect(sessions.use("dynamic", ({ entitySchemaService }) =>
-      entitySchemaService.validateDraft(custom.replace(
+    await expect(sessions.useResult("dynamic", ({ db, store }) =>
+      createEntitySchemaService(db, store).validateSchema(custom.replace(
         "REFERENCES teams(code)",
         "REFERENCES teams(code) DEFERRABLE INITIALLY DEFERRED",
       ), {
@@ -69,17 +69,19 @@ CREATE TABLE notes (code TEXT PRIMARY KEY, body TEXT NOT NULL);`;
       error: { kind: "invalid", message: expect.stringContaining("foreign key constraint") },
     });
     await expect(
-      sessions.useResult("dynamic", ({ entitySchemaService }) =>
-        entitySchemaService.applySchema(custom, {
+      sessions.useResult("dynamic", ({ db, store }) =>
+        createEntitySchemaService(db, store).applySchema(custom, {
           users: [{ id: "invalid id", name: "Alice", role: "viewer", tenantId: "one" }],
         })),
     ).resolves.toMatchObject({
       ok: false,
       error: { kind: "invalid", message: expect.stringContaining("usable id") },
     });
-    expect(resultValue(await sessions.use("dynamic", ({ entitySchemaRepository }) => entitySchemaRepository.findEntitySchema())).toJSON()).toEqual(before.toJSON());
-    const entitySchema = resultValue(await sessions.useResult("dynamic", ({ entitySchemaService }) =>
-      entitySchemaService.applySchema(custom, {
+    const after = resultValue(await sessions.useResult("dynamic", ({ db }) =>
+      db.getRepository("EntitySchema").findEntitySchema()));
+    expect(after.toJSON()).toEqual(before.toJSON());
+    const entitySchema = resultValue(await sessions.useResult("dynamic", ({ db, store }) =>
+      createEntitySchemaService(db, store).applySchema(custom, {
         users: defaultSeeds.users,
         teams: [{ code: "a", name: "A" }],
         assignments: [{ teamCode: "a", userId: "alice" }],
@@ -89,8 +91,8 @@ CREATE TABLE notes (code TEXT PRIMARY KEY, body TEXT NOT NULL);`;
 
   it("rejects a draft with no usable identity", async () => {
     await using fixture = setup(new SessionService());
-    await expect(fixture.sessions.use("dynamic", ({ entitySchemaService }) =>
-      entitySchemaService.validateDraft(custom, {
+    await expect(fixture.sessions.useResult("dynamic", ({ db, store }) =>
+      createEntitySchemaService(db, store).validateSchema(custom, {
         users: [{ id: "invalid id", name: "Alice", role: "viewer", tenantId: "one" }],
       }))).resolves.toMatchObject({
       ok: false,
