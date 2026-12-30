@@ -1,12 +1,12 @@
 import { resultValue } from "./result-value";
 import { describe, expect, it } from "vitest";
-import { openTemporaryDatabase } from "../src/api/infra/db/createDbAdapter";
 import { createApi } from "../src/api/createApi";
 import { persistentSessions } from "./persistent-sessions";
 import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
 import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
 import { EntitySchemaRepository } from "../src/api/infra/repositories/EntitySchemaRepository";
 import type { EntitySchema } from "../src/app/domain";
+import { openTestDatabase } from "./postgres-db";
 
 describe("Embedding entity schema API", () => {
   it("validates declarations without replacing data and preserves comments through reload, export, and reset", async () => {
@@ -56,7 +56,7 @@ describe("Embedding entity schema API", () => {
     expect((await getEntitySchema()).entities.find(entity => entity.table === "projects")?.embeddings?.map(item => item.field))
       .toEqual(["members", "notes"]);
     const exported = await (await request("/database")).text();
-    await using restored = await openTemporaryDatabase();
+    await using restored = await openTestDatabase();
     await restored.exec(exported);
     expect((resultValue(await new EntitySchemaRepository(restored).findEntitySchema())).listEntityTypeMetadata().find(entity => entity.table === "projects")?.comment)
       .toBe("Description @embed(project_memberships as members, notes as notes)");

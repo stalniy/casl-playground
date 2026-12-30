@@ -1,13 +1,13 @@
 import { resultValue } from "./result-value";
 import { AbilityBuilder, createMongoAbility } from "@casl/ability";
-import { openTemporaryDatabase } from "../src/api/infra/db/createDbAdapter";
 import { describe, expect, it } from "vitest";
 import type { EmbeddedEntitySaveInstruction, Row, ScenarioId } from "../src/app/domain";
 import { DEFAULT_READONLY_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
 import { EntityService } from "../src/api/app/services/EntityService";
 import { EntityAuthorizationService } from "../src/api/app/services/EntityAuthorizationService";
-import { createEntitySchemaService } from "./postgres-db";
+import { createEntitySchemaService } from "./entity-schema-service";
 import type { ExecutionTrace } from "../src/api/app/trace";
+import { openTestDatabase } from "./postgres-db";
 
 describe(EntityService.name, () => {
   const permissions = (update: boolean, remove: boolean) => ({
@@ -1077,7 +1077,7 @@ describe(EntityService.name, () => {
     scenario: ScenarioId = "rebac",
     extraSql = "",
   ) {
-    const db = await openTemporaryDatabase();
+    const db = await openTestDatabase();
     try {
       await db.exec(DEFAULT_READONLY_SCHEMA_SQL);
       await db.exec(`

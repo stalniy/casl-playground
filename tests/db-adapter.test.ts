@@ -1,13 +1,14 @@
 import { describe, expect, expectTypeOf, it, vi } from "vitest";
 import type { ExecutionTrace } from "../src/api/app/trace";
 import { failure, success } from "../src/api/domain/result";
-import { createDbAdapter, openTemporaryDatabase } from "../src/api/infra/db/createDbAdapter";
+import { createDbAdapter } from "../src/api/infra/db/createDbAdapter";
 import * as usersModule from "../src/api/infra/repositories/UserRepository";
+import { openTestDatabase } from "./postgres-db";
 
 describe(createDbAdapter.name, () => {
   it("uses fixed repository keys and caches each repository on its adapter", async () => {
     using constructUserRepository = vi.spyOn(usersModule, "UserRepository");
-    await using db = await openTemporaryDatabase();
+    await using db = await openTestDatabase();
     expect(constructUserRepository).not.toHaveBeenCalled();
     const users = db.getRepository("User");
 
@@ -19,7 +20,7 @@ describe(createDbAdapter.name, () => {
   });
 
   it("binds repositories to the transaction and trace of their adapter", async () => {
-    await using db = await openTemporaryDatabase();
+    await using db = await openTestDatabase();
     await db.exec(`
       CREATE SCHEMA "casl-playground";
       CREATE TABLE "casl-playground".playground_policy (scenario_id text PRIMARY KEY, source text);
@@ -53,7 +54,7 @@ describe(createDbAdapter.name, () => {
   });
 
   it("binds temporary repositories to an independent database", async () => {
-    await using db = await openTemporaryDatabase();
+    await using db = await openTestDatabase();
     const policies = db.getRepository("Policy");
 
     const result = await db.withTemporary(async (temporary) => {

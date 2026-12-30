@@ -4,11 +4,12 @@ import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { createDbAdapter } from "../src/api/infra/db/createDbAdapter";
 import { SessionService } from "../src/api/app/services/SessionService";
+import { openTestDatabase } from "./postgres-db";
 
 export function persistentSessions() {
   const directory = mkdtempSync(join(tmpdir(), "casl-playground-"));
   const open = async (session: string) =>
-    createDbAdapter(await PGlite.create(join(directory, session)));
+    createDbAdapter(await PGlite.create(join(directory, session)), undefined, openTestDatabase);
   let sessions = new SessionService(open);
   return {
     get sessions() {

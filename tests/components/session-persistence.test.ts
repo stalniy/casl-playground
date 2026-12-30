@@ -6,7 +6,7 @@ import { createApi } from "../../src/api/createApi";
 import { defaultSeeds } from "../../src/api/infra/seeds/defaultSeeds";
 import { DEFAULT_SCHEMA_SQL } from "../../src/api/infra/seeds/defaultEntitySchema";
 import { resultValue } from "../result-value";
-import { createEntitySchemaService } from "../postgres-db";
+import { createEntitySchemaService } from "../entity-schema-service";
 import { persistenceHeader } from "../../src/app/protocol";
 import { success } from "../../src/api/domain/result";
 

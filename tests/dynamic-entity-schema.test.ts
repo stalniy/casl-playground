@@ -5,7 +5,8 @@ import { generateSeeds } from "../src/api/infra/seeds/generateSeeds";
 import { recordKey } from "../src/utils";
 import { SessionService } from "../src/api/app/services/SessionService";
 import { EntitySchemaRepository } from "../src/api/infra/repositories/EntitySchemaRepository";
-import { createEntitySchemaService, createPostgresDb } from "./postgres-db";
+import { createEntitySchemaService } from "./entity-schema-service";
+import { createPostgresDb, openTestDatabase } from "./postgres-db";
 import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
 import { recordTitle } from "../src/ui/pm-app/record-title";
 
@@ -65,7 +66,7 @@ CREATE TABLE notes (code TEXT PRIMARY KEY, body TEXT NOT NULL);`;
   }, 30000);
 
   it("keeps the active database when schema or seeds fail to apply", async () => {
-    await using fixture = setup(new SessionService());
+    await using fixture = setup(new SessionService(openTestDatabase));
     const { sessions } = fixture;
     const before = resultValue(await sessions.useResult("dynamic", ({ db }) =>
       db.getRepository("EntitySchema").findEntitySchema()));
@@ -113,7 +114,7 @@ CREATE TABLE notes (code TEXT PRIMARY KEY, body TEXT NOT NULL);`;
   }, 30000);
 
   it("rejects a draft with no usable identity", async () => {
-    await using fixture = setup(new SessionService());
+    await using fixture = setup(new SessionService(openTestDatabase));
     await expect(fixture.sessions.useResult("dynamic", ({ db, store }) =>
       createEntitySchemaService(db, store).validateSchema(custom, {
         users: [{ id: "invalid id", name: "Alice", role: "viewer", tenantId: "one" }],

@@ -44,18 +44,27 @@ export interface DbConnection extends DbAdapter, AsyncDisposable {
   close(): Promise<void>;
 }
 
-export function createDbAdapter(db: PGlite, trace?: ExecutionTrace): DbConnection {
+export function createDbAdapter(
+  db: PGlite,
+  trace?: ExecutionTrace,
+  openTemporary = openTemporaryDatabase,
+): DbConnection {
   async function close() {
     if (!db.closed) await db.close();
   }
-  return Object.assign(adapterFor(db, db, trace), {
+  return Object.assign(adapterFor(db, db, openTemporary, trace), {
     dataDir: db.dataDir,
     close,
     [Symbol.asyncDispose]: close,
   });
 }
 
-function adapterFor(database: PGlite, db: PGlite | Transaction, trace?: ExecutionTrace): DbAdapter {
+function adapterFor(
+  database: PGlite,
+  db: PGlite | Transaction,
+  openTemporary: () => Promise<DbConnection>,
+  trace?: ExecutionTrace,
+): DbAdapter {
   const repositories: Partial<Repositories> = {};
 
   function traceQuery(sql: string, params: unknown[] = []) {
@@ -101,10 +110,10 @@ function adapterFor(database: PGlite, db: PGlite | Transaction, trace?: Executio
       return execute(statement, [], () => db.exec(statement, { onNotice }));
     },
     withTrace(requestTrace) {
-      return adapterFor(database, db, requestTrace);
+      return adapterFor(database, db, openTemporary, requestTrace);
     },
     async withTemporary(work) {
-      await using temporary = await openTemporaryDatabase();
+      await using temporary = await openTemporary();
       return await temporary.transaction(work);
     },
     async transaction<T>(work: (adapter: DbAdapter) => Promise<Result<T, DomainError>>) {
@@ -114,7 +123,7 @@ function adapterFor(database: PGlite, db: PGlite | Transaction, trace?: Executio
       try {
         result = await db.transaction(async (tx) => {
           traceQuery("BEGIN");
-          const result = await work(adapterFor(database, tx, trace));
+          const result = await work(adapterFor(database, tx, openTemporary, trace));
           if (!result.ok) await tx.rollback();
           readyToCommit = result.ok;
           return result;

@@ -1,7 +1,8 @@
 import { resultValue } from "./result-value";
 import { AbilityBuilder, createMongoAbility } from "@casl/ability";
 import { describe, expect, it } from "vitest";
-import { createEntitySchemaService, createPostgresDb } from "./postgres-db";
+import { createEntitySchemaService } from "./entity-schema-service";
+import { createPostgresDb } from "./postgres-db";
 import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
 import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
 import { EntityService } from "../src/api/app/services/EntityService";

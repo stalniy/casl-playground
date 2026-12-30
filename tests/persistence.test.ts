@@ -1,8 +1,8 @@
 import { resultValue } from "./result-value";
 import { describe, expect, it, vi } from "vitest";
-import { openTemporaryDatabase } from "../src/api/infra/db/createDbAdapter";
 import type { EntitySchemaSeeds } from "../src/api/infra/repositories/EntitySchemaRepository";
-import { createEntitySchemaService, createPostgresDb } from "./postgres-db";
+import { createEntitySchemaService } from "./entity-schema-service";
+import { createPostgresDb, openTestDatabase } from "./postgres-db";
 import { SessionService } from "../src/api/app/services/SessionService";
 import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
 import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
@@ -41,7 +41,7 @@ describe("Session persistence", () => {
   });
 
   it("opens one database for concurrent requests and serializes whole transactions", async () => {
-    const open = vi.fn(openTemporaryDatabase);
+    const open = vi.fn(openTestDatabase);
     const sessions = new SessionService(open);
     let release!: () => void;
     let started!: () => void;
@@ -84,7 +84,7 @@ describe("Session persistence", () => {
   });
 
   it("retries opening a session after a failed warmup", async () => {
-    const open = vi.fn(openTemporaryDatabase)
+    const open = vi.fn(openTestDatabase)
       .mockRejectedValueOnce(new Error("Database unavailable"));
     const sessions = new SessionService(open);
     try {
@@ -98,7 +98,7 @@ describe("Session persistence", () => {
   });
 
   it("rebuilds the existing database between requests and preserves saved policies", async () => {
-    await using connection = await openTemporaryDatabase();
+    await using connection = await openTestDatabase();
     const open = vi.fn(async () => connection);
     const sessions = new SessionService(open);
     const readSchema = () => sessions.useResult("test", ({ db, store }) =>
