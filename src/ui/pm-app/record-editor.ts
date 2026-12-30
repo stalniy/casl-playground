@@ -82,7 +82,7 @@ export class RecordEditor {
 
   async submit(source: EditorSource, data: FormData) {
     const mutation = this.mutation;
-    if (!mutation || this.saving) return;
+    if (!mutation || this.saving || (!mutation.remove && !this.records)) return;
     const { entity, row, remove } = mutation;
     this.saving = true;
     this.error = "";

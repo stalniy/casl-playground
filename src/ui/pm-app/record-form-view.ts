@@ -8,7 +8,6 @@ import type { FormNode } from "./record-form";
 import { mutationActions, mutationError } from "./record-dialogs";
 
 export interface RecordFormViewData extends FieldView {
-  loading: boolean;
   saving: boolean;
   error: string;
   add: EmbeddedView["add"];
@@ -143,6 +142,19 @@ export class RecordFormView extends LitElement {
     .embedded-empty {
       margin: .25rem 0
     }
+    [aria-busy=true] {
+      color: var(--muted)
+    }
+    .dialog-actions {
+      align-items: center
+    }
+    .form-status {
+      flex: 1 1 0;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap
+    }
     @container (max-width: 24rem) {
       .embedded-row {
         display: grid;
@@ -191,7 +203,7 @@ export class RecordFormView extends LitElement {
       : view.can("create", entity);
     const embedded: EmbeddedView = {
       ...view,
-      editable,
+      editable: editable && !!view.records,
       expanded: this.#expanded,
       focus: (node, selector) => {
         this.requestUpdate();
@@ -213,19 +225,14 @@ export class RecordFormView extends LitElement {
         @invalid=${{ handleEvent: (event: Event) => this.#revealInvalidField(event), capture: true }}
         aria-describedby=${view.error ? "form-error" : nothing}
       >
-        ${view.loading
-          ? html`<p>Loading related records…</p>`
-          : view.records
-            ? html`
-              <fieldset
-                ?disabled=${!editable}
-                aria-label=${`${entity.name} fields`}
-                aria-describedby=${view.error.includes(`${entity.name}:`) ? "form-error" : nothing}
-              >${map(formFields(view, view.root), field => field.content)}</fieldset>
-              ${embeddedCollection(embedded, view.root)}`
-            : nothing}
+        <fieldset
+          ?disabled=${!editable}
+          aria-label=${`${entity.name} fields`}
+          aria-describedby=${view.error.includes(`${entity.name}:`) ? "form-error" : nothing}
+        >${map(formFields(view, view.root), field => field.content)}</fieldset>
+        ${embeddedCollection(embedded, view.root)}
         ${mutationError(view.error)}
-        ${mutationActions(view.close, "Save", view.saving || !view.records || !editable)}
+        ${mutationActions(view.close, "Save", view.saving || !view.records || !editable, view.loading)}
       </form>`;
   }
 }

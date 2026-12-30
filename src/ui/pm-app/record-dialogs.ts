@@ -51,9 +51,21 @@ export function mutationError(error: string) {
   return error ? html`<p id="form-error" class="error" role="alert">${error}</p>` : nothing;
 }
 
-export function mutationActions(close: () => void, label: "Save" | "Delete", disabled: boolean) {
+export function mutationActions(
+  close: () => void,
+  label: "Save" | "Delete",
+  disabled: boolean,
+  loading?: boolean,
+) {
   return html`
     <div class="dialog-actions">
+      ${loading === undefined
+        ? nothing
+        : html`
+          <span
+            class="meta form-status"
+            role="status"
+          >${loading ? "Loading…" : nothing}</span>`}
       <button class="btn" type="button" @click=${close}>Cancel</button>
       <button class="btn ${label === "Delete" ? "danger" : "primary"}" ?disabled=${disabled}>
         ${label}
