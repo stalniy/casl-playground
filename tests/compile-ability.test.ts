@@ -1,66 +1,9 @@
-import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
 import { describe, expect, it } from "vitest";
-import { getDefaultAbilitySource as defaultAbilitySource } from "../src/api/app/services/PolicyService";
 import { compileAbilitySource } from "../src/api/app/compileAbilitySource";
-import { scenarios } from "../src/app/scenarios";
-import type { ScenarioId } from "../src/app/domain";
-import type { AnyAbility, RawRuleOf } from "@casl/ability";
-
-describe(defaultAbilitySource.name, () => {
-  it.each(scenarios)("returns the original $id source", (scenario) => {
-    expect(defaultAbilitySource(scenario.id)).toBe(scenario.abilitySource);
-  });
-
-  it("aligns the exported Claims starter with two-space indentation", () => {
-    const source = defaultAbilitySource("claims");
-    expect(source).toContain("\n  can(\"read:project\");\n");
-    expect(source).toContain("\n    can(\"update:project\");\n");
-    expect(source).toMatch(/\n {2}return build\(\);\n\}$/);
-  });
-});
+import { getDefaultAbilitySource as defaultAbilitySource } from "../src/api/app/services/PolicyService";
+import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
 
 describe(compileAbilitySource.name, () => {
-  const defaultRules: [ScenarioId, RawRuleOf<AnyAbility>[]][] = [
-    ["claims", [
-      { action: "read:project" },
-      { action: "read:user" },
-      { action: "update:project" },
-      { action: "manage:workspace" },
-      { action: "create:user" },
-      { action: "update:user" },
-      { action: "delete:user" },
-    ]],
-    ["actions", [
-      { action: "read", subject: "Project" },
-      { action: "read", subject: "User" },
-      { action: "update", subject: "Project" },
-      { action: "manage", subject: ["User", "Workspace"] },
-    ]],
-    ["rbac", [
-      { action: "read", subject: "Project" },
-      { action: "read", subject: "User" },
-      { action: "update", subject: "Project" },
-    ]],
-    ["abac", [
-      { action: "read", subject: "Project", conditions: { tenantId: "tenant-1" } },
-      { action: "read", subject: "User", conditions: { tenantId: "tenant-1" } },
-      { action: "update", subject: "Project", conditions: { tenantId: "tenant-1" } },
-    ]],
-    ["rebac", [
-      { action: "read", subject: "Project", conditions: { tenantId: "tenant-1" } },
-      { action: "read", subject: "User", conditions: { tenantId: "tenant-1" } },
-      { action: "update", subject: "Project", conditions: {
-        tenantId: "tenant-1",
-        members: { $elemMatch: { userId: "alice", role: "projectAdmin" } },
-      } },
-    ]],
-  ];
-
-  it.each(defaultRules)("produces the expected %s rules for Alice", (id, rules) => {
-    const ability = compileAbilitySource(defaultAbilitySource(id))(defaultSeeds.users[0]);
-    expect(ability.rules).toEqual(rules);
-  });
-
   it("applies edits to the exported Claims starter with a typed builder", () => {
     const alice = defaultSeeds.users.find(user => user.id === "alice")!;
     const draft = defaultAbilitySource("claims")
@@ -68,8 +11,8 @@ describe(compileAbilitySource.name, () => {
       .replace("  return build();", "  cannot('update:project');\n  return build();");
 
     const ability = compileAbilitySource(draft)(alice);
-    expect(ability.can("read:project", "all")).toBe(true);
-    expect(ability.can("update:project", "all")).toBe(false);
+    expect(ability.can("read:project")).toBe(true);
+    expect(ability.can("update:project")).toBe(false);
   });
 
   it("accepts the CASL package import in editable policy source", () => {

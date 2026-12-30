@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { Api, ApiContext } from "../context";
-import type { UseAuthorizedSession } from "../session";
+import type { UseAuthorizedSession } from "../bindSession";
 import { body, validate } from "../validation";
 import { success } from "../../domain/result";
 import { errorResponse, respondWithResult } from "../responseUtils";
@@ -37,51 +37,55 @@ const keySchema = z.string().transform((raw) => {
 }).refine((value): value is Row => value !== null, { error: "Invalid record key." });
 
 export function registerEntities(app: Api, useAuthorized: UseAuthorizedSession) {
+  app.get("/entities/:entity", respondWithResult((c: ApiContext<"/entities/:entity">) => {
+    const filters = Object.fromEntries(Object.entries(c.req.queries())
+      .filter(([name]) => name.startsWith("filters."))
+      .map(([name, values]) => [name.slice("filters.".length), values.flatMap(value => value.split(","))]));
+
+    return useAuthorized(c, async ({ entitiesService, entityAuthz }) => {
+      const name = c.req.param("entity");
+      const result = await entitiesService.list(name, entityAuthz, filters);
+      if (!result.ok) return result;
+      return success(result.value.map(readableRecord));
+    });
+  }));
+
+  app.get("/entities/:entity/:key", respondWithResult((c: ApiContext<"/entities/:entity/:key">) =>
+    useAuthorized(c, async ({ entitiesService, entityAuthz }) => {
+      const name = c.req.param("entity");
+      const key = validate(keySchema, c.req.param("key"));
+      if (!key.ok) return key;
+      const result = await entitiesService.get(name, key.value, entityAuthz);
+      if (!result.ok) return result;
+      return success(readableRecord(result.value));
+    })));
+
   app.put("/entities/:entity", respondWithResult(async (c: ApiContext<"/entities/:entity">) => {
     const inputValidation = await body(c, recordDraft);
     if (!inputValidation.ok) return inputValidation;
     const input = inputValidation.value;
 
-    return useAuthorized(c, async ({ entities, actor }) => {
+    return useAuthorized(c, async ({ entitiesService, entityAuthz }) => {
       const name = c.req.param("entity");
       if (input.action === "update") {
-        const current = await entities.get(actor, name, input.key);
+        const current = await entitiesService.get(name, input.key, entityAuthz);
         if (!current.ok) return current;
       }
-      const savedResult = await entities.save(actor, name, input);
+      const savedResult = await entitiesService.save(name, input, entityAuthz);
       if (!savedResult.ok) return savedResult;
 
       const key = recordKey(savedResult.value.type.metadata, savedResult.value.props) as Row;
-      const readBack = await entities.get(actor, name, key);
+      const readBack = await entitiesService.get(name, key, entityAuthz);
       if (!readBack.ok) return readBack;
       return success(readableRecord(readBack.value));
     });
   }));
-  app.get("/entities/:entity", respondWithResult((c: ApiContext<"/entities/:entity">) => {
-    const filters = Object.fromEntries(Object.entries(c.req.queries())
-      .filter(([name]) => name.startsWith("filters."))
-      .map(([name, values]) => [name.slice("filters.".length), values.flatMap(value => value.split(","))]));
-    return useAuthorized(c, async ({ entities, actor }) => {
-      const name = c.req.param("entity");
-      const result = await entities.list(actor, name, filters);
-      if (!result.ok) return result;
-      return success(result.value.map(readableRecord));
-    });
-  }));
-  app.get("/entities/:entity/:key", respondWithResult((c: ApiContext<"/entities/:entity/:key">) =>
-    useAuthorized(c, async ({ entities, actor }) => {
-      const name = c.req.param("entity");
-      const key = validate(keySchema, c.req.param("key"));
-      if (!key.ok) return key;
-      const result = await entities.get(actor, name, key.value);
-      if (!result.ok) return result;
-      return success(readableRecord(result.value));
-    })));
+
   app.delete("/entities/:entity/:key", async (c) => {
-    const result = await useAuthorized(c, async ({ entities, actor }) => {
+    const result = await useAuthorized(c, async ({ entitiesService, entityAuthz }) => {
       const key = validate(keySchema, c.req.param("key"));
       if (!key.ok) return key;
-      return entities.delete(actor, c.req.param("entity"), key.value);
+      return entitiesService.delete(c.req.param("entity"), key.value, entityAuthz);
     });
     return result.ok ? c.body(null, 204) : errorResponse(c, result.error);
   });

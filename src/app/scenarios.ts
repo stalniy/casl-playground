@@ -19,7 +19,6 @@ export function defineAbility(user: User): AppAbility {
     can("manage:workspace");
     can("create:user");
     can("update:user");
-    can("delete:user");
   }
 
   return build();

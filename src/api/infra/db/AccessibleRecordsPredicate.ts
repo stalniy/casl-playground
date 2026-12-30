@@ -22,7 +22,7 @@ export class AccessibleRecordsPredicate {
     this.#trace = trace;
   }
 
-  ofType(entityType: EntityType, options: { field?: string; defaultFieldOnly?: boolean } = {}) {
+  ofType(entityType: EntityType, options: { field?: string; nonRestrictedFields?: boolean } = {}) {
     return (alias: string, offset = 0) => {
       const { sql, params, rules } = accessibleBy(
         this.#ability,

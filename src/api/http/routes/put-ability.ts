@@ -2,7 +2,7 @@ import { z } from "zod";
 import { maxAbilitySourceLength } from "../../app/compileAbilitySource";
 import { body } from "../validation";
 import { errorResponse } from "../responseUtils";
-import type { UseSession } from "../session";
+import type { UseSession } from "../bindSession";
 import type { Api } from "../context";
 
 export function registerPutAbility(app: Api, use: UseSession) {
@@ -13,8 +13,11 @@ export function registerPutAbility(app: Api, use: UseSession) {
     );
     if (!input.ok) return errorResponse(c, input.error);
     const scenario = c.get("scenario");
-    const result = await use(c, ({ policy }) => policy.save(scenario.id, input.value.source));
+    const result = await use(c, ({ policyService }) => {
+      return policyService.save(scenario.id, input.value.source);
+    });
     if (!result.ok) return errorResponse(c, result.error);
+
     return result.value.source === null ? c.body(null, 204) : c.json(result.value);
   });
 }

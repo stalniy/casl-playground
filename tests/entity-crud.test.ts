@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
 import { createEntitySchemaService, createPostgresDb } from "./postgres-db";
 import { EntityService } from "../src/api/app/services/EntityService";
+import { EntityAuthorizationService } from "../src/api/app/services/EntityAuthorizationService";
 import type { ExecutionTrace } from "../src/api/app/trace";
 
 describe("Entity CRUD", () => {
@@ -19,7 +20,7 @@ CREATE TABLE children (id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text, name
   it("rejects changing an existing id without changing other fields", async () => {
     await using fixture = await setup();
     const { service, actor } = fixture;
-    await expect(service.save(actor, "children", { action: "update", key: { id: "a" }, data: { id: "new", name: "Changed" } }))
+    await expect(service.save("children", { action: "update", key: { id: "a" }, data: { id: "new", name: "Changed" } }, actor))
       .resolves.toMatchObject({ ok: false, error: { kind: "invalid" } });
     expect((await fixture.db.query("SELECT id, name FROM children WHERE id = 'a'")).rows)
       .toEqual([{ id: "a", name: "A" }]);
@@ -28,11 +29,11 @@ CREATE TABLE children (id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text, name
   it("returns a database-generated id on create and accepts an explicit id", async () => {
     await using fixture = await setup();
     const { service, actor } = fixture;
-    const { props: generated } = resultValue(await service.save(actor, "children", { action: "create", data: { name: "Generated" } }));
+    const { props: generated } = resultValue(await service.save("children", { action: "create", data: { name: "Generated" } }, actor));
     expect(generated.id).toMatch(/^[a-f0-9-]{36}$/);
-    expect(resultValue(await service.save(actor, "children", { action: "create", data: { id: "named", name: "Named" } })).props)
+    expect(resultValue(await service.save("children", { action: "create", data: { id: "named", name: "Named" } }, actor)).props)
       .toMatchObject({ id: "named" });
-    await expect(service.save(actor, "children", { action: "create", data: { id: "named", name: "Duplicate" } }))
+    await expect(service.save("children", { action: "create", data: { id: "named", name: "Duplicate" } }, actor))
       .resolves.toMatchObject({ ok: false, error: { kind: "invalid" } });
   });
 
@@ -47,8 +48,8 @@ CREATE TABLE children (id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text, name
       can("create", "Child");
       return {
         db,
-        service: new EntityService(adapter.getRepository("Entity"), createEntitySchemaService(db), trace),
-        actor: { identity: defaultSeeds.users[0], scenarioId: "abac" as const, ability: build() },
+        service: new EntityService(adapter.getRepository("Entity"), createEntitySchemaService(db)),
+        actor: new EntityAuthorizationService(defaultSeeds.users[0], "abac", trace, () => build()),
         async [Symbol.asyncDispose]() {
           await db.close();
         },

@@ -11,17 +11,15 @@ import {
 import { failure, success, type DomainError, type Result } from "../../domain/result";
 import { DATABASE_INPUT_ERRORS, invalidDatabaseInput } from "../db/invalidDatabaseInput";
 
-export type RecordPredicate = (alias: string, offset: number) => {
+export type EntityPredicate = (alias: string, offset: number) => {
   sql: string;
   params: unknown[];
 };
 
 type FieldPermissionAction = "read" | "update" | "create";
-type PermissionPredicates = Partial<Record<FieldPermissionAction, {
-  allowed: RecordPredicate;
-  defaultFieldAllowed: RecordPredicate;
-  fieldGroups: { fields: string[]; predicate: RecordPredicate }[];
-}>> & { delete?: { allowed: RecordPredicate } };
+type PermissionPredicates = Partial<Record<FieldPermissionAction, EntityPermissionPredicate>> & {
+  delete?: { allowed: EntityPredicate };
+};
 export type RowWithPermissions = Row & {
   $permissions?: Partial<Record<FieldPermissionAction, {
     allowed: boolean;
@@ -29,6 +27,15 @@ export type RowWithPermissions = Row & {
     fields: Record<string, boolean>;
   }>> & { delete?: boolean };
 };
+
+export interface EntityPermissionPredicate {
+  allowed: EntityPredicate;
+  fieldAllowanceByDefault: EntityPredicate;
+  fieldGroups: Array<{
+    fields: string[];
+    allowed: EntityPredicate;
+  }>;
+}
 
 export class EntityRepository {
   readonly #db: DbAdapter;
@@ -40,7 +47,7 @@ export class EntityRepository {
   async find(
     entityType: EntityType,
     key: Row,
-    where?: RecordPredicate,
+    where?: EntityPredicate,
     permissionsField?: PermissionPredicates,
   ): Promise<Entity<RowWithPermissions> | undefined> {
     const metadata = entityType.metadata;
@@ -57,7 +64,7 @@ export class EntityRepository {
 
   async list(
     entityType: EntityType,
-    where: RecordPredicate,
+    where: EntityPredicate,
     permissionsField?: PermissionPredicates,
     columnFilters: [string, string[]][] = [],
   ): Promise<Entity<RowWithPermissions>[]> {
@@ -84,7 +91,7 @@ export class EntityRepository {
   async create(
     entityType: EntityType,
     data: Row,
-    where?: RecordPredicate,
+    where?: EntityPredicate,
   ): Promise<Entity | undefined> {
     const metadata = entityType.metadata;
     const fields = entityType.pickEntityFields(data);
@@ -122,7 +129,7 @@ export class EntityRepository {
     entityType: EntityType,
     current: Row,
     data: Row,
-    predicate?: RecordPredicate,
+    predicate?: EntityPredicate,
   ): Promise<Entity | undefined> {
     const metadata = entityType.metadata;
     const fields = entityType.pickEntityFields(data);
@@ -157,7 +164,7 @@ export class EntityRepository {
   async remove(
     entityType: EntityType,
     row: Row,
-    where?: RecordPredicate,
+    where?: EntityPredicate,
   ): Promise<Entity | undefined> {
     const entity = entityType.metadata;
     const key = keyWhere(entity, row);
@@ -173,8 +180,8 @@ export class EntityRepository {
     entityType: EntityType,
     createInstruction: CreateEntityInstruction,
     user?: Identity,
-    where?: RecordPredicate,
-    fieldPredicates: RecordPredicate[] = [],
+    where?: EntityPredicate,
+    fieldPredicates: EntityPredicate[] = [],
   ): Promise<Result<Entity, DomainError>> {
     return this.#db.transaction(async (dbInTx) => {
       const metadata = entityType.metadata;
@@ -203,8 +210,8 @@ export class EntityRepository {
     entityType: EntityType,
     updateInstruction: UpdateEntityInstruction,
     user?: Identity,
-    where?: RecordPredicate,
-    fieldPredicates: RecordPredicate[] = [],
+    where?: EntityPredicate,
+    fieldPredicates: EntityPredicate[] = [],
   ): Promise<Result<Entity, DomainError>> {
     return await this.#db.transaction(async (dbInTx) => {
       const metadata = entityType.metadata;
@@ -245,9 +252,9 @@ function firstEntity<T extends Row>(type: EntityType, [props]: T[]): Entity<T> |
 }
 
 function combinePredicates(
-  where: RecordPredicate | undefined,
-  fieldPredicates: RecordPredicate[],
-): RecordPredicate | undefined {
+  where: EntityPredicate | undefined,
+  fieldPredicates: EntityPredicate[],
+): EntityPredicate | undefined {
   if (!fieldPredicates.length) return where;
   const predicates = where ? [where, ...fieldPredicates] : fieldPredicates;
   return (alias, offset) => {
@@ -277,11 +284,11 @@ function selectFields(
       const allowedSql = `COALESCE((${allowed.sql}), false)`;
       if (!("fieldGroups" in permission)) return `'${action}', ${allowedSql}`;
 
-      const defaultField = permission.defaultFieldAllowed === permission.allowed
+      const defaultField = permission.fieldAllowanceByDefault === permission.allowed
         ? allowed
-        : permission.defaultFieldAllowed(alias, params.length);
+        : permission.fieldAllowanceByDefault(alias, params.length);
       if (defaultField !== allowed) params.push(...defaultField.params);
-      const overrides = permission.fieldGroups.map(({ fields, predicate }) => {
+      const overrides = permission.fieldGroups.map(({ fields, allowed: predicate }) => {
         const condition = predicate(alias, params.length);
         params.push(...condition.params, fields);
         return `($${params.length}::text[], COALESCE((${condition.sql}), false))`;
@@ -330,7 +337,7 @@ const proposedQuery = (
   entity: EntityTypeMetadata,
   current: Row,
   data: Row,
-  predicate: RecordPredicate,
+  predicate: EntityPredicate,
 ) => {
   const key = keyWhere(entity, current, "__current", 1);
   const params: unknown[] = [recordJson(entity, data), ...key.params];
@@ -407,7 +414,7 @@ async function saveChildren(
   for (const { child, fk, operations } of children.value) {
     const childMetadata = child.metadata;
     const values = fk.targetColumns.map(column => parent.props[column]);
-    const link: RecordPredicate = (alias, offset) => ({
+    const link: EntityPredicate = (alias, offset) => ({
       sql: fk.columns.map((column, i) =>
         `${quote(alias)}.${quote(column)} = $${offset + i + 1}`).join(" AND "),
       params: values,

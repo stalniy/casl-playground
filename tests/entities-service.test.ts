@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { EmbeddedEntitySaveInstruction, Row, ScenarioId } from "../src/app/domain";
 import { DEFAULT_READONLY_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
 import { EntityService } from "../src/api/app/services/EntityService";
+import { EntityAuthorizationService } from "../src/api/app/services/EntityAuthorizationService";
 import { createEntitySchemaService } from "./postgres-db";
 import type { ExecutionTrace } from "../src/api/app/trace";
 
@@ -40,15 +41,15 @@ describe(EntityService.name, () => {
     ];
     for (const data of invalid) {
       expect(schema.safeParse(data).success).toBe(false);
-      await expect(service.save(actor, "Document", { action: "create", data })).resolves.toMatchObject({ ok: false, error: { kind: "invalid" } });
+      await expect(service.save("Document", { action: "create", data }, actor)).resolves.toMatchObject({ ok: false, error: { kind: "invalid" } });
     }
     expect(trace.authorization).toEqual(invalid.map(() =>
       expect.objectContaining({ stage: "type", action: "create", allowed: true })));
     expect(trace.sql.some(item => /^(INSERT|UPDATE|DELETE)/.test(item.sql))).toBe(false);
-    expect(resultValue(await service.save(actor, "Document", {
+    expect(resultValue(await service.save("Document", {
       action: "create",
       data: { enabled: true, scores: [1, 2], amount: "12.30", payload: { label: "test" } },
-    })).props).toMatchObject({ enabled: true, revision: 1, scores: [1, 2], amount: "12.30", payload: { label: "test" } });
+    }, actor)).props).toMatchObject({ enabled: true, revision: 1, scores: [1, 2], amount: "12.30", payload: { label: "test" } });
   });
 
   it("filters numeric primary keys and individual composite key columns", async () => {
@@ -61,18 +62,18 @@ describe(EntityService.name, () => {
       INSERT INTO items VALUES (1, 'a'), (2, 'a'), (3, 'b'), (4, 'a');
     `);
     const { entitySchema, service, actor } = fixture;
-    const items = resultValue(await service.list(actor, "Item", { key: ["1", "2", "3"] }));
+    const items = resultValue(await service.list("Item", actor, { key: ["1", "2", "3"] }));
     const itemType = entitySchema.getEntityType("Item");
     expect(items[0]?.type).toBe(itemType);
     expect(items[1]?.type).toBe(itemType);
-    expect(resultValue(await service.get(actor, "items", { code: 1 })).type).toBe(itemType);
+    expect(resultValue(await service.get("items", { code: 1 }, actor)).type).toBe(itemType);
     expect(items.map(({ props }) => props)).toEqual([
       { code: 1, tenant: "a", $permissions: permissions(false, false) },
       { code: 2, tenant: "a", $permissions: permissions(true, false) },
     ]);
-    await expect(service.list(actor, "DocumentGrant", { key: ["allowed"] }))
+    await expect(service.list("DocumentGrant", actor, { key: ["allowed"] }))
       .resolves.toMatchObject({ ok: false, error: { kind: "invalid" } });
-    expect(resultValue(await service.list(actor, "DocumentGrant", { document_id: ["allowed"], user_id: ["alice"] })).map(({ props }) => props))
+    expect(resultValue(await service.list("DocumentGrant", actor, { document_id: ["allowed"], user_id: ["alice"] })).map(({ props }) => props))
       .toEqual([expect.objectContaining({ document_id: "allowed", user_id: "alice" })]);
   });
 
@@ -83,11 +84,11 @@ describe(EntityService.name, () => {
       cannot("update", "Document", { state: "published" });
     });
     const { db, service, actor, trace } = fixture;
-    await expect(service.save(actor, "Document", { action: "update", key: { id: "blocked" }, data: { tenant: "a" } }))
+    await expect(service.save("Document", { action: "update", key: { id: "blocked" }, data: { tenant: "a" } }, actor))
       .resolves.toMatchObject({ ok: false, error: { kind: "denied" } });
-    await expect(service.save(actor, "Document", { action: "update", key: { id: "allowed" }, data: { tenant: "b" } }))
+    await expect(service.save("Document", { action: "update", key: { id: "allowed" }, data: { tenant: "b" } }, actor))
       .resolves.toMatchObject({ ok: false, error: { kind: "denied" } });
-    await expect(service.save(actor, "Document", { action: "update", key: { id: "allowed" }, data: { state: "published" } }))
+    await expect(service.save("Document", { action: "update", key: { id: "allowed" }, data: { state: "published" } }, actor))
       .resolves.toMatchObject({ ok: false, error: { kind: "denied" } });
     const guardedUpdates = () => trace.sql.filter(item => /\bUPDATE "documents"/.test(item.sql));
     expect(guardedUpdates()).toHaveLength(2);
@@ -96,7 +97,7 @@ describe(EntityService.name, () => {
       .toEqual([{ tenant: "a", state: "draft" }]);
     expect((await db.query("SELECT tenant FROM documents WHERE id = 'blocked'")).rows)
       .toEqual([{ tenant: "b" }]);
-    expect(resultValue(await service.save(actor, "Document", { action: "update", key: { id: "allowed" }, data: { title: "Changed" } })).props)
+    expect(resultValue(await service.save("Document", { action: "update", key: { id: "allowed" }, data: { title: "Changed" } }, actor)).props)
       .toMatchObject({ title: "Changed", tenant: "a", state: "draft" });
     expect(trace.sql.filter(item => item.sql === "ROLLBACK")).toHaveLength(3);
     expect(guardedUpdates()).toHaveLength(3);
@@ -116,19 +117,19 @@ describe(EntityService.name, () => {
       });
     }, "abac");
     const { service, actor, trace } = fixture;
-    expect(resultValue(await service.list(actor, "Document")).map(({ props }) => props)).toEqual([
+    expect(resultValue(await service.list("Document", actor)).map(({ props }) => props)).toEqual([
       expect.objectContaining({ id: "allowed", $permissions: permissions(true, false) }),
     ]);
     expect(trace.sql).toHaveLength(1);
-    expect(resultValue(await service.get(actor, "Document", { id: "allowed" })).props).toMatchObject({
+    expect(resultValue(await service.get("Document", { id: "allowed" }, actor)).props).toMatchObject({
       $permissions: permissions(true, false),
     });
     expect(trace.sql).toHaveLength(2);
-    await expect(service.get(actor, "Document", { id: "blocked" }))
+    await expect(service.get("Document", { id: "blocked" }, actor))
       .resolves.toMatchObject({ ok: false, error: { kind: "denied" } });
-    await expect(service.save(actor, "Document", { action: "update", key: { id: "blocked" }, data: { title: "Denied" } }))
+    await expect(service.save("Document", { action: "update", key: { id: "blocked" }, data: { title: "Denied" } }, actor))
       .resolves.toMatchObject({ ok: false, error: { kind: "denied", message: "Update denied." } });
-    expect(resultValue(await service.save(actor, "Document", { action: "update", key: { id: "allowed" }, data: { title: "Updated" } })).props)
+    expect(resultValue(await service.save("Document", { action: "update", key: { id: "allowed" }, data: { title: "Updated" } }, actor)).props)
       .toMatchObject({ title: "Updated" });
     expect(trace.authorization.some(item => item.stage === "object")).toBe(false);
   });
@@ -141,17 +142,17 @@ describe(EntityService.name, () => {
     });
     const { db, service, actor } = fixture;
     const data = { title: "Changed", payload: { changed: true }, tenant: "b", state: "published" };
-    await expect(service.save(actor, "Document", { action: "update", key: { id: "blocked" }, data }))
+    await expect(service.save("Document", { action: "update", key: { id: "blocked" }, data }, actor))
       .resolves.toMatchObject({ ok: false, error: { kind: "denied" } });
-    await expect(service.save(actor, "Document", { action: "update", key: { id: "allowed" }, data }))
+    await expect(service.save("Document", { action: "update", key: { id: "allowed" }, data }, actor))
       .resolves.toMatchObject({ ok: false, error: { kind: "denied" } });
     expect((await db.query("SELECT title, payload, tenant, state FROM documents WHERE id = 'allowed'")).rows)
       .toEqual([{ title: "Allowed", payload: {}, tenant: "a", state: "draft" }]);
-    expect(resultValue(await service.save(actor, "Document", {
+    expect(resultValue(await service.save("Document", {
       action: "update",
       key: { id: "allowed" },
       data: { title: "Changed", payload: { changed: true } },
-    })).props).toMatchObject({ title: "Changed", payload: { changed: true }, tenant: "a", state: "draft" });
+    }, actor)).props).toMatchObject({ title: "Changed", payload: { changed: true }, tenant: "a", state: "draft" });
     expect((await db.query("SELECT title, payload, tenant, state FROM documents WHERE id = 'allowed'")).rows)
       .toEqual([{ title: "Changed", payload: { changed: true }, tenant: "a", state: "draft" }]);
   });
@@ -160,7 +161,7 @@ describe(EntityService.name, () => {
     await using fixture = await setup(({ can }) => can("update", "Document"));
     const { db, service, actor } = fixture;
     const data = { title: "Changed", payload: { changed: true }, tenant: "b", state: "published" };
-    expect(resultValue(await service.save(actor, "Document", { action: "update", key: { id: "allowed" }, data })).props)
+    expect(resultValue(await service.save("Document", { action: "update", key: { id: "allowed" }, data }, actor)).props)
       .toMatchObject(data);
     expect((await db.query("SELECT title, payload, tenant, state FROM documents WHERE id = 'allowed'")).rows)
       .toEqual([data]);
@@ -172,27 +173,27 @@ describe(EntityService.name, () => {
       cannot("update", "Document", ["tenant", "state"]);
     });
     const { db, service, actor } = fixture;
-    await expect(service.save(actor, "Document", {
+    await expect(service.save("Document", {
       action: "update",
       key: { id: "allowed" },
       data: { title: "Changed", tenant: "b", state: "invalid" },
-    })).resolves.toMatchObject({ ok: false, error: { kind: "invalid" } });
+    }, actor)).resolves.toMatchObject({ ok: false, error: { kind: "invalid" } });
     const forbidden: Row[] = [
       { title: "Changed", tenant: "b" },
       { tenant: "b", state: "published" },
       { tenant: "a" },
     ];
     for (const data of forbidden) {
-      await expect(service.save(actor, "Document", { action: "update", key: { id: "allowed" }, data }))
+      await expect(service.save("Document", { action: "update", key: { id: "allowed" }, data }, actor))
         .resolves.toMatchObject({ ok: false, error: { kind: "denied" } });
     }
     expect((await db.query("SELECT title, tenant, state FROM documents WHERE id = 'allowed'")).rows)
       .toEqual([{ title: "Allowed", tenant: "a", state: "draft" }]);
-    expect(resultValue(await service.save(actor, "Document", {
+    expect(resultValue(await service.save("Document", {
       action: "update",
       key: { id: "allowed" },
       data: { title: "Changed" },
-    })).props).toMatchObject({ title: "Changed", tenant: "a", state: "draft" });
+    }, actor)).props).toMatchObject({ title: "Changed", tenant: "a", state: "draft" });
   });
 
   it.each([
@@ -207,26 +208,26 @@ describe(EntityService.name, () => {
   ])("evaluates conditional field $mode against current and proposed attributes", async ({ rules }) => {
     await using fixture = await setup(rules);
     const { db, service, actor } = fixture;
-    await expect(service.save(actor, "Document", {
+    await expect(service.save("Document", {
       action: "update",
       key: { id: "allowed" },
       data: { title: "Changed", state: "published" },
-    })).resolves.toMatchObject({ ok: false, error: { kind: "denied" } });
+    }, actor)).resolves.toMatchObject({ ok: false, error: { kind: "denied" } });
     expect((await db.query("SELECT title, state FROM documents WHERE id = 'allowed'")).rows)
       .toEqual([{ title: "Allowed", state: "draft" }]);
-    resultValue(await service.save(actor, "Document", { action: "update", key: { id: "allowed" }, data: { state: "published" } }));
-    await expect(service.save(actor, "Document", {
+    resultValue(await service.save("Document", { action: "update", key: { id: "allowed" }, data: { state: "published" } }, actor));
+    await expect(service.save("Document", {
       action: "update",
       key: { id: "allowed" },
       data: { title: "Changed", state: "draft" },
-    })).resolves.toMatchObject({ ok: false, error: { kind: "denied" } });
+    }, actor)).resolves.toMatchObject({ ok: false, error: { kind: "denied" } });
     expect((await db.query("SELECT title, state FROM documents WHERE id = 'allowed'")).rows)
       .toEqual([{ title: "Allowed", state: "published" }]);
-    expect(resultValue(await service.save(actor, "Document", {
+    expect(resultValue(await service.save("Document", {
       action: "update",
       key: { id: "allowed" },
       data: { title: "Changed" },
-    })).props).toMatchObject({ title: "Changed", state: "published" });
+    }, actor)).props).toMatchObject({ title: "Changed", state: "published" });
   });
 
   it.each([
@@ -286,7 +287,7 @@ describe(EntityService.name, () => {
   it("adds records with defaults and removes records with collection permission", async () => {
     await using fixture = await setupNotes("notes");
     const { service, actor, save } = fixture;
-    const { props } = resultValue(await service.get(actor, "Document", { id: "allowed" }));
+    const { props } = resultValue(await service.get("Document", { id: "allowed" }, actor));
     expect(props.$permissions?.update)
       .toEqual({ allowed: true, defaultFieldAllowed: false, fields: { notes: true } });
     await expect(save({ action: "update", key: { id: "existing" }, data: { title: "Changed" } }))
@@ -302,7 +303,7 @@ describe(EntityService.name, () => {
   it("edits existing records but denies additions and removals with individual field permission", async () => {
     await using fixture = await setupNotes("notes.title");
     const { service, actor, save } = fixture;
-    const { props } = resultValue(await service.get(actor, "Document", { id: "allowed" }));
+    const { props } = resultValue(await service.get("Document", { id: "allowed" }, actor));
     expect(props.$permissions?.update)
       .toEqual({ allowed: true, defaultFieldAllowed: false, fields: { "notes.title": true } });
     await expect(save({ action: "create", data: { title: "New" } })).resolves.toMatchObject({ ok: false, error: { kind: "denied" } });
@@ -315,7 +316,7 @@ describe(EntityService.name, () => {
   it("adds, edits and removes embedded records with a collection wildcard", async () => {
     await using fixture = await setupNotes("notes.*");
     const { service, actor, save } = fixture;
-    const { props } = resultValue(await service.get(actor, "Document", { id: "allowed" }));
+    const { props } = resultValue(await service.get("Document", { id: "allowed" }, actor));
     expect(props.$permissions?.update)
       .toEqual({ allowed: true, defaultFieldAllowed: false, fields: {
         "notes": true,
@@ -351,7 +352,7 @@ describe(EntityService.name, () => {
     const { db, service, actor, entitySchema } = fixture;
     const notesKey = entitySchema.getEntityTypeOrThrow("Document").metadata.embeddings![0].foreignKeys[0];
     const tagsKey = entitySchema.getEntityTypeOrThrow("Note").metadata.embeddings![0].foreignKeys[0];
-    const save = (id: string, noteId: string, operations: EmbeddedEntitySaveInstruction[]) => service.save(actor, "Document", {
+    const save = (id: string, noteId: string, operations: EmbeddedEntitySaveInstruction[]) => service.save("Document", {
       action: "update",
       key: { id },
       children: [{ field: "notes", foreignKey: notesKey, operations: [{
@@ -359,16 +360,16 @@ describe(EntityService.name, () => {
         key: { id: noteId },
         children: [{ field: "tags", foreignKey: tagsKey, operations }],
       }] }],
-    });
+    }, actor);
     const add = { action: "create" as const, data: { id: "new", label: "New" } };
     const edit = { action: "update" as const, key: { id: "tag" }, data: { label: "Changed" } };
     const remove = { action: "delete" as const, key: { id: "tag" } };
     await expect(save("blocked", "blocked-note", [add])).resolves.toMatchObject({ ok: false, error: { kind: "denied" } });
-    await expect(service.save(actor, "Document", {
+    await expect(service.save("Document", {
       action: "update",
       key: { id: "allowed" },
       children: [{ field: "notes", foreignKey: notesKey, operations: [{ action: "create", data: { id: "another" } }] }],
-    })).resolves.toMatchObject({ ok: false, error: { kind: "denied" } });
+    }, actor)).resolves.toMatchObject({ ok: false, error: { kind: "denied" } });
     resultValue(await save("allowed", "note", [add, edit, remove]));
     expect((await db.query("SELECT id, label FROM note_tags")).rows).toEqual([{ id: "new", label: "New" }]);
     await db.query("UPDATE documents SET state = 'published' WHERE id = 'allowed'");
@@ -396,17 +397,17 @@ describe(EntityService.name, () => {
       key: { id: "note" },
       data: { title: "Changed" },
     }] }];
-    await expect(service.save(actor, "Document", {
+    await expect(service.save("Document", {
       action: "update",
       key: { id: "allowed" },
       data: { state: "published" },
       children,
-    })).resolves.toMatchObject({ ok: false, error: { kind: "denied" } });
+    }, actor)).resolves.toMatchObject({ ok: false, error: { kind: "denied" } });
     expect((await db.query("SELECT state FROM documents WHERE id = 'allowed'")).rows)
       .toEqual([{ state: "draft" }]);
     expect((await db.query("SELECT title FROM notes WHERE id = 'note'")).rows)
       .toEqual([{ title: "Original" }]);
-    resultValue(await service.save(actor, "Document", { action: "update", key: { id: "allowed" }, children }));
+    resultValue(await service.save("Document", { action: "update", key: { id: "allowed" }, children }, actor));
     expect((await db.query("SELECT title FROM notes WHERE id = 'note'")).rows)
       .toEqual([{ title: "Changed" }]);
   });
@@ -431,27 +432,27 @@ describe(EntityService.name, () => {
       { creating: [create, edit], removing: [remove, edit] },
       { creating: [edit, create], removing: [edit, remove] },
     ]) {
-      resultValue(await service.save(actor, "Document", {
+      resultValue(await service.save("Document", {
         action: "update",
         key: { id: "allowed" },
         data: { title: "Changed" },
         children: [{ field: "notes", foreignKey, operations: creating }],
-      }));
-      await expect(service.save(actor, "Document", {
+      }, actor));
+      await expect(service.save("Document", {
         action: "update",
         key: { id: "allowed" },
         data: { title: "Denied" },
         children: [{ field: "notes", foreignKey, operations: removing }],
-      })).resolves.toMatchObject({ ok: false, error: { kind: "denied" } });
+      }, actor)).resolves.toMatchObject({ ok: false, error: { kind: "denied" } });
       expect((await db.query("SELECT title FROM documents WHERE id = 'allowed'")).rows)
         .toEqual([{ title: "Changed" }]);
       expect((await db.query("SELECT id, title FROM notes ORDER BY id")).rows)
         .toEqual([{ id: "lock", title: "Locked" }, { id: "note", title: "Changed" }]);
-      resultValue(await service.save(actor, "Document", {
+      resultValue(await service.save("Document", {
         action: "update",
         key: { id: "allowed" },
         children: [{ field: "notes", foreignKey, operations: [remove] }],
-      }));
+      }, actor));
     }
   });
 
@@ -463,17 +464,17 @@ describe(EntityService.name, () => {
     });
     const { db, service, actor, trace } = fixture;
     await db.query("INSERT INTO documents (id, title, state) VALUES ('nullable', NULL, 'published')");
-    expect(resultValue(await service.list(actor, "documents")).map(({ props }) => props)).toEqual([
+    expect(resultValue(await service.list("documents", actor)).map(({ props }) => props)).toEqual([
       expect.objectContaining({ id: "allowed", $permissions: permissions(true, false) }),
       expect.objectContaining({ id: "nullable", $permissions: permissions(false, true) }),
     ]);
     expect(trace.sql).toHaveLength(1);
-    expect(trace.sql[0].params).toEqual(["a", "a", "Allowed", "published"]);
-    expect(resultValue(await service.get(actor, "Document", { id: "nullable" })).props).toMatchObject({
+    expect(trace.sql[0].params).toEqual(["a", "a", "a", "Allowed", "Allowed", "published"]);
+    expect(resultValue(await service.get("Document", { id: "nullable" }, actor)).props).toMatchObject({
       $permissions: permissions(false, true),
     });
     expect(trace.sql).toHaveLength(2);
-    expect(trace.sql[1].params).toEqual(["nullable", "a", "a", "Allowed", "published"]);
+    expect(trace.sql[1].params).toEqual(["nullable", "a", "a", "a", "Allowed", "Allowed", "published"]);
   });
 
   it("preserves fieldless record grants when all concrete fields are denied", async () => {
@@ -485,7 +486,7 @@ describe(EntityService.name, () => {
     });
     const { db, service, actor } = fixture;
     await db.query("INSERT INTO documents (id, title) VALUES ('nullable', NULL)");
-    const rows = resultValue(await service.list(actor, "Document")).map(({ props }) => props);
+    const rows = resultValue(await service.list("Document", actor)).map(({ props }) => props);
     expect(rows.map(row => [row.id, row.$permissions])).toEqual([
       ["allowed", {
         read: { allowed: true, defaultFieldAllowed: false, fields: { title: true } },
@@ -498,7 +499,7 @@ describe(EntityService.name, () => {
         delete: false,
       }]),
     ]);
-    expect(resultValue(await service.get(actor, "Document", { id: "blocked" })).props).toEqual(rows[1]);
+    expect(resultValue(await service.get("Document", { id: "blocked" }, actor)).props).toEqual(rows[1]);
   });
 
   it("computes a conditional default and only sends fields affected by scoped rules to SQL", async () => {
@@ -508,7 +509,7 @@ describe(EntityService.name, () => {
       cannot("read", "Document", "title", { title: "Allowed" });
     });
     const { service, actor, trace } = fixture;
-    const rows = resultValue(await service.list(actor, "Document")).map(({ props }) => props);
+    const rows = resultValue(await service.list("Document", actor)).map(({ props }) => props);
     expect(rows.map(row => row.$permissions?.read)).toEqual([
       { allowed: true, defaultFieldAllowed: true, fields: { id: true, title: false } },
       { allowed: true, defaultFieldAllowed: false, fields: { id: true, title: false } },
@@ -526,7 +527,7 @@ describe(EntityService.name, () => {
       cannot("update", "Document", "title", { title: "Allowed" });
     });
     const { service, actor, trace } = fixture;
-    const rows = resultValue(await service.list(actor, "Document")).map(({ props }) => props);
+    const rows = resultValue(await service.list("Document", actor)).map(({ props }) => props);
     expect(rows.map(row => row.$permissions?.update)).toEqual([
       {
         allowed: true,
@@ -542,7 +543,7 @@ describe(EntityService.name, () => {
     expect(trace.sql).toHaveLength(1);
     expect(trace.sql[0].params.filter(Array.isArray)).toEqual([["title"], ["state", "payload"]]);
     expect(trace.sql[0].params.filter(value => value === "edit")).toHaveLength(3);
-    expect(resultValue(await service.get(actor, "Document", { id: "allowed" })).props).toEqual(rows[0]);
+    expect(resultValue(await service.get("Document", { id: "allowed" }, actor)).props).toEqual(rows[0]);
     expect(trace.sql[1].params.filter(Array.isArray)).toEqual([["title"], ["state", "payload"]]);
   });
 
@@ -570,7 +571,7 @@ describe(EntityService.name, () => {
       COMMENT ON TABLE notes IS '@embed(notes as history)';
     `);
     const { service, actor, trace } = fixture;
-    const rows = resultValue(await service.list(actor, "Document")).map(({ props }) => props);
+    const rows = resultValue(await service.list("Document", actor)).map(({ props }) => props);
     expect(rows).toEqual([
       expect.objectContaining({
         id: "allowed",
@@ -615,13 +616,13 @@ describe(EntityService.name, () => {
     ]);
     expect(trace.sql).toHaveLength(1);
     expect(trace.sql[0].sql).toContain("json_agg");
-    expect(resultValue(await service.get(actor, "Document", { id: "allowed" })).props).toEqual(rows[0]);
+    expect(resultValue(await service.get("Document", { id: "allowed" }, actor)).props).toEqual(rows[0]);
     expect(trace.sql).toHaveLength(2);
     expect(trace.authorization.every(item => item.subject === "Document")).toBe(true);
-    await expect(service.list(actor, "DocumentGrant")).resolves.toMatchObject({ ok: false, error: { kind: "invalid" } });
-    await expect(service.get(actor, "document_grants", { document_id: "allowed", user_id: "alice" }))
+    await expect(service.list("DocumentGrant", actor)).resolves.toMatchObject({ ok: false, error: { kind: "invalid" } });
+    await expect(service.get("document_grants", { document_id: "allowed", user_id: "alice" }, actor))
       .resolves.toMatchObject({ ok: false, error: { kind: "invalid" } });
-    await expect(service.delete(actor, "Note", { code: "both" }))
+    await expect(service.delete("Note", { code: "both" }, actor))
       .resolves.toMatchObject({ ok: false, error: { kind: "invalid" } });
     expect(trace.sql).toHaveLength(2);
   });
@@ -633,9 +634,9 @@ describe(EntityService.name, () => {
       });
     }, "abac");
     const { service, actor, db, trace } = fixture;
-    await expect(service.delete(actor, "Document", { id: "blocked" }))
+    await expect(service.delete("Document", { id: "blocked" }, actor))
       .resolves.toMatchObject({ ok: false, error: { kind: "denied" } });
-    expect(resultValue(await service.delete(actor, "Document", { id: "allowed" }))).toBeUndefined();
+    expect(resultValue(await service.delete("Document", { id: "allowed" }, actor))).toBeUndefined();
     expect((await db.query("SELECT id FROM documents")).rows).toEqual([{ id: "blocked" }]);
     expect(trace.authorization.map(item => item.stage))
       .toEqual(["type", "sql-filter", "type", "sql-filter"]);
@@ -645,15 +646,15 @@ describe(EntityService.name, () => {
   it("preserves JSON column inputs in guarded inserts and updates", async () => {
     await using fixture = await setup(({ can }) => can("manage", "Document"));
     const { service, actor } = fixture;
-    expect(resultValue(await service.save(actor, "Document", {
+    expect(resultValue(await service.save("Document", {
       action: "create",
       data: { id: "json", payload: "{\"created\":true}" },
-    })).props).toMatchObject({ payload: { created: true } });
-    expect(resultValue(await service.save(actor, "Document", {
+    }, actor)).props).toMatchObject({ payload: { created: true } });
+    expect(resultValue(await service.save("Document", {
       action: "update",
       key: { id: "json" },
       data: { payload: "{\"updated\":true}" },
-    })).props).toMatchObject({ payload: { updated: true } });
+    }, actor)).props).toMatchObject({ payload: { updated: true } });
   });
 
   it("rejects composite-key changes and accepts unchanged key fields", async () => {
@@ -664,16 +665,16 @@ describe(EntityService.name, () => {
       });
     });
     const { service, actor, db } = fixture;
-    await expect(service.save(actor, "DocumentGrant", { action: "update", key: {
+    await expect(service.save("DocumentGrant", { action: "update", key: {
       document_id: "allowed",
       user_id: "alice",
-    }, data: { user_id: "bob" } })).resolves.toMatchObject({ ok: false, error: { kind: "invalid", message: "DocumentGrant: Primary keys cannot be changed." } });
+    }, data: { user_id: "bob" } }, actor)).resolves.toMatchObject({ ok: false, error: { kind: "invalid", message: "DocumentGrant: Primary keys cannot be changed." } });
     expect((await db.query("SELECT user_id FROM document_grants WHERE document_id = 'allowed'"))
       .rows).toEqual([{ user_id: "alice" }]);
-    expect(resultValue(await service.save(actor, "DocumentGrant", { action: "update", key: {
+    expect(resultValue(await service.save("DocumentGrant", { action: "update", key: {
       document_id: "allowed",
       user_id: "alice",
-    }, data: { user_id: "alice" } })).props).toMatchObject({ document_id: "allowed", user_id: "alice" });
+    }, data: { user_id: "alice" } }, actor)).props).toMatchObject({ document_id: "allowed", user_id: "alice" });
   });
 
   it("sets fields explicitly permitted on create", async () => {
@@ -682,7 +683,7 @@ describe(EntityService.name, () => {
     });
     const { db, service, actor } = fixture;
     const data = { id: "created", title: "Created", state: "published" };
-    expect(resultValue(await service.save(actor, "Document", { action: "create", data })).props).toMatchObject(data);
+    expect(resultValue(await service.save("Document", { action: "create", data }, actor)).props).toMatchObject(data);
     expect((await db.query("SELECT id, title, state FROM documents WHERE id = 'created'")).rows)
       .toEqual([data]);
   });
@@ -694,13 +695,13 @@ describe(EntityService.name, () => {
     const { db, service, actor, trace } = fixture;
     for (const extra of [{ tenant: "b" }, { state: "draft" }] as Row[]) {
       const data = { id: "created", title: "Created", ...extra };
-      await expect(service.save(actor, "Document", { action: "create", data }))
+      await expect(service.save("Document", { action: "create", data }, actor))
         .resolves.toMatchObject({ ok: false, error: { kind: "denied", message: "Create denied." } });
     }
     expect((await db.query("SELECT id FROM documents ORDER BY id")).rows)
       .toEqual([{ id: "allowed" }, { id: "blocked" }]);
     const expected = { id: "created", title: "Created", tenant: "a", state: "draft" };
-    expect(resultValue(await service.save(actor, "Document", { action: "create", data: { id: "created", title: "Created" } })).props)
+    expect(resultValue(await service.save("Document", { action: "create", data: { id: "created", title: "Created" } }, actor)).props)
       .toMatchObject(expected);
     expect((await db.query("SELECT id, title, tenant, state FROM documents WHERE id = 'created'")).rows)
       .toEqual([expected]);
@@ -718,15 +719,15 @@ describe(EntityService.name, () => {
     });
     const { db, service, actor } = fixture;
     for (const extra of [{ tenant: "b" }, { state: "published" }] as Row[]) {
-      await expect(service.save(actor, "Document", {
+      await expect(service.save("Document", {
         action: "create",
         data: { id: "created", title: "Created", ...extra },
-      })).resolves.toMatchObject({ ok: false, error: { kind: "denied", message: "Create denied." } });
+      }, actor)).resolves.toMatchObject({ ok: false, error: { kind: "denied", message: "Create denied." } });
     }
     expect((await db.query("SELECT id FROM documents ORDER BY id")).rows)
       .toEqual([{ id: "allowed" }, { id: "blocked" }]);
     const data = { id: "created", title: "Other", tenant: "b", state: "published" };
-    expect(resultValue(await service.save(actor, "Document", { action: "create", data })).props).toMatchObject(data);
+    expect(resultValue(await service.save("Document", { action: "create", data }, actor)).props).toMatchObject(data);
     expect((await db.query("SELECT id, title, tenant, state FROM documents WHERE id = 'created'")).rows)
       .toEqual([data]);
   });
@@ -737,11 +738,11 @@ describe(EntityService.name, () => {
       can("create", "Document", ["title"], { tenant: "a", state: "draft" });
     });
     const { service, actor, db } = fixture;
-    await expect(service.save(actor, "Document", { action: "create", data: { title: "Denied", state: "published" } }))
+    await expect(service.save("Document", { action: "create", data: { title: "Denied", state: "published" } }, actor))
       .resolves.toMatchObject({ ok: false, error: { kind: "denied", message: "Create denied." } });
     expect((await db.query("SELECT id FROM documents ORDER BY id")).rows)
       .toEqual([{ id: "allowed" }, { id: "blocked" }]);
-    expect(resultValue(await service.save(actor, "Document", { action: "create", data: { title: "Granted" } })).props)
+    expect(resultValue(await service.save("Document", { action: "create", data: { title: "Granted" } }, actor)).props)
       .toMatchObject({ title: "Granted", tenant: "a", state: "draft" });
   });
 
@@ -755,11 +756,11 @@ describe(EntityService.name, () => {
       ALTER TABLE document_grants ADD FOREIGN KEY (document_id) REFERENCES documents(id) NOT VALID;
     `);
     const { db, service, actor } = fixture;
-    await expect(service.save(actor, "Document", { action: "create", data: { id: "missing", title: "Denied" } }))
+    await expect(service.save("Document", { action: "create", data: { id: "missing", title: "Denied" } }, actor))
       .resolves.toMatchObject({ ok: false, error: { kind: "denied", message: "Create denied." } });
     expect((await db.query("SELECT id FROM documents ORDER BY id")).rows)
       .toEqual([{ id: "allowed" }, { id: "blocked" }]);
-    expect(resultValue(await service.save(actor, "Document", { action: "create", data: { id: "new", title: "Granted" } })).props)
+    expect(resultValue(await service.save("Document", { action: "create", data: { id: "new", title: "Granted" } }, actor)).props)
       .toMatchObject({ id: "new", title: "Granted" });
   });
 
@@ -772,7 +773,7 @@ describe(EntityService.name, () => {
       ALTER SEQUENCE revision_seq RESTART WITH 1;
     `);
     const { db, service, actor } = fixture;
-    expect(resultValue(await service.save(actor, "Document", { action: "create", data: { title: "Granted" } })).props)
+    expect(resultValue(await service.save("Document", { action: "create", data: { title: "Granted" } }, actor)).props)
       .toMatchObject({ title: "Granted", revision: 1 });
     expect((await db.query("SELECT last_value::int FROM revision_seq")).rows).toEqual([{ last_value: 1 }]);
   });
@@ -783,10 +784,10 @@ describe(EntityService.name, () => {
       cannot("create", "Document", ["id", "tenant", "title", "state", "payload"]);
     });
     const { db, service, actor } = fixture;
-    await expect(service.save(actor, "Document", {
+    await expect(service.save("Document", {
       action: "create",
       data: { id: "created", title: "Created" },
-    })).resolves.toMatchObject({ ok: false, error: { kind: "denied", message: "Create denied." } });
+    }, actor)).resolves.toMatchObject({ ok: false, error: { kind: "denied", message: "Create denied." } });
     expect((await db.query("SELECT id FROM documents ORDER BY id")).rows)
       .toEqual([{ id: "allowed" }, { id: "blocked" }]);
   });
@@ -794,18 +795,18 @@ describe(EntityService.name, () => {
   it("allows an empty payload and rejects a payload containing only forbidden fields", async () => {
     await using fixture = await setup(({ can }) => can("create", "Document", ["title"]));
     const { db, service, actor } = fixture;
-    await expect(service.save(actor, "Document", { action: "create", data: { tenant: "b" } }))
+    await expect(service.save("Document", { action: "create", data: { tenant: "b" } }, actor))
       .resolves.toMatchObject({ ok: false, error: { kind: "denied", message: "Create denied." } });
     expect((await db.query("SELECT id FROM documents ORDER BY id")).rows)
       .toEqual([{ id: "allowed" }, { id: "blocked" }]);
-    expect(resultValue(await service.save(actor, "Document", { action: "create", data: {} })).props)
+    expect(resultValue(await service.save("Document", { action: "create", data: {} }, actor)).props)
       .toMatchObject({ id: expect.any(String), title: "Untitled", tenant: "a", state: "draft" });
   });
 
   it("rejects a forbidden key before it can violate a unique constraint", async () => {
     await using fixture = await setup(({ can }) => can("create", "Document", ["title"]));
     const { db, service, actor } = fixture;
-    await expect(service.save(actor, "Document", { action: "create", data: { id: "allowed", title: "Created" } }))
+    await expect(service.save("Document", { action: "create", data: { id: "allowed", title: "Created" } }, actor))
       .resolves.toMatchObject({ ok: false, error: { kind: "denied", message: "Create denied." } });
     expect((await db.query("SELECT id, title FROM documents ORDER BY id")).rows)
       .toEqual([{ id: "allowed", title: "Allowed" }, { id: "blocked", title: "Blocked" }]);
@@ -828,7 +829,7 @@ describe(EntityService.name, () => {
     `);
     const { db, service, actor } = fixture;
     const data = { id: "created", title: "Created", tenant: "b" };
-    expect(resultValue(await service.save(actor, "Document", { action: "create", data })).props)
+    expect(resultValue(await service.save("Document", { action: "create", data }, actor)).props)
       .toMatchObject({ ...data, state: "published" });
     expect((await db.query("SELECT tenant FROM audit_log")).rows).toEqual([{ tenant: "b" }]);
     expect((await db.query("SELECT tenant, state FROM documents WHERE id = 'created'")).rows)
@@ -852,25 +853,25 @@ describe(EntityService.name, () => {
       [{ title: "Forbidden root title" }, { id: "note", title: "Allowed" }],
       [{}, { id: "note", title: "Allowed", private: "Forbidden" }],
     ] as [Row, Row][]) {
-      await expect(service.save(actor, "Document", {
+      await expect(service.save("Document", {
         action: "create",
         data,
         children: [{ field: "notes", foreignKey, operations: [
           { action: "create", data: { id: "first", title: "Allowed" } },
           { action: "create", data: note },
         ] }],
-      })).resolves.toMatchObject({ ok: false, error: { kind: "denied", message: "Create denied." } });
+      }, actor)).resolves.toMatchObject({ ok: false, error: { kind: "denied", message: "Create denied." } });
       expect((await db.query("SELECT id FROM documents ORDER BY id")).rows)
         .toEqual([{ id: "allowed" }, { id: "blocked" }]);
       expect((await db.query("SELECT * FROM notes")).rows).toEqual([]);
     }
-    const created = resultValue(await service.save(actor, "Document", {
+    const created = resultValue(await service.save("Document", {
       action: "create",
       children: [{ field: "notes", foreignKey, operations: [{
         action: "create",
         data: { id: "note", title: "Allowed" },
       }] }],
-    })).props;
+    }, actor)).props;
     expect(created).toMatchObject({ title: "Untitled", notes: [{ id: "note", title: "Allowed", private: "default" }] });
     expect((await db.query("SELECT document_id, title, private FROM notes WHERE id = 'note'")).rows)
       .toEqual([{ document_id: created.id, title: "Allowed", private: "default" }]);
@@ -885,13 +886,13 @@ describe(EntityService.name, () => {
     `);
     const { db, entitySchema, service, actor } = fixture;
     const foreignKey = entitySchema.getEntityTypeOrThrow("Document").metadata.embeddings![0].foreignKeys[0];
-    await expect(service.save(actor, "Document", {
+    await expect(service.save("Document", {
       action: "create",
       children: [{ field: "notes", foreignKey, operations: [{
         action: "create",
         data: { id: "note", title: "Allowed" },
       }] }],
-    })).resolves.toMatchObject({ ok: false, error: { kind: "denied", message: "Create denied." } });
+    }, actor)).resolves.toMatchObject({ ok: false, error: { kind: "denied", message: "Create denied." } });
     expect((await db.query("SELECT id FROM documents ORDER BY id")).rows)
       .toEqual([{ id: "allowed" }, { id: "blocked" }]);
     expect((await db.query("SELECT * FROM notes")).rows).toEqual([]);
@@ -911,10 +912,10 @@ describe(EntityService.name, () => {
       CREATE TRIGGER rewrite_tenant BEFORE INSERT ON documents
         FOR EACH ROW EXECUTE FUNCTION rewrite_tenant();
     `);
-    expect(resultValue(await service.save(actor, "Document", { action: "create", data: {} })).props)
+    expect(resultValue(await service.save("Document", { action: "create", data: {} }, actor)).props)
       .toMatchObject({ id: expect.any(String), tenant: "a", state: "draft" });
     for (const data of [{ title: "Denied", tenant: "b" }, { title: "Rewritten" }] as Row[]) {
-      await expect(service.save(actor, "Document", { action: "create", data })).resolves.toMatchObject({ ok: false, error: { kind: "denied" } });
+      await expect(service.save("Document", { action: "create", data }, actor)).resolves.toMatchObject({ ok: false, error: { kind: "denied" } });
     }
     expect((await db.query("SELECT count(*)::int AS count FROM documents")).rows)
       .toEqual([{ count: 3 }]);
@@ -944,9 +945,9 @@ describe(EntityService.name, () => {
       CREATE TRIGGER grant_document AFTER INSERT ON documents
         FOR EACH ROW EXECUTE FUNCTION grant_document();
     `);
-    await expect(service.save(actor, "Document", { action: "create", data: { title: "Granted" } }))
+    await expect(service.save("Document", { action: "create", data: { title: "Granted" } }, actor))
       .resolves.toMatchObject({ ok: false, error: { kind: "denied" } });
-    await expect(service.save(actor, "Document", { action: "create", data: { title: "Denied" } }))
+    await expect(service.save("Document", { action: "create", data: { title: "Denied" } }, actor))
       .resolves.toMatchObject({ ok: false, error: { kind: "denied" } });
     expect((await db.query("SELECT * FROM documents WHERE title IN ('Granted', 'Denied')")).rows)
       .toHaveLength(0);
@@ -956,16 +957,16 @@ describe(EntityService.name, () => {
   it("short-circuits record operations without a type grant and filters lists in SQL", async () => {
     await using fixture = await setup(() => {});
     const { db, service, actor, trace } = fixture;
-    await expect(service.save(actor, "Document", { action: "update", key: { id: "allowed" }, data: { title: "Denied" } }))
+    await expect(service.save("Document", { action: "update", key: { id: "allowed" }, data: { title: "Denied" } }, actor))
       .resolves.toMatchObject({ ok: false, error: { kind: "denied", message: "Update denied." } });
-    await expect(service.get(actor, "Document", { id: "allowed" }))
+    await expect(service.get("Document", { id: "allowed" }, actor))
       .resolves.toMatchObject({ ok: false, error: { kind: "denied", message: "Read denied." } });
-    await expect(service.save(actor, "Document", { action: "create", data: { title: "Denied" } }))
+    await expect(service.save("Document", { action: "create", data: { title: "Denied" } }, actor))
       .resolves.toMatchObject({ ok: false, error: { kind: "denied", message: "Create denied." } });
     expect(trace.authorization).toEqual(["update", "read", "create"].map(action =>
       expect.objectContaining({ stage: "type", action, subject: "Document", allowed: false })));
     expect(trace.sql).toHaveLength(0);
-    expect(resultValue(await service.list(actor, "Document"))).toEqual([]);
+    expect(resultValue(await service.list("Document", actor))).toEqual([]);
     expect((await db.query("SELECT id, title FROM documents ORDER BY id")).rows)
       .toEqual([{ id: "allowed", title: "Allowed" }, { id: "blocked", title: "Blocked" }]);
     expect(trace.sql).toHaveLength(1);
@@ -978,9 +979,9 @@ describe(EntityService.name, () => {
     });
     const { db, service, actor, trace } = fixture;
     await db.query("INSERT INTO documents (id) VALUES ('deletable')");
-    await expect(service.delete(actor, "Document", { id: "blocked" }))
+    await expect(service.delete("Document", { id: "blocked" }, actor))
       .resolves.toMatchObject({ ok: false, error: { kind: "denied" } });
-    expect(resultValue(await service.delete(actor, "Document", { id: "deletable" }))).toBeUndefined();
+    expect(resultValue(await service.delete("Document", { id: "deletable" }, actor))).toBeUndefined();
     expect((await db.query("SELECT id FROM documents WHERE id = 'deletable'")).rows)
       .toHaveLength(0);
     expect((await db.query("SELECT id FROM documents WHERE id = 'blocked'")).rows)
@@ -998,7 +999,7 @@ describe(EntityService.name, () => {
       can("read", "Document");
       can("update", "Document", { tenant: "a" });
     }, "abac");
-    await expect(fixture.service.save(fixture.actor, "Document", { action: "update", key: { id: "allowed" }, data: { tenant: "b" } }))
+    await expect(fixture.service.save("Document", { action: "update", key: { id: "allowed" }, data: { tenant: "b" } }, fixture.actor))
       .resolves.toMatchObject({ ok: false, error: { kind: "denied" } });
     expect(fixture.trace.authorization.map(item => [item.stage, item.action])).toEqual([
       ["type", "update"],
@@ -1027,11 +1028,11 @@ describe(EntityService.name, () => {
     const foreignKey = fixture.entitySchema.getEntityTypeOrThrow("Document").metadata.embeddings![0].foreignKeys[0];
     return {
       ...fixture,
-      save: (...operations: EmbeddedEntitySaveInstruction[]) => fixture.service.save(fixture.actor, "Document", {
+      save: (...operations: EmbeddedEntitySaveInstruction[]) => fixture.service.save("Document", {
         action: "update",
         key: { id: "allowed" },
         children: [{ field: "notes", foreignKey, operations }],
-      }),
+      }, fixture.actor),
     };
   }
 
@@ -1070,12 +1071,13 @@ describe(EntityService.name, () => {
       const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
       const builder = new AbilityBuilder(createMongoAbility);
       rules(builder);
-      const service = new EntityService(db.withTrace(trace).getRepository("Entity"), entitySchemaService, trace);
-      const actor = {
-        identity: { id: "alice", name: "Alice", role: "admin", tenantId: "a" },
-        scenarioId: scenario,
-        ability: builder.build(),
-      };
+      const service = new EntityService(db.withTrace(trace).getRepository("Entity"), entitySchemaService);
+      const actor = new EntityAuthorizationService(
+        { id: "alice", name: "Alice", role: "admin", tenantId: "a" },
+        scenario,
+        trace,
+        () => builder.build(),
+      );
       return {
         db,
         entitySchema,
@@ -1117,7 +1119,7 @@ describe(EntityService.name, () => {
     const { entitySchema, service, actor } = fixture;
     const noteKey = entitySchema.getEntityTypeOrThrow("Document").metadata.embeddings![0].foreignKeys[0];
     const tagKey = entitySchema.getEntityTypeOrThrow("Note").metadata.embeddings![0].foreignKeys[0];
-    const draft = (fields: { create?: Row; update?: Row; nested?: Row }, data?: Row) => service.save(actor, "Document", {
+    const draft = (fields: { create?: Row; update?: Row; nested?: Row }, data?: Row) => service.save("Document", {
       action: "update",
       key: { id: "allowed" },
       data,
@@ -1135,7 +1137,7 @@ describe(EntityService.name, () => {
           }] }],
         },
       ] }],
-    });
+    }, actor);
     return { ...fixture, draft };
   }
 });

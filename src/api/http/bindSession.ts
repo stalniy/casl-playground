@@ -1,11 +1,10 @@
-import type { AnyAbility } from "@casl/ability";
 import { AppContainer, createContainer } from "../app/createContainer";
-import type { EntityActor } from "../app/services/EntityService";
+import { EntityAuthorizationService } from "../app/services/EntityAuthorizationService";
 import type { SessionService } from "../app/services/SessionService";
-import { failure, success, type DomainError, type Result } from "../domain/result";
-import type { ApiContext } from "./context";
 import { ExecutionTrace } from "../app/trace";
+import { failure, success, type DomainError, type Result } from "../domain/result";
 import { UserRepository } from "../infra/repositories/UserRepository";
+import type { ApiContext } from "./context";
 
 type RequestWork<T> = (services: AppContainer) =>
   Result<T, DomainError> | Promise<Result<T, DomainError>>;
@@ -30,17 +29,14 @@ export function bindSession(sessions: SessionService) {
       if (!userResult.ok) return userResult;
 
       const scenario = c.get("scenario");
-      const effectivePolicy = await services.policy.load(scenario.id);
-      let ability: AnyAbility | undefined;
-      const actor: EntityActor = {
-        identity: userResult.value,
-        scenarioId: scenario.id,
-        get ability() {
-          ability ??= effectivePolicy.createAbility(userResult.value);
-          return ability;
-        },
-      };
-      return work({ ...services, effectivePolicy, actor });
+      const effectivePolicy = await services.policyService.load(scenario.id);
+      const entityAuthz = new EntityAuthorizationService(
+        userResult.value,
+        scenario.id,
+        c.env.trace,
+        effectivePolicy.createAbility,
+      );
+      return work({ ...services, effectivePolicy, entityAuthz });
     });
   }
 
@@ -51,8 +47,8 @@ export type UseSession = ReturnType<typeof bindSession>["use"];
 export type UseAuthorizedSession = ReturnType<typeof bindSession>["useAuthorized"];
 
 type AuthorizedRequestServices = AppContainer & {
-  effectivePolicy: Awaited<ReturnType<AppContainer["policy"]["load"]>>;
-  actor: EntityActor;
+  effectivePolicy: Awaited<ReturnType<AppContainer["policyService"]["load"]>>;
+  entityAuthz: EntityAuthorizationService;
 };
 
 async function findActingUser(userId: string, trace: ExecutionTrace, users: UserRepository) {

@@ -1,11 +1,11 @@
-import type { UseAuthorizedSession } from "../session";
+import type { UseSession } from "../bindSession";
 import type { Api } from "../context";
 import { success } from "../../domain/result";
 import { errorResponse } from "../responseUtils";
 
-export function registerGetDatabase(app: Api, useAuthorized: UseAuthorizedSession) {
+export function registerGetDatabase(app: Api, use: UseSession) {
   app.get("/database", async (c) => {
-    const result = await useAuthorized(c, async ({ db }) => success(await db.dump()));
+    const result = await use(c, async ({ db }) => success(await db.dump()));
     if (!result.ok) return errorResponse(c, result.error);
 
     return new Response(result.value.stream(), {
