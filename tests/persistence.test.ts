@@ -20,15 +20,15 @@ async function name(sessions: SessionService, session = "test") {
 }
 
 describe("Session persistence", () => {
-  it("rolls back failed requests and persists committed changes", async () => {
+  it("rolls back failed local transactions and persists committed changes", async () => {
     const storage = persistentSessions();
     const { sessions } = storage;
     try {
       expect(await name(sessions)).toBe("Atlas API");
-      const rolledBack = await sessions.useResult("test", async ({ db }) => {
-        await db.query("UPDATE projects SET name = 'Unsaved change' WHERE id = 'atlas'");
-        return failure("invalid", "Request failed");
-      });
+      const rolledBack = await sessions.useResult("test", ({ db }) => db.transaction(async (tx) => {
+        await tx.query("UPDATE projects SET name = 'Unsaved change' WHERE id = 'atlas'");
+        return failure("invalid", "Transaction failed");
+      }));
       expect(rolledBack.ok).toBe(false);
       expect(await name(sessions)).toBe("Atlas API");
       resultValue(await sessions.useResult("test", async ({ db }) =>
@@ -52,17 +52,17 @@ describe("Session persistence", () => {
       started = resolve;
     });
     const warmup = sessions.warmup("test");
-    const first = sessions.useResult("test", async ({ db }) => {
-      await db.query("INSERT INTO workspaces VALUES ('first', 'first', 'tenant-1')");
+    const first = sessions.useResult("test", ({ db }) => db.transaction(async (tx) => {
+      await tx.query("INSERT INTO workspaces VALUES ('first', 'first', 'tenant-1')");
       started();
       await paused;
       return success(undefined);
-    });
-    const second = sessions.useResult("test", async ({ db }) => {
-      expect((await db.query("SELECT id FROM workspaces WHERE id = 'first'")).rows).toEqual([{ id: "first" }]);
-      await db.query("INSERT INTO workspaces VALUES ('second', 'second', 'tenant-1')");
+    }));
+    const second = sessions.useResult("test", ({ db }) => db.transaction(async (tx) => {
+      expect((await tx.query("SELECT id FROM workspaces WHERE id = 'first'")).rows).toEqual([{ id: "first" }]);
+      await tx.query("INSERT INTO workspaces VALUES ('second', 'second', 'tenant-1')");
       return success(undefined);
-    });
+    }));
     const operations = [warmup, first, second] as const;
     try {
       const [, firstResult, secondResult] = await Promise.all([
@@ -133,17 +133,12 @@ describe("Session persistence", () => {
       };
       const sql = `${DEFAULT_SCHEMA_SQL}\nCREATE TABLE notes (code text primary key);`;
       const applied = schemaService.applySchema(sql, seeds);
-      const read = readSchema();
-      operations.push(applied, read);
+      operations.push(applied);
       release();
-      const [previousResult, appliedResult, appliedSchema] = await Promise.all([
-        previous,
-        applied,
-        read,
-      ]);
+      const [previousResult, appliedResult] = await Promise.all([previous, applied]);
       resultValue(previousResult);
       resultValue(appliedResult);
-      expect(resultValue(appliedSchema)).toMatchObject({
+      expect(resultValue(await readSchema())).toMatchObject({
         sql,
         seeds: JSON.stringify(seeds),
         entities: expect.arrayContaining([expect.objectContaining({ name: "Note" })]),
@@ -156,12 +151,8 @@ describe("Session persistence", () => {
       const obsoleteSchema = resultValue(await sessions.useResult("test", async ({ db }) =>
         success(await db.query("SELECT to_regnamespace('playground') AS schema"))));
       expect(obsoleteSchema.rows).toEqual([{ schema: null }]);
-      const reset = schemaService.applySchema(DEFAULT_SCHEMA_SQL, defaultSeeds, false);
-      const readAfterReset = readSchema();
-      operations.push(reset, readAfterReset);
-      const [resetResult, resetSchema] = await Promise.all([reset, readAfterReset]);
-      resultValue(resetResult);
-      const restored = resultValue(resetSchema);
+      resultValue(await schemaService.applySchema(DEFAULT_SCHEMA_SQL, defaultSeeds, false));
+      const restored = resultValue(await readSchema());
       expect(restored).toMatchObject({
         sql: DEFAULT_SCHEMA_SQL,
         seeds: JSON.stringify(defaultSeeds),

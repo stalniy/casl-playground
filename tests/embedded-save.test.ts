@@ -18,6 +18,7 @@ describe("Embedded save", () => {
     await using fixture = await setup();
     const { db, context, section } = fixture;
     const { service, actor } = context(({ can }) => {
+      can("read", "Project");
       can("create", "Project", { tenantId: "tenant-1" });
       can("update", "Project");
     });
@@ -89,6 +90,7 @@ describe("Embedded save", () => {
     await using fixture = await setup();
     const { db, context, section } = fixture;
     const { service, actor } = context(({ can }) => {
+      can("read", "Project");
       can("create", "Project");
     });
     const row = resultValue(await service.save("Project", {
@@ -209,6 +211,7 @@ describe("Embedded save", () => {
     await using fixture = await setup();
     const { db, context, section } = fixture;
     const { service, actor, trace } = context(({ can, cannot }) => {
+      can("read", "Project");
       can("create", "Project");
       cannot("create", "ProjectMembership", { role: "viewer" });
     });
@@ -354,12 +357,15 @@ describe("Embedded save", () => {
       const entitySchemaService = createEntitySchemaService(recursive);
       const recursiveEntitySchema = await entitySchemaService.load();
       const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
-      const service = new EntityService(recursive.withTrace(trace).getRepository("Entity"), entitySchemaService);
+      const service = new EntityService(recursive.withTrace(trace), entitySchemaService);
       const actor = new EntityAuthorizationService(
         defaultSeeds.users[0],
         "rebac",
         trace,
-        () => createMongoAbility([{ action: "create", subject: "Workspace" }]),
+        () => createMongoAbility([
+          { action: "create", subject: "Workspace" },
+          { action: "read", subject: "Workspace" },
+        ]),
       );
       const workspace = recursiveEntitySchema.listEntityTypeMetadata().find(entity => entity.table === "workspaces")!;
       const project = recursiveEntitySchema.listEntityTypeMetadata().find(entity => entity.table === "projects")!;
@@ -400,7 +406,7 @@ describe("Embedded save", () => {
         project_memberships: { $elemMatch: { userId: "alice", projectId: "atlas" } },
       } } });
       const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
-      const service = new EntityService(database.withTrace(trace).getRepository("Entity"), entitySchemaService);
+      const service = new EntityService(database.withTrace(trace), entitySchemaService);
       const actor = new EntityAuthorizationService(defaultSeeds.users[0], "rebac", trace, () => builder.build());
       const eli = new EntityAuthorizationService(
         defaultSeeds.users.find(user => user.id === "eli")!,
@@ -475,7 +481,7 @@ describe("Embedded save", () => {
         const builder = new AbilityBuilder(createMongoAbility);
         rules(builder);
         const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
-        const service = new EntityService(db.withTrace(trace).getRepository("Entity"), entitySchemaService);
+        const service = new EntityService(db.withTrace(trace), entitySchemaService);
         const actor = new EntityAuthorizationService(defaultSeeds.users[0], "rebac", trace, () => builder.build());
         return { service, actor, trace };
       }

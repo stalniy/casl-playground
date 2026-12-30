@@ -1,13 +1,12 @@
 import { z } from "zod";
-import type { Api, ApiContext } from "../context";
-import type { UseAuthorizedSession } from "../bindSession";
-import { body, validate } from "../validation";
-import { success } from "../../domain/result";
-import { errorResponse, respondWithResult } from "../responseUtils";
-import type { EmbeddedEntitySaveInstruction, SaveEntityInstruction, Row } from "../../../app/domain";
+import type { EmbeddedEntitySaveInstruction, Row, SaveEntityInstruction } from "../../../app/domain";
 import type { Entity, EntityType } from "../../domain/EntitySchema";
+import { success } from "../../domain/result";
 import type { RowWithPermissions } from "../../infra/repositories/EntityRepository";
-import { recordKey } from "../../../utils";
+import type { UseAuthorizedSession } from "../bindSession";
+import type { Api, ApiContext } from "../context";
+import { errorResponse, respondWithResult } from "../responseUtils";
+import { body, validate } from "../validation";
 
 const rowSchema = z.record(z.string(), z.json());
 const draftFields = {
@@ -74,10 +73,7 @@ export function registerEntities(app: Api, useAuthorized: UseAuthorizedSession) 
       const savedResult = await entitiesService.save(name, input, entityAuthz);
       if (!savedResult.ok) return savedResult;
 
-      const key = recordKey(savedResult.value.type.metadata, savedResult.value.props) as Row;
-      const readBack = await entitiesService.get(name, key, entityAuthz);
-      if (!readBack.ok) return readBack;
-      return success(readableRecord(readBack.value));
+      return success(readableRecord(savedResult.value));
     });
   }));
 

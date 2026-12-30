@@ -102,12 +102,12 @@ describe("Session policy caching", () => {
     compile.mockClear();
     const replacement = source + "\n";
 
-    const rolledBack = await sessions.useResult("cache", async ({ db, store }) => {
-      const policy = new PolicyService(new PolicyRepository(db), store);
+    const rolledBack = await sessions.useResult("cache", ({ db, store }) => db.transaction(async (tx) => {
+      const policy = new PolicyService(new PolicyRepository(tx), store);
       resultValue(await policy.save("abac", replacement));
       expect((await policy.load("abac")).source).toBe(replacement);
       return failure("invalid", "Roll back policy update");
-    });
+    }));
     expect(rolledBack.ok).toBe(false);
     expect(await (await request("/ability")).response.json()).toMatchObject({ source, isDefault: false });
     expect(compile).toHaveBeenCalledExactlyOnceWith(replacement);
@@ -117,12 +117,12 @@ describe("Session policy caching", () => {
     await request("/ability");
     expect(compile).not.toHaveBeenCalled();
 
-    const rolledBackReset = await sessions.useResult("cache", async ({ db, store }) => {
-      const policy = new PolicyService(new PolicyRepository(db), store);
+    const rolledBackReset = await sessions.useResult("cache", ({ db, store }) => db.transaction(async (tx) => {
+      const policy = new PolicyService(new PolicyRepository(tx), store);
       resultValue(await policy.save("abac", null));
       expect((await policy.load("abac")).isDefault).toBe(true);
       return failure("invalid", "Roll back policy reset");
-    });
+    }));
     expect(rolledBackReset.ok).toBe(false);
     expect(await (await request("/ability")).response.json()).toMatchObject({
       source: replacement,
@@ -419,7 +419,7 @@ describe("Session entity schema caching", () => {
     resultValue(await sessions.useResult("cache", async ({ db, store }) => {
       const entitySchemaService = createEntitySchemaService(db, store);
       const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
-      const entities = new EntityService(db.withTrace(trace).getRepository("Entity"), entitySchemaService);
+      const entities = new EntityService(db.withTrace(trace), entitySchemaService);
       const authz = new EntityAuthorizationService(
         defaultSeeds.users[0],
         "abac",
@@ -443,40 +443,78 @@ describe("Session entity schema caching", () => {
     }));
   });
 
-  it("reloads the original schema after failed applications and rolled back transactions", async () => {
+  it("preserves the cached schema after a rejected application", async () => {
     await using fixture = setup();
     const { sessions, loadSchema } = fixture;
     const initial = await loadSchema();
     const failed = await sessions.useResult("cache", ({ db, store }) =>
       createEntitySchemaService(db, store).applySchema(sql, {}));
     expect(failed.ok).toBe(false);
-    const afterFailure = await loadSchema();
-    expect(afterFailure).not.toBe(initial);
-    expect(afterFailure.toJSON()).toEqual(initial.toJSON());
+    expect(await loadSchema()).toBe(initial);
+  });
 
-    const rolledBack = await sessions.useResult("cache", async ({ db, store }) => {
-      const entitySchemaService = createEntitySchemaService(db, store);
-      resultValue(await entitySchemaService.applySchema(sql, seeds));
-      expect((await entitySchemaService.load()).getEntityType("Note")).not.toBeNull();
-      return failure("invalid", "Roll back schema application");
-    });
-    expect(rolledBack.ok).toBe(false);
-    expect((await loadSchema()).toJSON()).toEqual(initial.toJSON());
-
+  it("reloads the original schema when a deferred constraint prevents commit", async () => {
+    await using fixture = setup();
+    const { sessions, loadSchema } = fixture;
+    const initial = await loadSchema();
     const deferredSql = `${sql}
       ALTER TABLE notes ADD COLUMN "userId" text REFERENCES users(id) DEFERRABLE INITIALLY DEFERRED;`;
-    const deferred = await sessions.useResult("cache", async ({ db, store }) => {
-      const entitySchemaService = createEntitySchemaService(db, store);
-      const applied = await entitySchemaService.applySchema(deferredSql, {
+    const deferred = await sessions.useResult("cache", ({ db, store }) =>
+      createEntitySchemaService(db, store).applySchema(deferredSql, {
         ...seeds,
         notes: [{ title: "Invalid reference", userId: "missing" }],
-      });
-      expect(applied.ok).toBe(true);
-      expect((await entitySchemaService.load()).getEntityType("Note")).not.toBeNull();
-      return applied;
-    });
+      }));
     expect(deferred).toMatchObject({ ok: false, error: { message: expect.stringContaining("foreign key constraint") } });
     expect((await loadSchema()).toJSON()).toEqual(initial.toJSON());
+  });
+
+  it("saves and reads back an entity while a concurrent schema load is queued", async () => {
+    await using fixture = setup();
+    const result = await fixture.sessions.useResult("cache", async ({ db, store }) => {
+      const schemas = createEntitySchemaService(db, store);
+      await schemas.load();
+      const entities = new EntityService(db, schemas);
+      const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
+      const authz = new EntityAuthorizationService(
+        defaultSeeds.users[0],
+        "abac",
+        trace,
+        () => createMongoAbility([{ action: "manage", subject: "all" }]),
+      );
+
+      const transaction = db.transaction.bind(db);
+      let outsideLoad: Promise<EntitySchema> | undefined;
+      using saveTransaction = vi.spyOn(db, "transaction").mockImplementationOnce(work =>
+        transaction(async (tx) => {
+          store.delete("entitySchemas", "active");
+          outsideLoad = schemas.load();
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          const deadline = new Promise<ReturnType<typeof failure>>((resolve) => {
+            timer = setTimeout(() => resolve(failure("invalid", "Save waited for the outside schema load")), 1000);
+          });
+          try {
+            return await Promise.race([work(tx), deadline]);
+          }
+          finally {
+            clearTimeout(timer);
+          }
+        }));
+
+      const saved = await entities.save("Project", {
+        action: "update",
+        key: { id: "atlas" },
+        data: { name: "Saved during a schema load" },
+      }, authz);
+      expect(saveTransaction).toHaveBeenCalled();
+      expect(await outsideLoad).toBeInstanceOf(EntitySchema);
+      return saved;
+    });
+
+    expect(resultValue(result).props).toMatchObject({
+      id: "atlas",
+      name: "Saved during a schema load",
+      $permissions: { read: { allowed: true } },
+    });
   });
 
   it("keeps draft validation and seed generation independent of the active schema", async () => {

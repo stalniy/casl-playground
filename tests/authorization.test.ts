@@ -89,7 +89,7 @@ describe("Authorization", () => {
           const user = defaultSeeds.users.find(user => user.id === grants.identity)!;
           const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
           const adapter = db.withTrace(trace);
-          const service = new EntityService(adapter.getRepository("Entity"), entitySchemaService);
+          const service = new EntityService(adapter, entitySchemaService);
           const authz = new EntityAuthorizationService(
             user,
             scenario.id,
@@ -151,7 +151,7 @@ describe("Authorization", () => {
     await using fixture = await setup();
     const { db, entitySchemaService } = fixture;
     const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
-    const service = new EntityService(db.withTrace(trace).getRepository("Entity"), entitySchemaService);
+    const service = new EntityService(db.withTrace(trace), entitySchemaService);
     const identity = defaultSeeds.users[0];
     const createAbility = () => createMongoAbility([
       { action: "read", subject: "Project", conditions: { id: "atlas" } },
