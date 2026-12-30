@@ -11,6 +11,7 @@ export default defineConfig({
           name: "unit",
           include: ["tests/*.test.{ts,js}"],
           testTimeout: 30_000,
+          setupFiles: ["./tests/mock-ses-lockdown.ts"],
           globalSetup: ["./tests/create-database-snapshot.ts"],
         },
       },

@@ -1,3 +1,4 @@
+import "../../src/ui/serviceWorker/lockdown";
 import { IdbFs } from "@electric-sql/pglite";
 import { describe, expect, it, vi } from "vitest";
 import { openDatabase } from "../../src/api/infra/db/createDbAdapter";

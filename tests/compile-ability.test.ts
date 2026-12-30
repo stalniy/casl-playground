@@ -1,7 +1,10 @@
-import { describe, expect, it } from "vitest";
+import "../src/ui/serviceWorker/lockdown";
+import { describe, expect, it, vi } from "vitest";
 import { compileAbilitySource } from "../src/api/app/compileAbilitySource";
 import { getDefaultAbilitySource as defaultAbilitySource } from "../src/api/app/services/PolicyService";
 import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
+
+vi.hoisted(() => vi.unstubAllGlobals());
 
 describe(compileAbilitySource.name, () => {
   it("applies edits to the exported Claims starter with a typed builder", () => {
@@ -98,6 +101,8 @@ describe(compileAbilitySource.name, () => {
   ])("blocks browser APIs during evaluation (%s)", (code) => {
     const draft = defaultAbilitySource("abac").replace("  return build();", `  ${code}\n  return build();`);
     const user = defaultSeeds.users[0];
+
+    expect(Object.isFrozen(Object.prototype)).toBe(true);
     expect(() => compileAbilitySource(draft)(user)).toThrow();
   });
 

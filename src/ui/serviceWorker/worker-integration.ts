@@ -1,3 +1,4 @@
+import "./lockdown";
 import { Hono } from "hono";
 import { handle } from "@hono/service-worker";
 import { type ExecutionTrace, SessionService, createApi, identifier } from "../../api";
