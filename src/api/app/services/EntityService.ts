@@ -90,9 +90,8 @@ export class EntityService {
     };
   }
 
-  async #getEntityType(name: string, tx?: DbAdapter) {
-    const entitySchemaService = tx ? this.#entitySchemaService.fork(tx) : this.#entitySchemaService;
-    const entitySchema = await entitySchemaService.load();
+  async #getEntityType(name: string) {
+    const entitySchema = await this.#entitySchemaService.load();
     const entityType = entitySchema.getEntityType(name);
     if (!entityType) return failure("invalid", "Unknown entity.");
 
@@ -134,7 +133,10 @@ export class EntityService {
   async get(name: string, key: Row, authz: EntityAuthorizationService) {
     const entityTypeResult = await this.#getEntityType(name);
     if (!entityTypeResult.ok) return entityTypeResult;
-    const entityType = entityTypeResult.value;
+    return await this.#getEntity(entityTypeResult.value, key, authz);
+  }
+
+  async #getEntity(entityType: EntityType, key: Row, authz: EntityAuthorizationService) {
     const metadata = entityType.metadata;
 
     if (!authz.can("read", metadata.name)) return failure("denied", "Read denied.");
@@ -186,23 +188,22 @@ export class EntityService {
     saveInstruction: SaveEntityInstruction,
     authz: EntityAuthorizationService,
   ) {
+    const entityTypeResult = await this.#getEntityType(name);
+    if (!entityTypeResult.ok) return entityTypeResult;
+
     return this.#db.transaction((tx) => {
-      return this.fork(tx).#saveOutsideTransaction(name, saveInstruction, authz);
+      return this.fork(tx).#saveEntity(entityTypeResult.value, saveInstruction, authz);
     });
   }
 
-  async #saveOutsideTransaction(
-    name: string,
+  async #saveEntity(
+    entityType: EntityType,
     saveInstruction: SaveEntityInstruction,
     authz: EntityAuthorizationService,
   ) {
-    const entityTypeResult = await this.#getEntityType(name);
-    if (!entityTypeResult.ok) return entityTypeResult;
-    const entityType = entityTypeResult.value;
-
     const action = saveInstruction.action;
     const denied = () => failure("denied", action === "create" ? "Create denied." : "Update denied.");
-    if (!authz.can(action, entityType.metadata.name)) return denied();
+    if (!authz.can(action, entityType.name)) return denied();
     const { where, fieldPredicates } = this.#savePermissions(authz, entityType, saveInstruction);
 
     let savedEntityResult: Result<Entity, DomainError>;
@@ -234,6 +235,6 @@ export class EntityService {
     }
 
     const key = recordKey(entityType.metadata, savedEntityResult.value.props) as Row;
-    return await this.get(name, key, authz);
+    return await this.#getEntity(entityType, key, authz);
   }
 }

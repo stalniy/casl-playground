@@ -101,10 +101,15 @@ describe(EntityService.name, () => {
       .toMatchObject({ title: "Changed", tenant: "a", state: "draft" });
     expect(trace.sql.filter(item => item.sql === "ROLLBACK")).toHaveLength(3);
     expect(guardedUpdates()).toHaveLength(3);
-    expect(trace.authorization).toHaveLength(15);
-    expect(trace.authorization.filter(item => item.stage === "type")).toHaveLength(4);
-    expect(trace.authorization.every(item => item.action === "update"
-      && (item.stage === "sql-filter" || (item.stage === "type" && item.allowed)))).toBe(true);
+    const updateChecks = trace.authorization.filter(item => item.action === "update");
+    expect(updateChecks).toHaveLength(17);
+    expect(updateChecks.filter(item => item.stage === "type")).toHaveLength(4);
+    expect(updateChecks.every(item => item.stage === "sql-filter" || (item.stage === "type" && item.allowed))).toBe(true);
+    expect(trace.authorization).toContainEqual(expect.objectContaining({
+      action: "read",
+      stage: "type",
+      allowed: true,
+    }));
   });
 
   it("uses nested relationships and composite joins for reads, updates and UI permissions", async () => {
@@ -136,6 +141,7 @@ describe(EntityService.name, () => {
 
   it("rejects implicitly forbidden fields and preserves omitted fields", async () => {
     await using fixture = await setup(({ can }) => {
+      can("read", "Document");
       can("update", "Document", ["title", "payload"], {
         grants: { $elemMatch: { grant_tags: { $elemMatch: { tag: "edit" } } } },
       });
@@ -158,7 +164,10 @@ describe(EntityService.name, () => {
   });
 
   it("updates all mutable fields when the update rule has no field restriction", async () => {
-    await using fixture = await setup(({ can }) => can("update", "Document"));
+    await using fixture = await setup(({ can }) => {
+      can("read", "Document");
+      can("update", "Document");
+    });
     const { db, service, actor } = fixture;
     const data = { title: "Changed", payload: { changed: true }, tenant: "b", state: "published" };
     expect(resultValue(await service.save("Document", { action: "update", key: { id: "allowed" }, data }, actor)).props)
@@ -169,6 +178,7 @@ describe(EntityService.name, () => {
 
   it("validates fields before rejecting explicitly forbidden updates", async () => {
     await using fixture = await setup(({ can, cannot }) => {
+      can("read", "Document");
       can("update", "Document");
       cannot("update", "Document", ["tenant", "state"]);
     });
@@ -198,10 +208,12 @@ describe(EntityService.name, () => {
 
   it.each([
     { mode: "grants", rules: ({ can }: AbilityBuilder<ReturnType<typeof createMongoAbility>>) => {
+      can("read", "Document");
       can("update", "Document", "state");
       can("update", "Document", "title", { state: "published" });
     } },
     { mode: "denials", rules: ({ can, cannot }: AbilityBuilder<ReturnType<typeof createMongoAbility>>) => {
+      can("read", "Document");
       can("update", "Document");
       cannot("update", "Document", "title", { state: "draft" });
     } },
@@ -232,9 +244,11 @@ describe(EntityService.name, () => {
 
   it.each([
     { mode: "allowlist", rules: ({ can }: AbilityBuilder<ReturnType<typeof createMongoAbility>>) => {
+      can("read", "Document");
       can("update", "Document", ["title", "notes", "notes.id", "notes.title", "notes.tags.label"]);
     } },
     { mode: "denylist", rules: ({ can, cannot }: AbilityBuilder<ReturnType<typeof createMongoAbility>>) => {
+      can("read", "Document");
       can("update", "Document");
       cannot("update", "Document", ["notes.private", "notes.tags.private"]);
     } },
@@ -267,7 +281,10 @@ describe(EntityService.name, () => {
   });
 
   it("applies unrestricted root field rules to embedded drafts", async () => {
-    await using fixture = await setupEmbeddedDraft(({ can }) => can("update", "Document"));
+    await using fixture = await setupEmbeddedDraft(({ can }) => {
+      can("read", "Document");
+      can("update", "Document");
+    });
     const { db, draft } = fixture;
     resultValue(await draft({
       create: { private: "changed" },
@@ -383,6 +400,7 @@ describe(EntityService.name, () => {
 
   it("checks embedded field permissions against proposed root attributes", async () => {
     await using fixture = await setup(({ can, cannot }) => {
+      can("read", "Document");
       can("update", "Document");
       cannot("update", "Document", "notes.title", { state: "published" });
     }, "rebac", `
@@ -414,6 +432,7 @@ describe(EntityService.name, () => {
 
   it("evaluates relational field restrictions against the starting database state", async () => {
     await using fixture = await setup(({ can, cannot }) => {
+      can("read", "Document");
       can("update", "Document");
       cannot("update", "Document", ["title", "notes.title"], {
         notes: { $elemMatch: { title: "Locked" } },
@@ -679,6 +698,7 @@ describe(EntityService.name, () => {
 
   it("sets fields explicitly permitted on create", async () => {
     await using fixture = await setup(({ can }) => {
+      can("read", "Document");
       can("create", "Document", ["id", "title", "state"]);
     });
     const { db, service, actor } = fixture;
@@ -690,6 +710,7 @@ describe(EntityService.name, () => {
 
   it("rejects implicitly forbidden create fields and defaults omitted fields", async () => {
     await using fixture = await setup(({ can }) => {
+      can("read", "Document");
       can("create", "Document", ["id", "title"]);
     });
     const { db, service, actor, trace } = fixture;
@@ -714,6 +735,7 @@ describe(EntityService.name, () => {
 
   it("rejects explicitly forbidden create fields when their condition matches the proposed record", async () => {
     await using fixture = await setup(({ can, cannot }) => {
+      can("read", "Document");
       can("create", "Document");
       cannot("create", "Document", ["tenant", "state"], { title: "Created" });
     });
@@ -734,6 +756,7 @@ describe(EntityService.name, () => {
 
   it("evaluates conditional field grants against omitted defaults", async () => {
     await using fixture = await setup(({ can }) => {
+      can("read", "Document");
       can("create", "Document", ["state"]);
       can("create", "Document", ["title"], { tenant: "a", state: "draft" });
     });
@@ -748,6 +771,7 @@ describe(EntityService.name, () => {
 
   it("evaluates create field conditions against existing database relationships", async () => {
     await using fixture = await setup(({ can }) => {
+      can("read", "Document");
       can("create", "Document", ["id"]);
       can("create", "Document", ["title"], { grants: { $elemMatch: { user_id: "alice" } } });
     }, "rebac", `
@@ -766,6 +790,7 @@ describe(EntityService.name, () => {
 
   it("evaluates a volatile default once and preserves its value in the inserted record", async () => {
     await using fixture = await setup(({ can }) => {
+      can("read", "Document");
       can("create", "Document", ["title"], { revision: 1 });
     }, "rebac", `
       CREATE SEQUENCE revision_seq;
@@ -793,7 +818,10 @@ describe(EntityService.name, () => {
   });
 
   it("allows an empty payload and rejects a payload containing only forbidden fields", async () => {
-    await using fixture = await setup(({ can }) => can("create", "Document", ["title"]));
+    await using fixture = await setup(({ can }) => {
+      can("read", "Document");
+      can("create", "Document", ["title"]);
+    });
     const { db, service, actor } = fixture;
     await expect(service.save("Document", { action: "create", data: { tenant: "b" } }, actor))
       .resolves.toMatchObject({ ok: false, error: { kind: "denied", message: "Create denied." } });
@@ -814,6 +842,7 @@ describe(EntityService.name, () => {
 
   it("checks create fields against the proposed record before triggers run", async () => {
     await using fixture = await setup(({ can, cannot }) => {
+      can("read", "Document");
       can("create", "Document");
       cannot("create", "Document", "tenant", { state: "published" });
     }, "rebac", `
@@ -838,6 +867,7 @@ describe(EntityService.name, () => {
 
   it("rejects forbidden embedded create fields using root-relative permissions", async () => {
     await using fixture = await setup(({ can, cannot }) => {
+      can("read", "Document");
       can("create", "Document", ["notes", "notes.id", "notes.title", "notes.private"]);
       cannot("create", "Document", "notes.private", { state: "draft" });
     }, "rebac", `
@@ -900,6 +930,7 @@ describe(EntityService.name, () => {
 
   it("checks inserted defaults and trigger results, rolling back denied inserts", async () => {
     await using fixture = await setup(({ can }) => {
+      can("read", "Document");
       can("create", "Document", { tenant: "a", state: "draft" });
     });
     const { db, service, actor, trace } = fixture;
@@ -920,10 +951,15 @@ describe(EntityService.name, () => {
     expect((await db.query("SELECT count(*)::int AS count FROM documents")).rows)
       .toEqual([{ count: 3 }]);
     expect(trace.sql.filter(item => item.sql === "ROLLBACK")).toHaveLength(2);
-    expect(trace.authorization).toHaveLength(8);
-    expect(trace.authorization.filter(item => item.stage === "type")).toHaveLength(3);
-    expect(trace.authorization.every(item => item.action === "create"
-      && (item.stage === "sql-filter" || (item.stage === "type" && item.allowed)))).toBe(true);
+    const createChecks = trace.authorization.filter(item => item.action === "create");
+    expect(createChecks).toHaveLength(8);
+    expect(createChecks.filter(item => item.stage === "type")).toHaveLength(3);
+    expect(createChecks.every(item => item.stage === "sql-filter" || (item.stage === "type" && item.allowed))).toBe(true);
+    expect(trace.authorization).toContainEqual(expect.objectContaining({
+      action: "read",
+      stage: "type",
+      allowed: true,
+    }));
     const inserts = trace.sql.filter(item => item.sql.startsWith("INSERT"));
     expect(inserts).toHaveLength(3);
     expect(inserts.every(item => item.sql.includes("SELECT") && item.sql.includes("WHERE"))).toBe(true);
@@ -965,12 +1001,12 @@ describe(EntityService.name, () => {
       .resolves.toMatchObject({ ok: false, error: { kind: "denied", message: "Create denied." } });
     expect(trace.authorization).toEqual(["update", "read", "create"].map(action =>
       expect.objectContaining({ stage: "type", action, subject: "Document", allowed: false })));
-    expect(trace.sql).toHaveLength(0);
+    expect(trace.sql.map(item => item.sql)).toEqual(["BEGIN", "ROLLBACK", "BEGIN", "ROLLBACK"]);
     expect(resultValue(await service.list("Document", actor))).toEqual([]);
     expect((await db.query("SELECT id, title FROM documents ORDER BY id")).rows)
       .toEqual([{ id: "allowed", title: "Allowed" }, { id: "blocked", title: "Blocked" }]);
-    expect(trace.sql).toHaveLength(1);
-    expect(trace.sql[0].sql).toMatch(/^SELECT.*FROM "documents".*WHERE/s);
+    expect(trace.sql.slice(4).map(item => item.sql))
+      .toEqual([expect.stringMatching(/^SELECT.*FROM "documents".*WHERE/s)]);
   });
 
   it("authorizes deletes in SQL independently of read permission", async () => {
@@ -1071,7 +1107,7 @@ describe(EntityService.name, () => {
       const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
       const builder = new AbilityBuilder(createMongoAbility);
       rules(builder);
-      const service = new EntityService(db.withTrace(trace).getRepository("Entity"), entitySchemaService);
+      const service = new EntityService(db.withTrace(trace), entitySchemaService);
       const actor = new EntityAuthorizationService(
         { id: "alice", name: "Alice", role: "admin", tenantId: "a" },
         scenario,
