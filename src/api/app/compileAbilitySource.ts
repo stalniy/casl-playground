@@ -6,15 +6,10 @@ import * as ucastMongo from "@ucast/mongo";
 import * as ucastSql from "@ucast/sql";
 import * as ucastMongo2js from "@ucast/mongo2js";
 import { transform as transformTs } from "sucrase";
-import "ses";
 import type { Identity } from "../../app/domain";
 
 export const maxAbilitySourceLength = 12_000;
 export type CreateAppAbility = (identity: Identity) => AnyAbility;
-
-if (typeof harden === "undefined") {
-  lockdown({ overrideTaming: "severe" });
-}
 
 const packages: Record<string, object> = harden({
   "@casl/ability": { ...casl },
