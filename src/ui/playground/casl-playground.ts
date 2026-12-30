@@ -199,8 +199,8 @@ export class CaslPlayground extends LitElement {
       this.#client = new Client(this.apiBase);
       this.#clientContext.setValue(this.#client);
     }
-    const scenarioChanged = changed.has("scenario") && changed.get("scenario") !== this.scenario;
-    const sessionChanged = changed.has("session") && changed.get("session") !== this.session;
+    let scenarioChanged = changed.has("scenario") && changed.get("scenario") !== this.scenario;
+    let sessionChanged = changed.has("session") && changed.get("session") !== this.session;
     if (
       (scenarioChanged || sessionChanged)
       && !this.#approvedContextChange
@@ -208,8 +208,31 @@ export class CaslPlayground extends LitElement {
     ) {
       if (scenarioChanged) this.scenario = changed.get("scenario")!;
       if (sessionChanged) this.session = changed.get("session");
+      scenarioChanged = false;
+      sessionChanged = false;
     }
     this.#approvedContextChange = false;
+
+    if (!this.isConnected) return;
+    const runtimeChanged = (["apiBase", "workerUrl", "workerScope"] as const).some(key =>
+      changed.has(key));
+    const contextChanged = scenarioChanged || sessionChanged;
+    const selectionChanged = contextChanged || changed.has("identity");
+    if (runtimeChanged || sessionChanged) this._persistenceWarning = false;
+    if (runtimeChanged || contextChanged) {
+      this.#authorization?.invalidate();
+    }
+    if (selectionChanged || runtimeChanged) {
+      this.#authorization?.cancel();
+      this.#sessionActions?.cancel();
+    }
+    if (runtimeChanged || this.#connection === 0) {
+      void this.#start();
+    }
+    else if (selectionChanged) {
+      if (this.#ready) void this.#refresh(contextChanged ? "context" : "identity");
+      else if (this.#online && this._runtime === "starting") void this.#start();
+    }
   }
 
   #confirmDiscard() {
@@ -223,29 +246,9 @@ export class CaslPlayground extends LitElement {
       this.#emit("scenario-change", { scenario: this.#scenario.id });
     if (changed.has("identity") && changed.get("identity") !== undefined)
       this.#emit("identity-change", { identity: this.#user });
-    const runtimeChanged = (["apiBase", "workerUrl", "workerScope"] as const).some(key =>
-      changed.has(key));
-    const scenarioChanged = changed.has("scenario") && changed.get("scenario") !== this.scenario;
-    const sessionChanged = changed.has("session") && changed.get("session") !== this.session;
     if (this.#observedScenario !== this.#scenario.id) {
       this.#observedScenario = this.#scenario.id;
       this.#observe({ event: "scenario-used", scenario: this.#scenario.id });
-    }
-    const selectionChanged = scenarioChanged || sessionChanged || changed.has("identity");
-    if (runtimeChanged || sessionChanged) this._persistenceWarning = false;
-    if (runtimeChanged || sessionChanged || scenarioChanged) {
-      this.#authorization?.invalidate();
-    }
-    if (selectionChanged || runtimeChanged) {
-      this.#authorization?.cancel();
-      this.#sessionActions?.cancel();
-    }
-    if (runtimeChanged || this.#connection === 0) {
-      void this.#start();
-    }
-    else if (selectionChanged) {
-      if (this.#ready) void this.#refresh(scenarioChanged || sessionChanged ? "context" : "identity");
-      else if (this.#online && this._runtime === "starting") void this.#start();
     }
   }
 

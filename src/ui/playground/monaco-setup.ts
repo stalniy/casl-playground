@@ -1,4 +1,5 @@
 import { editor, Uri } from "monaco-editor/editor/editor.api.js";
+import "monaco-editor/editor/common/services/treeViewsDndService.js";
 import "monaco-editor/editor/contrib/suggest/browser/suggestController.js";
 import "monaco-editor/editor/contrib/hover/browser/hoverContribution.js";
 import "monaco-editor/editor/contrib/bracketMatching/browser/bracketMatching.js";
@@ -6,6 +7,7 @@ import "monaco-editor/editor/contrib/clipboard/browser/clipboard.js";
 import "monaco-editor/editor/contrib/find/browser/findController.js";
 import "monaco-editor/editor/contrib/gotoError/browser/gotoError.js";
 import "monaco-editor/editor/contrib/comment/browser/comment.js";
+import "monaco-editor/editor/contrib/codelens/browser/codeLensCache.js";
 import "monaco-editor/languages/definitions/sql/register.js";
 import "monaco-editor/languages/features/json/register.js";
 import "./monaco-environment";
