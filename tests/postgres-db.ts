@@ -1,22 +1,24 @@
-import { openTemporaryDatabase, type DbAdapter } from "../src/api/infra/db/createDbAdapter";
+import { readFile } from "node:fs/promises";
+import { PGlite } from "@electric-sql/pglite";
+import { inject } from "vitest";
+import { createDbAdapter, type DbConnection } from "../src/api/infra/db/createDbAdapter";
 import { EntitySchemaRepository, type EntitySchemaSeeds } from "../src/api/infra/repositories/EntitySchemaRepository";
 import { success } from "../src/api/domain/result";
-import { EntitySchemaService } from "../src/api/app/services/EntitySchemaService";
-import type { SessionStoreValues } from "../src/api/app/SessionStoreValues";
-import { SessionStore } from "../src/api/infra/SessionStore";
 
-export function createEntitySchemaService(
-  db: DbAdapter,
-  store = new SessionStore<SessionStoreValues>({
-    abilityFactories: 1,
-    entitySchemas: 1,
-  }),
-) {
-  return new EntitySchemaService(db, store);
+let snapshot: Promise<Blob> | undefined;
+
+export async function openTestDatabase(
+  _session?: string,
+  reportPersistence?: (persisted: boolean) => void,
+): Promise<DbConnection> {
+  snapshot ??= readFile(inject("blankDatabaseSnapshot")).then(bytes => new Blob([bytes]));
+  const db = await PGlite.create({ loadDataDir: await snapshot });
+  reportPersistence?.(false);
+  return createDbAdapter(db, undefined, openTestDatabase);
 }
 
 export async function createPostgresDb(sql: string, seeds: EntitySchemaSeeds) {
-  const db = await openTemporaryDatabase();
+  const db = await openTestDatabase();
   try {
     const result = await new EntitySchemaRepository(db).initializeEntitySchema(sql, seeds);
     if (result.ok) return success(db);

@@ -1,5 +1,5 @@
 import { resultValue } from "./result-value";
-import { createEntitySchemaService } from "./postgres-db";
+import { createEntitySchemaService } from "./entity-schema-service";
 import { createMongoAbility } from "@casl/ability";
 import { describe, expect, it, vi } from "vitest";
 import { createApi } from "../src/api/createApi";
@@ -10,13 +10,13 @@ import { EntityAuthorizationService } from "../src/api/app/services/EntityAuthor
 import { PolicyService, getDefaultAbilitySource as defaultAbilitySource } from "../src/api/app/services/PolicyService";
 import { EntitySchemaRepository } from "../src/api/infra/repositories/EntitySchemaRepository";
 import { PolicyRepository } from "../src/api/infra/repositories/PolicyRepository";
-import { openTemporaryDatabase } from "../src/api/infra/db/createDbAdapter";
 import { EntitySchema } from "../src/api/domain/EntitySchema";
 import { failure, success } from "../src/api/domain/result";
 import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
 import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
 import * as compiler from "../src/api/app/compileAbilitySource";
 import type { ExecutionTrace } from "../src/api/app/trace";
+import { openTestDatabase } from "./postgres-db";
 
 const source = `import { AbilityBuilder, createMongoAbility } from '@casl/ability';
 export function defineAbility(user) {
@@ -549,7 +549,7 @@ describe("Session entity schema caching", () => {
 });
 
 function setup() {
-  const sessions = new SessionService(openTemporaryDatabase);
+  const sessions = new SessionService(openTestDatabase);
   const api = createApi("/api", sessions);
   const compile = vi.spyOn(compiler, "compileAbilitySource");
   const loadActiveSchema = vi.spyOn(EntitySchemaService.prototype, "load");

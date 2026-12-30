@@ -6,7 +6,14 @@ export default defineConfig({
   test: {
     maxWorkers: 2,
     projects: [
-      { test: { name: "unit", include: ["tests/*.test.{ts,js}"], testTimeout: 30_000 } },
+      {
+        test: {
+          name: "unit",
+          include: ["tests/*.test.{ts,js}"],
+          testTimeout: 30_000,
+          globalSetup: ["./tests/create-database-snapshot.ts"],
+        },
+      },
       mergeConfig(viteConfig, {
         optimizeDeps: {
           exclude: ["monaco-editor", "@electric-sql/pglite"],

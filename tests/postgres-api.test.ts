@@ -13,13 +13,14 @@ import { getDefaultAbilitySource as defaultAbilitySource } from "../src/api/app/
 import type { ExecutionTrace } from "../src/api/app/trace";
 import type { EmbeddedEntitySaveInstruction, EntityTypeMetadata } from "../src/app/domain";
 import { resultValue } from "./result-value";
+import { openTestDatabase } from "./postgres-db";
 
 describe("PostgreSQL API", () => {
   it.each([
     ["POST", "/entity-schema/validate", `CREATE SCHEMA "casl-playground";`],
     ["PUT", "/entity-schema", `CREATE SCHEMA IF NOT EXISTS "casl-playground";`],
   ])("returns a reserved schema diagnostic for %s %s", async (method, path, sql) => {
-    await using fixture = setup(new SessionService());
+    await using fixture = setup(new SessionService(openTestDatabase));
     const api = createApi("/api", fixture.sessions);
     const response = await api.fetch(new Request(`http://localhost/api${path}`, {
       method,
@@ -40,7 +41,7 @@ describe("PostgreSQL API", () => {
   });
 
   it("loads and traces the acting user only for authorized requests", async () => {
-    await using fixture = setup(new SessionService());
+    await using fixture = setup(new SessionService(openTestDatabase));
     const api = createApi("/api", fixture.sessions);
     const request = async (path: string, method: string, identity: string, data?: unknown) => {
       const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
@@ -98,7 +99,7 @@ describe("PostgreSQL API", () => {
     ["export function defineAbility() { return {}; }", "The ability definition must return a CASL ability."],
     ["export function defineAbility() { throw 'Evaluation failed'; }", "Evaluation failed"],
   ])("returns the source and evaluation error for an invalid ability and accepts a replacement (%s)", async (source, error) => {
-    await using fixture = setup(new SessionService());
+    await using fixture = setup(new SessionService(openTestDatabase));
     const api = createApi("/api", fixture.sessions);
     const request = (path: string, method = "GET", data?: unknown) => api.fetch(
       new Request(`http://localhost/api${path}`, {
@@ -141,7 +142,7 @@ describe("PostgreSQL API", () => {
   });
 
   it("returns 500 for a persisted source that cannot compile and allows restoring the default", async () => {
-    await using fixture = setup(new SessionService());
+    await using fixture = setup(new SessionService(openTestDatabase));
     const { sessions } = fixture;
     const api = createApi("/api", sessions);
     resultValue(await sessions.useResult("invalid-persisted-ability", async ({ db }) =>
@@ -187,7 +188,7 @@ describe("PostgreSQL API", () => {
   });
 
   it("enforces conditional collection grants and denials atomically over HTTP", async () => {
-    const sessions = new SessionService();
+    const sessions = new SessionService(openTestDatabase);
     const api = createApi("/api", sessions);
     const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
     const request = (path: string, method = "GET", data?: unknown) => api.fetch(
@@ -259,7 +260,7 @@ describe("PostgreSQL API", () => {
   });
 
   it("returns validation errors for incomplete record keys and foreign-key-blocked deletions", async () => {
-    const sessions = new SessionService();
+    const sessions = new SessionService(openTestDatabase);
     const api = createApi("/api", sessions);
     const request = (path: string, method = "GET", data?: unknown) => api.fetch(
       new Request(`http://localhost/api${path}`, {
@@ -308,7 +309,7 @@ describe("PostgreSQL API", () => {
   });
 
   it("returns 500 and rolls back an aggregate when an unexpected database error occurs", async () => {
-    const sessions = new SessionService();
+    const sessions = new SessionService(openTestDatabase);
     const api = createApi("/api", sessions);
     const request = (path: string, method = "GET", data?: unknown) => api.fetch(
       new Request(`http://localhost/api${path}`, {
@@ -470,7 +471,7 @@ describe("PostgreSQL API", () => {
   });
 
   it("runs PostgreSQL requests and restores the exported SQL", async () => {
-    await using fixture = setup(new SessionService());
+    await using fixture = setup(new SessionService(openTestDatabase));
     const { sessions } = fixture;
     const api = createApi("/api", sessions);
     const request = async (path: string, method = "GET", data?: unknown, identity = "eli") => {
@@ -614,7 +615,7 @@ describe("PostgreSQL API", () => {
   }, 30000);
 
   it("runs tenant and relationship predicates using PostgreSQL", async () => {
-    await using fixture = setup(new SessionService());
+    await using fixture = setup(new SessionService(openTestDatabase));
     const { sessions } = fixture;
     const api = createApi("/api", sessions);
     for (const scenario of ["abac", "rebac"]) {
@@ -686,7 +687,7 @@ describe("PostgreSQL API", () => {
   }, 30000);
 
   it("returns only readable fields and SQL-computed grants from list, get and save", async () => {
-    await using fixture = setup(new SessionService());
+    await using fixture = setup(new SessionService(openTestDatabase));
     const { sessions } = fixture;
     const api = createApi("/api", sessions);
     const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
