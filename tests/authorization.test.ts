@@ -7,6 +7,7 @@ import { accessibleBy } from "../src/api/infra/db/accessibleBy";
 import { createEntitySchemaService, createPostgresDb } from "./postgres-db";
 import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
 import { EntityService } from "../src/api/app/services/EntityService";
+import { EntityAuthorizationService } from "../src/api/app/services/EntityAuthorizationService";
 import type { ExecutionTrace } from "../src/api/app/trace";
 import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
 import { compileAbilitySource } from "../src/api/app/compileAbilitySource";
@@ -86,13 +87,17 @@ describe("Authorization", () => {
         const { db, entitySchemaService } = fixture;
         for (const grants of expectedGrants[scenario.id]) {
           const user = defaultSeeds.users.find(user => user.id === grants.identity)!;
-          const ability = compileAbilitySource(scenario.abilitySource)(user);
           const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
           const adapter = db.withTrace(trace);
-          const service = new EntityService(adapter.getRepository("Entity"), entitySchemaService, trace);
-          const actor = { identity: user, scenarioId: scenario.id, ability };
+          const service = new EntityService(adapter.getRepository("Entity"), entitySchemaService);
+          const authz = new EntityAuthorizationService(
+            user,
+            scenario.id,
+            trace,
+            compileAbilitySource(scenario.abilitySource),
+          );
           const expected = projects.filter(project => grants.read.includes(project.id));
-          const actual = resultValue(await service.list(actor, "Project")).map(({ props }) => props);
+          const actual = resultValue(await service.list("Project", authz)).map(({ props }) => props);
           expect(actual).toHaveLength(expected.length);
           expect(actual).toEqual(expect.arrayContaining(expected.map(project =>
             expect.objectContaining({
@@ -108,8 +113,8 @@ describe("Authorization", () => {
                 delete: grants.manage.includes(project.id),
               },
             }))));
-          await expect(service.list(actor, "ProjectMembership")).resolves.toMatchObject({ ok: false, error: { kind: "invalid" } });
-          expect(trace.authorization).toHaveLength(4);
+          await expect(service.list("ProjectMembership", authz)).resolves.toMatchObject({ ok: false, error: { kind: "invalid" } });
+          expect(trace.authorization).toHaveLength(6);
           expect(trace.authorization.every(check => check.subject === "Project")).toBe(true);
         }
       });
@@ -146,19 +151,21 @@ describe("Authorization", () => {
     await using fixture = await setup();
     const { db, entitySchemaService } = fixture;
     const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
-    const service = new EntityService(db.withTrace(trace).getRepository("Entity"), entitySchemaService, trace);
+    const service = new EntityService(db.withTrace(trace).getRepository("Entity"), entitySchemaService);
     const identity = defaultSeeds.users[0];
-    const ability = createMongoAbility([
+    const createAbility = () => createMongoAbility([
       { action: "read", subject: "Project", conditions: { id: "atlas" } },
       { action: "read:project", subject: "all" },
     ]);
+    const abac = new EntityAuthorizationService(identity, "abac", trace, createAbility);
+    const claims = new EntityAuthorizationService(identity, "claims", trace, createAbility);
     const key = { id: "orbit-launch" };
 
-    await expect(service.get({ identity, scenarioId: "abac", ability }, "Project", key))
+    await expect(service.get("Project", key, abac))
       .resolves.toMatchObject({ ok: false, error: { kind: "denied" } });
-    await expect(service.get({ identity, scenarioId: "claims", ability }, "Project", key))
+    await expect(service.get("Project", key, claims))
       .resolves.toMatchObject({ ok: true, value: { props: key } });
-    await expect(service.get({ identity, scenarioId: "abac", ability }, "Project", key))
+    await expect(service.get("Project", key, abac))
       .resolves.toMatchObject({ ok: false, error: { kind: "denied" } });
   });
 

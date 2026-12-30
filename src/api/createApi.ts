@@ -3,7 +3,7 @@ import { errorResponse, unexpectedErrorResponse } from "./http/responseUtils";
 import type { SessionService } from "./app/services/SessionService";
 import { findScenario } from "../app/scenarios";
 import { persistenceHeader } from "../app/protocol";
-import { bindSession } from "./http/session";
+import { bindSession } from "./http/bindSession";
 import type { Environment } from "./http/context";
 import { identifier, validate } from "./http/validation";
 import { registerGetHealth } from "./http/routes/get-health";
@@ -44,15 +44,16 @@ export function createApi(basePath: string, sessions: SessionService) {
 
   const { use, useAuthorized } = bindSession(sessions);
 
-  registerGetAbility(app, useAuthorized);
   registerPutAbility(app, use);
   registerListUsers(app, use);
-  registerEntities(app, useAuthorized);
   registerGetSchema(app, use);
   registerApplySchema(app, use);
   registerGenerateSeeds(app, use);
   registerResetEverything(app, use);
-  registerGetDatabase(app, useAuthorized);
+  registerGetDatabase(app, use);
+
+  registerGetAbility(app, useAuthorized);
+  registerEntities(app, useAuthorized);
 
   return app;
 }

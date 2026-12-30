@@ -18,12 +18,12 @@ export function accessibleBy(
   scenario: ScenarioId,
   action: Action,
   entityType: EntityType,
-  options: { alias?: string; offset?: number; field?: string; defaultFieldOnly?: boolean } = {},
+  options: { alias?: string; offset?: number; field?: string; nonRestrictedFields?: boolean } = {},
 ) {
   const { name, table } = entityType.metadata;
   const target = ruleTarget(scenario, action, name);
   const applicableRules = ability.rulesFor(target.action, target.type, options.field);
-  const rules = options.defaultFieldOnly
+  const rules = options.nonRestrictedFields
     ? applicableRules.filter(rule => !rule.fields)
     : applicableRules;
   const ast = rulesToCondition<AnyAbility, Condition, Condition>(

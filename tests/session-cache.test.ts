@@ -5,7 +5,8 @@ import { describe, expect, it, vi } from "vitest";
 import { createApi } from "../src/api/createApi";
 import { SessionService } from "../src/api/app/services/SessionService";
 import { EntitySchemaService } from "../src/api/app/services/EntitySchemaService";
-import { EntityService, type EntityActor } from "../src/api/app/services/EntityService";
+import { EntityService } from "../src/api/app/services/EntityService";
+import { EntityAuthorizationService } from "../src/api/app/services/EntityAuthorizationService";
 import { PolicyService, getDefaultAbilitySource as defaultAbilitySource } from "../src/api/app/services/PolicyService";
 import { EntitySchemaRepository } from "../src/api/infra/repositories/EntitySchemaRepository";
 import { PolicyRepository } from "../src/api/infra/repositories/PolicyRepository";
@@ -418,23 +419,24 @@ describe("Session entity schema caching", () => {
     resultValue(await sessions.useResult("cache", async ({ db, store }) => {
       const entitySchemaService = createEntitySchemaService(db, store);
       const trace: ExecutionTrace = { sql: [], steps: [], authorization: [] };
-      const entities = new EntityService(db.withTrace(trace).getRepository("Entity"), entitySchemaService, trace);
-      const actor: EntityActor = {
-        identity: defaultSeeds.users[0],
-        scenarioId: "abac",
-        ability: createMongoAbility([{ action: "manage", subject: "all" }]),
-      };
+      const entities = new EntityService(db.withTrace(trace).getRepository("Entity"), entitySchemaService);
+      const authz = new EntityAuthorizationService(
+        defaultSeeds.users[0],
+        "abac",
+        trace,
+        () => createMongoAbility([{ action: "manage", subject: "all" }]),
+      );
       expect(loadActiveSchema).not.toHaveBeenCalled();
-      expect(resultValue(await entities.list(actor, "Project"))).not.toHaveLength(0);
+      expect(resultValue(await entities.list("Project", authz))).not.toHaveLength(0);
 
       resultValue(await entitySchemaService.applySchema(sql, {
         ...seeds,
         notes: [{ id: "new", title: "Replacement schema" }],
       }));
       findSchema.mockClear();
-      await expect(entities.list(actor, "Project"))
+      await expect(entities.list("Project", authz))
         .resolves.toEqual(failure("invalid", "Unknown entity."));
-      expect(resultValue(await entities.list(actor, "Note")).map(({ props }) => props))
+      expect(resultValue(await entities.list("Note", authz)).map(({ props }) => props))
         .toEqual([expect.objectContaining({ id: "new", title: "Replacement schema" })]);
       expect(findSchema).toHaveBeenCalledOnce();
       return success(undefined);

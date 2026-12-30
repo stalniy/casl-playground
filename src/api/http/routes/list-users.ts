@@ -1,4 +1,4 @@
-import type { UseSession } from "../session";
+import type { UseSession } from "../bindSession";
 import type { Api } from "../context";
 import { success } from "../../domain/result";
 import { respondWithResult } from "../responseUtils";

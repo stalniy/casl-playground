@@ -84,7 +84,9 @@ test("applies custom SQL and seeds while keeping the saved ability", async ({ ac
     saveAbility(`import { AbilityBuilder, createMongoAbility } from '@casl/ability';
     export function defineAbility(user) {
       const { can, build } = new AbilityBuilder(createMongoAbility);
-      can('manage', 'Team'); can('read', 'User'); return build();
+      can('manage', 'Team');
+      can('read', 'User');
+      return build();
     }`),
     playground.showSchema(),
     editor.setSchemaAndSeeds(
@@ -100,6 +102,6 @@ test("applies custom SQL and seeds while keeping the saved ability", async ({ ac
     playground.chooseEntity("Team"),
     Ensure.eventually(playground.records(), includes("Core")),
     attemptToDeleteUser("alice"),
-    Ensure.that(deletionStatus(), equals(400)),
+    Ensure.that(deletionStatus(), equals(403)),
   );
 });

@@ -2,7 +2,7 @@ import type { ScenarioId } from "../../../app/domain";
 import { findScenario } from "../../../app/scenarios";
 import { failure, success } from "../../domain/result";
 import type { PolicyRepository } from "../../infra/repositories/PolicyRepository";
-import { compileAbilitySource } from "../compileAbilitySource";
+import { compileAbilitySource, CreateAppAbility } from "../compileAbilitySource";
 import type { SessionStore } from "../../infra/SessionStore";
 import type { SessionStoreValues } from "../SessionStoreValues";
 
@@ -17,7 +17,7 @@ export class PolicyService {
     this.#store = store;
   }
 
-  async load(scenarioId: ScenarioId) {
+  async load(scenarioId: ScenarioId): Promise<Policy> {
     const savedSource = await this.#repository.findSource(scenarioId);
     const source = savedSource ?? getDefaultAbilitySource(scenarioId);
     return {
@@ -56,4 +56,10 @@ export function getDefaultAbilitySource(id: ScenarioId): string {
   if (!scenario) throw new Error(`Unknown scenario "${id}".`);
 
   return scenario.abilitySource;
+}
+
+export interface Policy {
+  source: string;
+  isDefault: boolean;
+  createAbility: CreateAppAbility;
 }

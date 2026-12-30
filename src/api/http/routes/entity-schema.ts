@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { UseSession } from "../session";
+import type { UseSession } from "../bindSession";
 import type { Api } from "../context";
 import { body } from "../validation";
 import { errorResponse, respondWithResult } from "../responseUtils";

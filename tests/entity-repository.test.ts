@@ -4,13 +4,13 @@ import { createPostgresDb } from "./postgres-db";
 import { quote } from "../src/api/infra/db/quote";
 import {
   EntityRepository,
-  type RecordPredicate,
+  type EntityPredicate,
 } from "../src/api/infra/repositories/EntityRepository";
 import { EntitySchemaRepository } from "../src/api/infra/repositories/EntitySchemaRepository";
 import type { ExecutionTrace } from "../src/api/app/trace";
 
 describe(EntityRepository.name, () => {
-  const tenantIs = (tenant: string): RecordPredicate => (alias, offset) => ({
+  const tenantIs = (tenant: string): EntityPredicate => (alias, offset) => ({
     sql: `${quote(alias)}.tenant = $${offset + 1}`,
     params: [tenant],
   });
@@ -103,8 +103,8 @@ describe(EntityRepository.name, () => {
     const update = tenantIs("a");
     const remove = tenantIs("b");
     const permissions = {
-      read: { allowed: read, defaultFieldAllowed: read, fieldGroups: [] },
-      update: { allowed: update, defaultFieldAllowed: () => ({ sql: "false", params: [] }), fieldGroups: [{ fields: ["title"], predicate: update }] },
+      read: { allowed: read, fieldAllowanceByDefault: read, fieldGroups: [] },
+      update: { allowed: update, fieldAllowanceByDefault: () => ({ sql: "false", params: [] }), fieldGroups: [{ fields: ["title"], allowed: update }] },
       delete: { allowed: remove },
     };
 

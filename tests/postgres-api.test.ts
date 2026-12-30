@@ -421,7 +421,7 @@ describe("PostgreSQL API", () => {
     const api = new Hono<Environment>();
     const type = entitySchema.getEntityTypeOrThrow("Project");
     registerEntities(api, async (_, work) => work({
-      entities: { list: async () => success(rows.map(props => ({ type, props }))) },
+      entitiesService: { list: async () => success(rows.map(props => ({ type, props }))) },
     } as unknown as Parameters<typeof work>[0]));
     const response = await api.request("/entities/Project");
     expect(response.status).toBe(200);
@@ -498,8 +498,8 @@ describe("PostgreSQL API", () => {
     expect(users).toEqual(expect.arrayContaining([expect.objectContaining({ id: "alice" })]));
     const actingUserPath = `/entities/users/${encodeURIComponent(JSON.stringify({ id: "eli" }))}`;
     const protectedUser = await request(actingUserPath, "DELETE");
-    expect(protectedUser.status).toBe(400);
-    expect(await protectedUser.json()).toEqual({ error: "Cannot delete the acting user.", kind: "invalid" });
+    expect(protectedUser.status).toBe(403);
+    expect(await protectedUser.json()).toEqual({ error: "Delete denied.", kind: "denied" });
     expect((await request(actingUserPath)).status).toBe(200);
     expect(await (await request("/entities/users")).json()).toEqual(users);
     const directory = await request("/users", "GET", undefined, "unknown");
@@ -523,11 +523,9 @@ describe("PostgreSQL API", () => {
     const abilityResult2 = await request("/ability", "GET", undefined, "alice");
     expect(abilityResult2.status, await abilityResult2.clone().text()).toBe(200);
 
-    for (const path of ["/entities/Project", "/database"]) {
-      const unknownIdentity = await request(path, "GET", undefined, "unknown");
-      expect(unknownIdentity.status).toBe(400);
-      expect(await unknownIdentity.json()).toEqual({ error: "Unknown simulated identity.", kind: "invalid" });
-    }
+    const unknownIdentity = await request("/entities/Project", "GET", undefined, "unknown");
+    expect(unknownIdentity.status).toBe(400);
+    expect(await unknownIdentity.json()).toEqual({ error: "Unknown simulated identity.", kind: "invalid" });
     const created = await request("/entities/Workspace", "PUT", {
       action: "create",
       data: {
@@ -576,7 +574,8 @@ describe("PostgreSQL API", () => {
     ).toMatchObject({ name: "New" });
     resultValue(await sessions.useResult("test", async ({ db }) =>
       success(await db.query("SET application_name = 'playground-test'"))));
-    const dump = await request("/database");
+    const dump = await request("/database", "GET", undefined, "unknown");
+    expect(dump.status).toBe(200);
     expect(dump.headers.get("content-type")).toContain("application/sql");
     resultValue(await sessions.useResult("test", async ({ db }) => {
       expect((await db.query("SHOW application_name")).rows)

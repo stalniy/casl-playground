@@ -9,7 +9,7 @@ export default defineConfig({
       { test: { name: "unit", include: ["tests/*.test.{ts,js}"], testTimeout: 30_000 } },
       mergeConfig(viteConfig, {
         optimizeDeps: {
-          exclude: ["monaco-editor"],
+          exclude: ["monaco-editor", "@electric-sql/pglite"],
           entries: ["tests/components/**/*.test.ts", "src/ui/serviceWorker/worker.ts"],
         },
         test: {

@@ -4,7 +4,7 @@ import { persistentSessions } from "./persistent-sessions";
 import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
 import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
 import type { ScenarioId } from "../src/app/domain";
-import { scenarios } from "../src/app/scenarios";
+import { findScenario, scenarios } from "../src/app/scenarios";
 import { compileAbilitySource } from "../src/api/app/compileAbilitySource";
 import { getDefaultAbilitySource as defaultAbilitySource } from "../src/api/app/services/PolicyService";
 
@@ -16,9 +16,28 @@ export function defineAbility(user) {
 }`;
 
 describe("Shared scenario database", () => {
-  it("returns the effective source and evaluated rules for the selected scenario and identity", async () => {
+  it("returns the effective Claims source and rules for each identity", async () => {
     await using app = setup();
-    for (const scenario of scenarios) {
+    const scenario = findScenario("claims")!;
+
+    for (const user of defaultSeeds.users) {
+      const response = await app.request("/ability", "claims", "GET", undefined, "shared", user.id);
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        source: scenario.abilitySource,
+        isDefault: true,
+        rules: compileAbilitySource(scenario.abilitySource)(user).rules.concat({
+          inverted: true,
+          action: "delete:user",
+        }),
+      });
+    }
+  });
+
+  it("returns the effective rules with the acting user's delete restriction", async () => {
+    await using app = setup();
+    for (const scenario of scenarios.filter(scenario => scenario.id !== "claims")) {
       for (const user of defaultSeeds.users) {
         const response = await app.request(
           "/ability",
@@ -32,7 +51,10 @@ describe("Shared scenario database", () => {
         expect(await response.json()).toEqual({
           source: scenario.abilitySource,
           isDefault: true,
-          rules: compileAbilitySource(scenario.abilitySource)(user).rules,
+          rules: [
+            ...compileAbilitySource(scenario.abilitySource)(user).rules,
+            denyOwnUserDeletion(user.id),
+          ],
         });
       }
     }
@@ -43,15 +65,22 @@ describe("Shared scenario database", () => {
       expect(await response.json()).toEqual({
         source,
         isDefault: false,
-        rules: [{ action: "read", subject: "Project", conditions: { tenantId } }],
+        rules: [
+          { action: "read", subject: "Project", conditions: { tenantId } },
+          denyOwnUserDeletion(identity),
+        ],
       });
     }
     expect((await app.request("/ability", "abac", "PUT", { source: null })).status).toBe(204);
-    const scenario = scenarios.find(scenario => scenario.id === "abac")!;
+    const scenario = findScenario("abac")!;
+    const user = defaultSeeds.users[0];
     expect(await (await app.request("/ability")).json()).toEqual({
       source: scenario.abilitySource,
       isDefault: true,
-      rules: compileAbilitySource(scenario.abilitySource)(defaultSeeds.users[0]).rules,
+      rules: [
+        ...compileAbilitySource(scenario.abilitySource)(user).rules,
+        denyOwnUserDeletion(user.id),
+      ],
     });
   });
 
@@ -132,6 +161,10 @@ describe("Shared scenario database", () => {
       .toEqual(expect.arrayContaining([expect.objectContaining({ name: "state" })]));
   }, 30000);
 });
+
+function denyOwnUserDeletion(id: string) {
+  return { inverted: true, action: "delete", subject: "User", conditions: { id } };
+}
 
 function setup() {
   const storage = persistentSessions();

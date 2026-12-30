@@ -91,7 +91,8 @@ export class EntitySchema {
 }
 
 class EntityType {
-  readonly metadata: EntityTypeMetadata;
+  readonly metadata: Readonly<EntityTypeMetadata>;
+  readonly name: string;
   readonly #schema: EntitySchema;
   readonly #fieldPaths = new Map<boolean, string[]>();
   readonly #updateSchemas = new Map<boolean, z.ZodObject>();
@@ -99,6 +100,7 @@ class EntityType {
 
   constructor(metadata: EntityTypeMetadata, schema: EntitySchema) {
     this.metadata = metadata;
+    this.name = metadata.name;
     this.#schema = schema;
   }
 
