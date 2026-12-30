@@ -15,6 +15,10 @@ export class EntitySchemaService {
     this.#store = store;
   }
 
+  fork(db: DbAdapter): EntitySchemaService {
+    return new EntitySchemaService(db, this.#store);
+  }
+
   async load() {
     const cached = this.#store.get("entitySchemas", "active");
     if (cached) return cached;

@@ -18,7 +18,7 @@ export function createContainer({ db, store, trace }: {
     sessionStore: store,
     entitySchemaService,
     policyService: new PolicyService(tracedDb.getRepository("Policy"), store),
-    entitiesService: new EntityService(tracedDb.getRepository("Entity"), entitySchemaService),
+    entitiesService: new EntityService(tracedDb, entitySchemaService),
   };
 }
 

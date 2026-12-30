@@ -97,26 +97,8 @@ export class SessionService {
     work: SessionWork<T>,
   ): Promise<Result<T, DomainError>> {
     const { db, store } = await this.#get(session);
-    let cachesCleared = false;
     try {
-      const result = await db.transaction(async (tx) => {
-        try {
-          const result = await work({ db: tx, store });
-          if (!result.ok) {
-            store.clear("entitySchemas");
-            cachesCleared = true;
-          }
-          return result;
-        }
-        catch (error) {
-          store.clear("entitySchemas");
-          throw error;
-        }
-      });
-      if (!result.ok && !cachesCleared) {
-        store.clear("entitySchemas");
-      }
-      return result;
+      return await work({ db, store });
     }
     catch (error) {
       store.clear("entitySchemas");
