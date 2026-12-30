@@ -29,6 +29,7 @@ export class RecordForm {
     Click.on(this.editAction(record, entity)),
     Wait.until(this.dialog(), isVisible()),
     Wait.until(this.dialog().elements(By.css("form fieldset")).first(), isVisible()),
+    Wait.until(Text.of(this.dialog().element(By.role("status"))), equals("")),
   );
 
   visible = () => this.dialog();

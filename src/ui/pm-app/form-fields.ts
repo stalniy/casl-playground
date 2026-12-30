@@ -17,6 +17,7 @@ export interface FieldView {
   root: FormNode;
   entities: EntityTypeMetadata[];
   records?: Record<string, Row[]>;
+  loading: boolean;
   user?: Identity;
   can: Can;
 }
@@ -116,6 +117,8 @@ function referenceField(
     : visibleColumns.some(field => !can("create", field))) return [];
   const target = view.entities.find(entity => entity.table === fk.target);
   if (!target) return [];
+  const unavailable = !view.records;
+  const pendingText = view.loading ? "Loading…" : "Unavailable";
   const options = (view.records?.[target.table] ?? []).filter(candidate =>
     fk.targetColumns.every(field => view.can("read", target, candidate, field))
     && (entity.bindings ?? []).every(({ column, userField }) => {
@@ -127,7 +130,8 @@ function referenceField(
   const selectedValues = fk.columns.map(field => row?.[field]);
   const related = row && options.find(candidate =>
     matchesReference(fk, row, target, candidate));
-  const restricted = row && fk.columns.every(field => row[field] != null) && !related;
+  const restricted = !unavailable && !related && row
+    && fk.columns.every(field => row[field] != null);
   const immutable = !!row && fk.columns.some(field => entity.key.includes(field));
   const denied = !!root.row && visibleColumns.some(field => !can("update", field));
   const locked = immutable || denied || !!readOnlyReason;
@@ -143,20 +147,23 @@ function referenceField(
     ? html`
       <div class="read-only-field" title=${title}>
         <span>${label}</span>
-        <span>${related ? recordTitle(target, related, field => view.can("read", target, related, field)) : restricted ? "Restricted record" : "None"}</span>
+        <span aria-busy=${view.loading}>${unavailable
+          ? pendingText
+          : related ? recordTitle(target, related, field => view.can("read", target, related, field)) : restricted ? "Restricted record" : "None"}</span>
       </div>`
     : html`
       <label title=${title}
       >${label}
         <select
           name=${fieldName(node, `fk:${fk.id}`)}
-          ?disabled=${locked}
+          ?disabled=${locked || unavailable}
+          aria-busy=${view.loading}
           title=${title}
           ?required=${visibleColumns.some(
             field => entity.columns.find(column => column.name === field)?.notNull,
           )}
         >
-          <option value="">${embedded && !row ? `Select ${target.name.toLowerCase()}` : "None"}</option>
+          <option value="">${unavailable ? pendingText : embedded && !row ? `Select ${target.name.toLowerCase()}` : "None"}</option>
           ${restricted
             ? html`
               <option
