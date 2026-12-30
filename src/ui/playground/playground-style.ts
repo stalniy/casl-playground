@@ -46,6 +46,9 @@ export const playgroundStyle = css`
   .area {
     min-width: 0
   }
+  .area:has(> slot[name=inspector]) {
+    grid-column: 1 / -1
+  }
   .mobile-tabs {
     display: none;
     margin-bottom: .6rem
