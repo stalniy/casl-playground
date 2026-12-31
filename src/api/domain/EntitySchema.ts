@@ -150,6 +150,7 @@ class EntityType {
   readonly #schema: EntitySchema;
   readonly #fieldPaths = new Map<boolean, string[]>();
   readonly #updateSchemas = new Map<boolean, z.ZodObject>();
+  #relations?: Map<string, IncomingForeignKey>;
   #validationSchema?: z.ZodObject;
 
   constructor(metadata: LoadedEntityTypeMetadata, schema: EntitySchema) {
@@ -183,8 +184,26 @@ class EntityType {
     return undefined;
   }
 
-  incomingForeignKeys() {
-    return this.#schema.incomingForeignKeysFor(this.metadata.table);
+  resolveRelation(name: string): IncomingForeignKey | undefined {
+    this.#relations ??= this.#indexRelations();
+    return this.#relations.get(name);
+  }
+
+  #indexRelations() {
+    const { table } = this.metadata;
+    const prefix = `${table.replace(/s$/, "")}_`;
+    const relations = new Map<string, IncomingForeignKey>();
+    for (const incoming of this.#schema.incomingForeignKeysFor(table)) {
+      const childTable = incoming.source.metadata.table;
+      relations.set(childTable, incoming);
+      if (childTable.startsWith(prefix) && childTable.length > prefix.length) {
+        relations.set(childTable.slice(prefix.length), incoming);
+      }
+    }
+    for (const { field, type, foreignKey } of this.getEmbeddedTypes()) {
+      relations.set(field, { source: type, foreignKey });
+    }
+    return relations;
   }
 
   fieldPaths(includeEmbeddedRootField = false): string[] {
