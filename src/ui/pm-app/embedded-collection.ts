@@ -41,9 +41,6 @@ export function embeddedCollection(
     const heading = `section-${node.id}-${index}`;
     const members = section.field === "members" && section.child.table === "project_memberships";
     const title = members ? "Members" : section.field;
-    const qualifier = node.sections.filter(item => item.field === section.field).length > 1
-      ? ` (${section.fk.columns.join(", ")})`
-      : "";
     const add = () => {
       const child = view.add(node, section);
       view.focus(child);
@@ -51,7 +48,7 @@ export function embeddedCollection(
     return html`
       <section class="embedded-section" aria-labelledby=${heading} role="group">
         <div class="embedded-heading">
-          <h3 id=${heading}>${title}${qualifier}</h3>
+          <h3 id=${heading}>${title}</h3>
           <button
             class="btn embedded-add"
             type="button"

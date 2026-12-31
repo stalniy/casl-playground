@@ -29,7 +29,7 @@ function reference(
   target: string,
   targetColumns = ["id"],
 ): ForeignKey {
-  return { id, columns, target, targetColumns, unique: false };
+  return { id, name: `${columns.join("_")}_fkey`, columns, target, targetSchema: "public", targetColumns, unique: false };
 }
 
 describe(DynamicApp.name, () => {
@@ -236,10 +236,15 @@ describe(DynamicApp.name, () => {
     await screen.getByRole("button", { name: "Edit Project", exact: true }).click();
     const dialog = screen.getByRole("dialog");
     await expect.element(dialog.getByRole("textbox", { name: "tenantId" })).not.toBeInTheDocument();
-    await expect.element(dialog.getByRole("group", { name: "notes (source)", exact: true }))
-      .toBeVisible();
-    await expect.element(dialog.getByRole("group", { name: "notes (target)", exact: true }))
-      .toBeVisible();
+    const sourceNotes = dialog.getByRole("group", { name: "sourceNotes", exact: true });
+    const targetNotes = dialog.getByRole("group", { name: "targetNotes", exact: true });
+    await expect.element(sourceNotes.getByRole("group", { name: "Note fields", exact: true })).toBeVisible();
+    await expect.element(sourceNotes.getByRole("combobox", { name: "source → Project" })).not.toBeInTheDocument();
+    await expect.element(sourceNotes.getByRole("combobox", { name: "target → Project" })).toBeVisible();
+    await expect.element(targetNotes.getByText("No records yet.")).toBeVisible();
+    await targetNotes.getByRole("button", { name: "Add Note", exact: true }).click();
+    await expect.element(targetNotes.getByRole("combobox", { name: "target → Project" })).not.toBeInTheDocument();
+    await expect.element(targetNotes.getByRole("combobox", { name: "source → Project" })).toBeVisible();
     const membership = dialog.getByRole("group", { name: "ProjectMembership fields", exact: true });
     const details = membership.getByRole("button", { name: "Details", exact: true });
     await expect.element(details).toHaveAttribute("aria-expanded", "false");
@@ -326,7 +331,8 @@ function setup(extraMembershipFields: EntityTypeMetadata["columns"] = []) {
   project.bindings = [{ column: "tenantId", userField: "tenantId" }];
   project.embeddings = [
     { field: "members", entityTypeName: "ProjectMembership", table: "project_memberships", foreignKeys: [1] },
-    { field: "notes", entityTypeName: "Note", table: "notes", foreignKeys: [1, 2] },
+    { field: "sourceNotes", entityTypeName: "Note", table: "notes", foreignKeys: [1] },
+    { field: "targetNotes", entityTypeName: "Note", table: "notes", foreignKeys: [2] },
   ];
   const membership = entity("ProjectMembership", "project_memberships", ["projectId", "userId", "audit", "tenantId"], ["projectId", "userId"]);
   membership.columns.push(...extraMembershipFields);
@@ -362,7 +368,8 @@ function setup(extraMembershipFields: EntityTypeMetadata["columns"] = []) {
         audit: null,
         history: [{ code: "entry", projectId: "atlas", userId: "alice", previous: null }],
       }],
-      notes: [{ code: "note", source: "atlas", target: "atlas" }],
+      sourceNotes: [{ code: "note", source: "atlas", target: "beacon" }],
+      targetNotes: [],
     }],
   });
   const screen = render(html`<casl-dynamic-app .view=${{

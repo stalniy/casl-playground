@@ -320,13 +320,9 @@ function selectFields(
     const childMetadata = child.metadata;
     if (nextPath.includes(childMetadata.table)) continue;
     const childAlias = alias === "__embedded" ? "__child" : "__embedded";
-    const foreignKeys = childMetadata.foreignKeys
-      .filter(fk => embedding.foreignKeys.includes(fk.id));
-    const links = foreignKeys.map((fk) => {
-      const columns = fk.columns.map((column, i) =>
-        `${quote(childAlias)}.${quote(column)} = ${quote(alias)}.${quote(fk.targetColumns[i])}`);
-      return `(${columns.join(" AND ")})`;
-    }).join(" OR ");
+    const fk = childMetadata.foreignKeys.find(item => item.id === embedding.foreignKeys[0])!;
+    const link = fk.columns.map((column, i) =>
+      `${quote(childAlias)}.${quote(column)} = ${quote(alias)}.${quote(fk.targetColumns[i])}`).join(" AND ");
     const childFields = selectFields(
       child,
       params,
@@ -339,7 +335,7 @@ function selectFields(
         FROM (
           SELECT ${childFields}
           FROM ${quote(childMetadata.table)} AS ${quote(childAlias)}
-          WHERE ${links}
+          WHERE ${link}
           ORDER BY ${order}
         ) AS "__embedded_row") AS ${quote(embedding.field)}`);
   }
@@ -375,7 +371,7 @@ function resolveEmbeddedOperations(
   const operations = [];
   for (const childDraft of draft.children ?? []) {
     const embedding = metadata.embeddings?.find(item =>
-      item.field === childDraft.field && item.foreignKeys.includes(childDraft.foreignKey));
+      item.field === childDraft.field && item.foreignKeys[0] === childDraft.foreignKey);
     const child = embedding
       ? entityType.resolveEmbeddedType(embedding)
       : undefined;

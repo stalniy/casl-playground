@@ -24,11 +24,11 @@ describe(RecordForm.name, () => {
     table: "members",
     key: ["id"],
     columns: [column("id"), column("tenant"), column("team"), column("score", "integer")],
-    foreignKeys: [{ id: 1, columns: ["tenant", "team"], target: "teams", targetColumns: ["tenant", "code"], unique: false }],
+    foreignKeys: [{ id: 1, name: "members_team_fkey", targetSchema: "public", columns: ["tenant", "team"], target: "teams", targetColumns: ["tenant", "code"], unique: false }],
     embeddings: [{ field: "team", entityTypeName: "Team", table: "teams", foreignKeys: [2] }],
   };
   const entities: EntityTypeMetadata[] = [
-    { ...parent, foreignKeys: [{ id: 2, columns: ["lead"], target: "members", targetColumns: ["id"], unique: false }] },
+    { ...parent, foreignKeys: [{ id: 2, name: "teams_lead_fkey", targetSchema: "public", columns: ["lead"], target: "members", targetColumns: ["id"], unique: false }] },
     child,
   ];
   const key = { tenant: "a", code: "one" };

@@ -133,7 +133,7 @@ describe(EntityRepository.name, () => {
         owner_id text REFERENCES owners(id), title text DEFAULT 'New',
         FOREIGN KEY (tenant, parent_code) REFERENCES parents(tenant, code)
       );
-      COMMENT ON TABLE parents IS '@embed(children as children)';
+      COMMENT ON TABLE parents IS '@embed(children via children_tenant_parent_code_fkey as children)';
       INSERT INTO parents (tenant, code) VALUES ('b', 'other');
       INSERT INTO owners VALUES ('one'), ('two');
       INSERT INTO children (id, tenant, parent_code, owner_id)

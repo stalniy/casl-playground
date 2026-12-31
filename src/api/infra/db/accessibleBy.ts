@@ -76,7 +76,7 @@ function relationsFor(entityType: EntityType): Record<string, RelationMetadata> 
       : "";
     if (short) relations[short] = relation;
     const embedding = embeddings?.find(item =>
-      item.table === childTable && item.foreignKeys.includes(foreignKey.id));
+      item.table === childTable && item.foreignKeys[0] === foreignKey.id);
     if (embedding) embeddedRelations[embedding.field] = relation;
   }
 

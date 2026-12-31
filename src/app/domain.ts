@@ -40,8 +40,10 @@ export interface Column {
 }
 export interface ForeignKey {
   id: number;
+  name: string;
   columns: string[];
   target: string;
+  targetSchema: string;
   targetColumns: string[];
   unique: boolean;
 }
@@ -49,7 +51,7 @@ export interface Embedding {
   field: string;
   entityTypeName: string;
   table: string;
-  foreignKeys: number[];
+  foreignKeys: [number];
 }
 export interface FieldBinding {
   column: string;

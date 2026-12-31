@@ -25,7 +25,7 @@ export class RecordForm {
   #nextId = 0;
 
   constructor(
-    private readonly entities: EntityTypeMetadata[],
+    private readonly entities: readonly EntityTypeMetadata[],
     entity: EntityTypeMetadata,
     row?: Row,
   ) {
@@ -57,24 +57,23 @@ export class RecordForm {
     for (const embedding of entity.embeddings ?? []) {
       const child = this.entities.find(item => item.table === embedding.table)!;
       if (nextPath.includes(child.table)) continue;
-      for (const fk of child.foreignKeys.filter(item => embedding.foreignKeys.includes(item.id))) {
-        const records = row
-          ? embeddedRows(row, embedding.field).filter(candidate =>
-              fk.columns.every((column, i) => {
-                const childValue = candidate[column];
-                const parentValue = row[fk.targetColumns[i] || entity.key[i]];
-                return childValue !== null && parentValue !== null
-                  && (childValue === undefined || parentValue === undefined
-                    || childValue === parentValue);
-              }))
-          : [];
-        node.sections.push({
-          field: embedding.field,
-          child,
-          fk,
-          nodes: records.map(record => this.#node(child, record, nextPath, fk, node)),
-        });
-      }
+      const fk = child.foreignKeys.find(item => item.id === embedding.foreignKeys[0])!;
+      const records = row
+        ? embeddedRows(row, embedding.field).filter(candidate =>
+            fk.columns.every((column, i) => {
+              const childValue = candidate[column];
+              const parentValue = row[fk.targetColumns[i] || entity.key[i]];
+              return childValue !== null && parentValue !== null
+                && (childValue === undefined || parentValue === undefined
+                  || childValue === parentValue);
+            }))
+        : [];
+      node.sections.push({
+        field: embedding.field,
+        child,
+        fk,
+        nodes: records.map(record => this.#node(child, record, nextPath, fk, node)),
+      });
     }
     return node;
   }

@@ -31,9 +31,24 @@ The default entity schema includes Project, Workspace, User, and WorkspaceMember
 Foreign-key columns show links to readable related records. Restricted targets show “Restricted record.” Record forms offer selects for readable foreign-key targets. Declare embedded child collections on a parent table with a PostgreSQL comment, for example:
 
 ```sql
-COMMENT ON TABLE projects IS '@embed(project_memberships as members)';
-COMMENT ON TABLE users IS '@embed(project_memberships as memberships)';
+COMMENT ON TABLE projects IS '@embed(project_memberships via "project_memberships_projectId_tenantId_fkey" as members)';
+COMMENT ON TABLE users IS '@embed(project_memberships via "project_memberships_userId_fkey" as memberships)';
 ```
+
+Each entry uses `child_table via foreign_key_constraint as alias`. The named PostgreSQL constraint must be a foreign key on the child that references the parent. A composite constraint uses all of its column pairs. Quote mixed-case constraint names and aliases as SQL identifiers. Use one comma-separated declaration to embed the same child through different constraints:
+
+```sql
+CREATE TABLE notes (
+  code text PRIMARY KEY,
+  "sourceProjectId" text CONSTRAINT notes_source_fk REFERENCES projects(id),
+  "targetProjectId" text CONSTRAINT notes_target_fk REFERENCES projects(id)
+);
+COMMENT ON TABLE projects IS '@embed(project_memberships via "project_memberships_projectId_tenantId_fkey" as members, notes via notes_source_fk as "sourceNotes", notes via notes_target_fk as "targetNotes") @bind("tenantId" = actor.tenantId)';
+```
+
+Aggregate reads, forms, and relationship conditions such as `{ sourceNotes: { $elemMatch: { code: "review" } } }` use the relationship selected by the alias.
+
+**Migrating existing schemas:** The old `@embed(child_table as alias)` syntax is rejected, even when only one foreign key matches. Before upgrading, save your schema SQL and seed data. Find the constraint name in the child table definition or query `pg_constraint` for `conname` and `pg_get_constraintdef(oid)` (filter by `conrelid = 'public.child_table'::regclass AND contype = 'f'`). Add `via constraint_name` to each entry. If the old alias combined multiple foreign keys, choose one for the existing alias or use separate aliases and update the policies that refer to them. Validate the revised SQL before applying it with your seeds.
 
 Only declared collections appear as embedded forms. Embedded records inherit their enclosing parent’s permissions. Reading a parent reveals its embedded records, and creating or updating a parent allows the corresponding embedded changes. Embedded records are excluded from the application’s entity navigation and ability subjects. Additions, edits, and removals are staged until Save and commit atomically. Cancel discards the draft. Existing child keys and the enclosing parent reference are fixed; replace a membership with Remove and Add to change its referenced user or project. Nested declarations expand until an entity repeats on the form path.
 
@@ -41,7 +56,7 @@ Use a table comment to bind columns to the acting user's identity when creating 
 
 ```sql
 COMMENT ON TABLE documents IS '@bind("tenantId" = actor.tenantId, "createdBy" = actor.id)';
-COMMENT ON TABLE projects IS '@embed(project_memberships as members) @bind("tenantId" = actor.tenantId)';
+COMMENT ON TABLE projects IS '@embed(project_memberships via "project_memberships_projectId_tenantId_fkey" as members) @bind("tenantId" = actor.tenantId)';
 ```
 
 Bindings support `actor.id`, `actor.name`, `actor.role`, and `actor.tenantId`. Use a single comma-separated `@bind` declaration per table. Bound columns are hidden in create and edit forms, populated by the API before create authorization, and immutable after creation. Explicit values must match the binding on create or the stored value on update. Seed records still supply their own values. The default schema binds tenant IDs on all tables and uses a composite foreign key to keep project membership tenants equal to their project tenant. Enclosing parent references are assigned automatically and hidden in embedded forms.

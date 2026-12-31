@@ -37,8 +37,8 @@ CREATE TABLE projects (
   UNIQUE (id, "tenantId")
 );
 -- embedding allows to manage this entity through parent entity type
--- It's possible to define multiple embedded entities: @embed(table as embedded_field, another_table as another_embedded_field, ...)
-COMMENT ON TABLE projects IS '@embed(project_memberships as members) @bind("tenantId" = actor.tenantId)';
+-- @embed(child_table via foreign_key_constraint as alias, ...) selects each enclosing link
+COMMENT ON TABLE projects IS '@embed(project_memberships via "project_memberships_projectId_tenantId_fkey" as members) @bind("tenantId" = actor.tenantId)';
 
 CREATE TABLE project_memberships (
   "tenantId" tenant NOT NULL,
