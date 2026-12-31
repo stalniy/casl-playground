@@ -1,4 +1,5 @@
 import { resultValue } from "./result-value";
+import { createMongoAbility } from "@casl/ability";
 import { describe, expect, it, vi } from "vitest";
 import { createPostgresDb } from "./postgres-db";
 import { quote } from "../src/api/infra/db/quote";
@@ -8,13 +9,19 @@ import {
 } from "../src/api/infra/repositories/EntityRepository";
 import { EntitySchemaRepository } from "../src/api/infra/repositories/EntitySchemaRepository";
 import type { ExecutionTrace } from "../src/api/app/trace";
+import { EntityAuthorizationService } from "../src/api/app/services/EntityAuthorizationService";
+import { EntityService } from "../src/api/app/services/EntityService";
+import { createEntitySchemaService } from "./entity-schema-service";
+import type { SaveEntityInstruction } from "../src/app/domain";
+import type { DbAdapter } from "../src/api/infra/db/createDbAdapter";
+import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
+
+const tenantIs = (tenant: string): EntityPredicate => (alias, offset) => ({
+  sql: `${quote(alias)}.tenant = $${offset + 1}`,
+  params: [tenant],
+});
 
 describe(EntityRepository.name, () => {
-  const tenantIs = (tenant: string): EntityPredicate => (alias, offset) => ({
-    sql: `${quote(alias)}.tenant = $${offset + 1}`,
-    params: [tenant],
-  });
-
   it("wraps the current row for an empty update or one containing no columns", async () => {
     await using fixture = await setup();
     const { entity, repository, trace } = fixture;
@@ -139,7 +146,9 @@ describe(EntityRepository.name, () => {
     expect(records.map(({ props }) => props))
       .toEqual([expect.objectContaining({ id: "two", $permissions: { read: { allowed: true, defaultFieldAllowed: true, fields: {} }, update: { allowed: false, defaultFieldAllowed: false, fields: { title: false } }, delete: true } })]);
   });
+});
 
+describe(EntityService.name + ".save", () => {
   it("binds composite references and prohibits changing any embedded foreign key", async () => {
     const db = resultValue(await createPostgresDb(`
       CREATE TABLE parents (
@@ -160,10 +169,13 @@ describe(EntityRepository.name, () => {
         VALUES ('other', 'b', 'other', 'one');
     `, {}));
     try {
-      const schema = resultValue(await new EntitySchemaRepository(db).findEntitySchema());
-      const trace: ExecutionTrace = { steps: [], sql: [], authorization: [] };
-      const repository = new EntityRepository(db.withTrace(trace));
+      const entitySchemas = createEntitySchemaService(db);
+      const schema = await entitySchemas.load();
+      const repository = db.getRepository("Entity");
       const parent = schema.getEntityTypeOrThrow("parents");
+      const { service, authz } = setupSaves(db, entitySchemas);
+      const save = (instruction: SaveEntityInstruction) =>
+        service.save(parent.name, instruction, authz);
       const child = schema.getEntityTypeOrThrow("children");
       const childData = { id: "created", tenant: "a", parent_code: "new", owner_id: "one", title: "Changed" };
       expect(child.getUpdateSchema(false).parse(childData)).toEqual({
@@ -175,16 +187,17 @@ describe(EntityRepository.name, () => {
       expect(child.getUpdateSchema(true).parse(childData)).toEqual({ title: "Changed" });
       const foreignKey = parent.metadata.embeddings![0].foreignKeys[0];
       const key = { tenant: "a", code: "new" };
-      const saved = resultValue(await repository.createAggregateRoot(parent, {
+      const saved = resultValue(await save({
         action: "create",
         data: key,
         children: [{ field: "children", foreignKey, operations: [{
           action: "create",
           data: { id: "created", tenant: "b", parent_code: "other", owner_id: "one" },
         }] }],
-      }, undefined, tenantIs("a")));
+      }));
       expect(saved.type).toBe(parent);
       expect(saved.props.payload).toBe("default");
+      expect(saved.props.children).toEqual([expect.objectContaining({ id: "created", tenant: "a" })]);
       const created = await repository.find(child, { id: "created" });
       expect(created?.type).toBe(child);
       expect(created?.props).toEqual({
@@ -195,36 +208,38 @@ describe(EntityRepository.name, () => {
         title: "New",
       });
 
-      await expect(repository.updateAggregateRoot(parent, {
+      await expect(save({
         action: "update",
         key,
+        data: { payload: JSON.stringify("Must roll back") },
         children: [{ field: "children", foreignKey, operations: [
           { action: "update", key: { id: "created" }, data: { title: "Changed" } },
           { action: "update", key: { id: "created" }, data: { owner_id: "two" } },
         ] }],
-      }, undefined, tenantIs("a"))).resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("keys cannot be changed") } });
+      })).resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("keys cannot be changed") } });
+      expect((await repository.find(parent, key))?.props.payload).toBe("default");
       expect((await repository.find(child, { id: "created" }))?.props).toMatchObject({
         owner_id: "one",
         title: "New",
       });
 
-      await expect(repository.updateAggregateRoot(parent, {
+      await expect(save({
         action: "update",
         key,
         children: [{ field: "children", foreignKey, operations: [
           { action: "delete", key: { id: "other" } },
         ] }],
-      }, undefined, tenantIs("a"))).resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("Record unavailable") } });
+      })).resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("Record unavailable") } });
       expect((await repository.find(child, { id: "other" }))?.props).toMatchObject({ tenant: "b" });
 
-      const updated = resultValue(await repository.updateAggregateRoot(parent, {
+      const updated = resultValue(await save({
         action: "update",
         key,
         children: [{ field: "children", foreignKey, operations: [
           { action: "delete", key: { id: "created" } },
           { action: "create", data: { id: "created", owner_id: "two" } },
         ] }],
-      }, undefined, tenantIs("a")));
+      }));
       expect(updated.type).toBe(parent);
       expect(updated.props.children).toEqual([expect.objectContaining({ id: "created", owner_id: "two" })]);
       expect((await repository.find(child, { id: "created" }))?.props).toMatchObject({
@@ -240,52 +255,64 @@ describe(EntityRepository.name, () => {
 
   it("isolates concurrent aggregate transactions when one save fails", async () => {
     await using fixture = await setup();
-    const { entity, repository } = fixture;
+    const { db, entity, repository } = fixture;
+    const { service, authz } = setupSaves(db, createEntitySchemaService(db));
+    const save = (instruction: SaveEntityInstruction) =>
+      service.save(entity.name, instruction, authz);
     const [failed, saved] = await Promise.all([
-      repository.createAggregateRoot(entity, {
+      save({
         action: "create",
         data: { id: "duplicate", tenant: "b" },
-      }, undefined, tenantIs("a")),
-      repository.createAggregateRoot(entity, {
+      }),
+      save({
         action: "create",
         data: { id: "concurrent", tenant: "a" },
-      }, undefined, tenantIs("a")),
+      }),
     ]);
     expect(failed).toMatchObject({
       ok: false,
-      error: { kind: "denied", message: "Document: Record unavailable." },
+      error: { kind: "denied", message: "Create denied." },
     });
     expect(resultValue(saved).props).toMatchObject({ id: "concurrent" });
     expect(await repository.find(entity, { id: "duplicate" })).toBeUndefined();
     expect((await repository.find(entity, { id: "concurrent" }))?.props).toMatchObject({ tenant: "a" });
   });
-
-  async function setup() {
-    const db = resultValue(await createPostgresDb(`CREATE TABLE documents (
-      id text PRIMARY KEY DEFAULT gen_random_uuid()::text,
-      title text DEFAULT 'Untitled', tenant text DEFAULT 'a',
-      notes text, payload jsonb DEFAULT '{}'::jsonb
-    );`, {
-      documents: [
-        { id: "one", title: "Original", tenant: "a" },
-        { id: "two", title: "Original", tenant: "b" },
-      ],
-    }));
-    try {
-      const schema = resultValue(await new EntitySchemaRepository(db).findEntitySchema());
-      const trace: ExecutionTrace = { steps: [], sql: [], authorization: [] };
-      return {
-        entity: schema.getEntityTypeOrThrow("Document"),
-        repository: new EntityRepository(db.withTrace(trace)),
-        trace,
-        async [Symbol.asyncDispose]() {
-          await db.close();
-        },
-      };
-    }
-    catch (error) {
-      await db.close();
-      throw error;
-    }
-  }
 });
+
+function setupSaves(db: DbAdapter, entitySchemas: ReturnType<typeof createEntitySchemaService>) {
+  const trace: ExecutionTrace = { steps: [], sql: [], authorization: [] };
+  const service = new EntityService(db.withTrace(trace), entitySchemas);
+  const authz = new EntityAuthorizationService(defaultSeeds.users[0], "rebac", trace, () =>
+    createMongoAbility([{ action: "manage", subject: "all", conditions: { tenant: "a" } }]));
+  return { service, authz };
+}
+
+async function setup() {
+  const db = resultValue(await createPostgresDb(`CREATE TABLE documents (
+    id text PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    title text DEFAULT 'Untitled', tenant text DEFAULT 'a',
+    notes text, payload jsonb DEFAULT '{}'::jsonb
+  );`, {
+    documents: [
+      { id: "one", title: "Original", tenant: "a" },
+      { id: "two", title: "Original", tenant: "b" },
+    ],
+  }));
+  try {
+    const schema = resultValue(await new EntitySchemaRepository(db).findEntitySchema());
+    const trace: ExecutionTrace = { steps: [], sql: [], authorization: [] };
+    return {
+      entity: schema.getEntityTypeOrThrow("Document"),
+      db,
+      repository: new EntityRepository(db.withTrace(trace)),
+      trace,
+      async [Symbol.asyncDispose]() {
+        await db.close();
+      },
+    };
+  }
+  catch (error) {
+    await db.close();
+    throw error;
+  }
+}

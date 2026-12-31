@@ -199,16 +199,20 @@ describe("Embedded save", () => {
       can("read", "all");
       can("update", ["Project", "User"]);
     });
-    resultValue(await service.save("Project", {
+    const project = resultValue(await service.save("Project", {
       action: "update",
       key: { id: "atlas" },
       children: [section("projects", [{ action: "update", key: { projectId: "atlas", userId: "alice" }, data: { role: "viewer" } }])],
-    }, actor));
-    resultValue(await service.save("User", {
+    }, actor)).props;
+    expect(project.members).toContainEqual(expect.objectContaining({ userId: "alice", role: "viewer" }));
+    const user = resultValue(await service.save("User", {
       action: "update",
       key: { id: "alice" },
       children: [section("users", [{ action: "update", key: { projectId: "atlas", userId: "alice" }, data: { role: "projectAdmin" } }])],
-    }, actor));
+    }, actor)).props;
+    expect(user.memberships).toContainEqual(
+      expect.objectContaining({ projectId: "atlas", role: "projectAdmin" }),
+    );
     expect(trace.sql.some(item => /^UPDATE "(?:projects|users)"/.test(item.sql))).toBe(false);
     expect(trace.authorization.every(item => item.subject !== "ProjectMembership")).toBe(true);
   });
@@ -289,6 +293,35 @@ describe("Embedded save", () => {
       error: { kind: "invalid", message: expect.stringMatching(/duplicate key/i) },
     });
     expect((await db.query("SELECT * FROM projects WHERE name = 'Rollback'")).rows).toHaveLength(0);
+  });
+
+  it("rolls back the root and child when a child trigger changes a root binding", async () => {
+    await using fixture = await setup(projectNotesSql, projectNotesSeeds);
+    const { db, context, section } = fixture;
+    const { service, actor, trace } = context();
+    await db.exec(`
+      CREATE FUNCTION rewrite_project_tenant() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        UPDATE projects SET "tenantId" = 'tenant-2' WHERE id = NEW."sourceProjectId";
+        RETURN NEW;
+      END $$;
+      CREATE TRIGGER rewrite_project_tenant AFTER INSERT ON notes
+        FOR EACH ROW EXECUTE FUNCTION rewrite_project_tenant();
+    `);
+    const draft = project("Rollback");
+    await expect(service.save("Project", {
+      ...draft,
+      data: { ...draft.data, id: "rollback" },
+      children: [section("projects", [
+        { action: "create", data: { code: "rollback", targetProjectId: "beacon" } },
+      ])],
+    }, actor)).resolves.toMatchObject({
+      ok: false,
+      error: { kind: "invalid", message: expect.stringContaining("Bound field \"tenantId\"") },
+    });
+    expect(trace.sql.at(-1)?.sql).toBe("ROLLBACK");
+    expect((await db.query("SELECT id FROM projects WHERE id = 'rollback'")).rows).toEqual([]);
+    expect((await db.query("SELECT code FROM notes WHERE code = 'rollback'")).rows).toEqual([]);
   });
 
   it("allows child writes even when a child rule denies the resulting record", async () => {
@@ -464,6 +497,11 @@ describe("Embedded save", () => {
           ] }],
         }] }],
       }, actor)).props;
+      expect(row.projects).toMatchObject([{
+        name: "Nested",
+        workspaceId: row.id,
+        members: [{ userId: "eli", role: "viewer" }],
+      }]);
       const projects = (await recursive.query<{ id: string }>("SELECT id FROM projects WHERE \"workspaceId\" = $1", [row.id])).rows;
       expect(projects).toHaveLength(1);
       expect((await recursive.query("SELECT * FROM project_memberships WHERE \"projectId\" = $1", [projects[0].id])).rows)

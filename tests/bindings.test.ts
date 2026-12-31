@@ -1,11 +1,13 @@
 import { resultValue } from "./result-value";
+import { createMongoAbility } from "@casl/ability";
 import { describe, expect, it } from "vitest";
 import { parseTableMetadata } from "../src/api/domain/parseTableMetadata";
 import { createPostgresDb } from "./postgres-db";
-import { EntityRepository } from "../src/api/infra/repositories/EntityRepository";
-import { EntitySchemaRepository } from "../src/api/infra/repositories/EntitySchemaRepository";
+import { EntityAuthorizationService } from "../src/api/app/services/EntityAuthorizationService";
+import { EntityService } from "../src/api/app/services/EntityService";
+import { createEntitySchemaService } from "./entity-schema-service";
 import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
-import type { EntityTypeMetadata } from "../src/app/domain";
+import type { EntityTypeMetadata, SaveEntityInstruction } from "../src/app/domain";
 
 describe("Field bindings", () => {
   function entity(comment: string): EntityTypeMetadata {
@@ -59,34 +61,37 @@ describe("Field bindings", () => {
       COMMENT ON TABLE documents IS '@bind("tenantId" = actor.tenantId, owner = actor.id)';
     `, { users: defaultSeeds.users }));
     try {
-      const schema = resultValue(await new EntitySchemaRepository(db).findEntitySchema());
-      const document = schema.getEntityTypeOrThrow("Document");
-      const adapter = db.withTrace({ steps: [], sql: [], authorization: [] });
-      const repo = new EntityRepository(adapter);
-      const user = defaultSeeds.users[1];
-      const saved = resultValue(await repo.createAggregateRoot(document, {
+      const entitySchemas = createEntitySchemaService(db);
+      const document = (await entitySchemas.load()).getEntityTypeOrThrow("Document");
+      const trace = { steps: [], sql: [], authorization: [] };
+      const service = new EntityService(db.withTrace(trace), entitySchemas);
+      const authz = new EntityAuthorizationService(defaultSeeds.users[1], "rebac", trace, () =>
+        createMongoAbility([{ action: "manage", subject: "all" }]));
+      const save = (instruction: SaveEntityInstruction) =>
+        service.save(document.name, instruction, authz);
+      const saved = resultValue(await save({
         action: "create",
         data: { title: "Bound" },
-      }, user));
+      }));
       expect(saved.props).toMatchObject({ tenantId: "tenant-2", owner: "noah" });
-      await expect(repo.createAggregateRoot(document, {
+      await expect(save({
         action: "create",
         data: { title: "Spoofed", owner: "alice" },
-      }, user)).resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("Bound field \"owner\"") } });
-      await expect(repo.updateAggregateRoot(document, {
+      })).resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("Bound field \"owner\"") } });
+      await expect(save({
         action: "update",
         key: { id: saved.props.id },
         data: { owner: "alice" },
-      }, user)).resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("Bound field \"owner\"") } });
-      await expect(repo.updateAggregateRoot(document, {
+      })).resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("Bound field \"owner\"") } });
+      await expect(save({
         action: "update",
         key: { id: saved.props.id },
         data: { title: "Edited" },
-      }, user)).resolves.toMatchObject({ ok: true, value: { props: { title: "Edited", tenantId: "tenant-2", owner: "noah" } } });
-      await expect(repo.createAggregateRoot(document, {
-        action: "create",
-        data: { title: "Anonymous" },
-      })).resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("require an acting user") } });
+      })).resolves.toMatchObject({ ok: true, value: { props: { title: "Edited", tenantId: "tenant-2", owner: "noah" } } });
+      expect(document.withBoundValues({ title: "Anonymous" })).toMatchObject({
+        ok: false,
+        error: { message: expect.stringContaining("require an acting user") },
+      });
     }
     finally {
       await db.close();
