@@ -3,6 +3,7 @@ import { AbilityBuilder, createMongoAbility } from "@casl/ability";
 import { describe, expect, it } from "vitest";
 import type { Action, ResourceType, Scenario, ScenarioId } from "../src/app/domain";
 import { inspectAbility } from "../src/app/inspectAbility";
+import { EntitySchema } from "../src/api/domain/EntitySchema";
 import { accessibleBy } from "../src/api/infra/db/accessibleBy";
 import { createEntitySchemaService } from "./entity-schema-service";
 import { createPostgresDb } from "./postgres-db";
@@ -217,6 +218,61 @@ describe("Authorization", () => {
       expect(params).toEqual(["tenant-1", "alice", "projectAdmin"]);
     });
   });
+
+  describe("when resolving named incoming relationships", () => {
+    const project = setupRelationSchema().getEntityTypeOrThrow("Project");
+
+    it.each([
+      ["project_tasks", "Task", ["secondary_project_id"]],
+      ["tasks", "Task", ["secondary_project_id"]],
+      ["project_reviews", "Review", ["project_id"]],
+      ["reviews", "Task", ["primary_project_id"]],
+    ])("resolves %s to %s using %j", (name, source, columns) => {
+      expect(project.resolveRelation(name)).toMatchObject({
+        source: { name: source },
+        foreignKey: { columns },
+      });
+    });
+
+    it.each([
+      ["project_tasks", "secondary_project_id"],
+      ["tasks", "secondary_project_id"],
+      ["reviews", "primary_project_id"],
+    ])("joins nested predicates through %s using %s", (name, column) => {
+      const ability = createMongoAbility([{
+        action: "read",
+        subject: "Project",
+        conditions: { [name]: { $elemMatch: { labels: { $elemMatch: { title: "urgent" } } } } },
+      }]);
+      const { sql, params } = accessibleBy(ability, "rebac", "read", project);
+      const taskAlias = `"${name}_ucast0"`;
+      expect(sql).toContain(`FROM "project_tasks" as ${taskAlias} WHERE "projects"."id" = ${taskAlias}."${column}"`);
+      expect(sql).toContain(`FROM "project_task_labels" as "labels_ucast1" WHERE ${taskAlias}."id" = "labels_ucast1"."task_id"`);
+      expect(sql).toContain(`${taskAlias}."tenant" = "labels_ucast1"."tenant"`);
+      expect(params).toEqual(["urgent"]);
+    });
+
+    it("rejects an unsupported relation name", () => {
+      const ability = createMongoAbility([{
+        action: "read",
+        subject: "Project",
+        conditions: { unknown: { $elemMatch: { id: 1 } } },
+      }]);
+      expect(project.resolveRelation("unknown")).toBeUndefined();
+      expect(() => accessibleBy(ability, "rebac", "read", project))
+        .toThrow("Unsupported relation predicate \"unknown\" on \"Project\".");
+    });
+
+    it("rejects outgoing relationships in nested predicates", () => {
+      const ability = createMongoAbility([{
+        action: "read",
+        subject: "Project",
+        conditions: { tasks: { $elemMatch: { projects: { $elemMatch: { id: 1 } } } } },
+      }]);
+      expect(() => accessibleBy(ability, "rebac", "read", project))
+        .toThrow(/Relation metadata for ".*\.projects" not found/);
+    });
+  });
 });
 
 async function setup() {
@@ -237,4 +293,55 @@ async function setup() {
     await db.close();
     throw error;
   }
+}
+
+function setupRelationSchema() {
+  const projectKey = (id: number, column: string) => ({
+    id,
+    name: `${column}_fkey`,
+    columns: [column],
+    target: "projects",
+    targetSchema: "public",
+    targetColumns: ["id"],
+    unique: false,
+  });
+  return new EntitySchema([
+    {
+      name: "Project",
+      table: "projects",
+      columns: [],
+      key: ["id"],
+      foreignKeys: [],
+      embeddings: [{ field: "reviews", table: "project_tasks", entityTypeName: "Task", foreignKeys: [1] }],
+    },
+    {
+      name: "Task",
+      table: "project_tasks",
+      columns: [],
+      key: ["id", "tenant"],
+      foreignKeys: [projectKey(1, "primary_project_id"), projectKey(2, "secondary_project_id")],
+    },
+    {
+      name: "Review",
+      table: "project_reviews",
+      columns: [],
+      key: ["id"],
+      foreignKeys: [projectKey(3, "project_id")],
+    },
+    {
+      name: "Label",
+      table: "project_task_labels",
+      columns: [],
+      key: ["id"],
+      foreignKeys: [{
+        id: 4,
+        name: "project_task_labels_task_fkey",
+        target: "project_tasks",
+        targetSchema: "public",
+        targetColumns: ["id", "tenant"],
+        columns: ["task_id", "tenant"],
+        unique: false,
+      }],
+    },
+  ]);
 }

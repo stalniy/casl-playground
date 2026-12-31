@@ -86,6 +86,18 @@ type ShortName = Project['memberships'];`;
     expect(check(defaultAbilitySource("rebac"), declarations)).not.toEqual([]);
   });
 
+  it("types nested conditions for incoming relationships without an embedding", () => {
+    const source = defaultAbilitySource("rebac").replace(
+      "can(\"read\", \"User\", { tenantId: user.tenantId });",
+      "can(\"read\", \"User\", { project_memberships: { $elemMatch: { role: \"projectAdmin\" } } });",
+    );
+    expect(check(source, abilityTypes(schema, "rebac"))).toEqual([]);
+    expect(check(
+      source.replace("$elemMatch: { role:", "$elemMatch: { typo:"),
+      abilityTypes(schema, "rebac"),
+    )).not.toEqual([]);
+  });
+
   it("represents nullable fields, enums, numbers, booleans and quoted field names", () => {
     const project = schema.entities.find(entity => entity.name === "Project")!;
     const extra = (name: string, type: ColumnType, notNull: boolean) => ({

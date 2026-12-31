@@ -45,7 +45,7 @@ export function accessibleBy(
     paramPlaceholder: index => `$${index + (options.offset ?? 0)}`,
     metadata: {
       resolveRelation(relationName) {
-        const relation = relationsFor(entityType)[relationName];
+        const relation = relationMetadata(entityType, relationName);
         if (relation) return relation;
         throw new Error(`Unsupported relation predicate "${relationName}" on "${name}".`);
       },
@@ -54,37 +54,14 @@ export function accessibleBy(
   return { sql, params: params as Value[], ast, rules };
 }
 
-const RELATIONS_PER_TYPE = new WeakMap<EntityType, Record<string, RelationMetadata>>();
-function relationsFor(entityType: EntityType): Record<string, RelationMetadata> {
-  let relations = RELATIONS_PER_TYPE.get(entityType);
-  if (relations) return relations;
-
-  const { table } = entityType.metadata;
-  const embeddedFields = new Map(Array.from(
-    entityType.getEmbeddedTypes(),
-    ({ field, foreignKey }) => [foreignKey, field] as const,
-  ));
-  relations = {};
-  const embeddedRelations: Record<string, RelationMetadata> = {};
-  for (const { source, foreignKey } of entityType.incomingForeignKeys()) {
-    const childTable = source.metadata.table;
-    const relation: RelationMetadata = {
-      relatedTable: childTable,
-      ownField: foreignKey.targetColumns,
-      relatedField: foreignKey.columns,
-      metadata: { resolveRelation: name => relationsFor(source)[name] },
-    };
-    relations[childTable] = relation;
-    const short = childTable.startsWith(`${table.replace(/s$/, "")}_`)
-      ? childTable.slice(table.replace(/s$/, "").length + 1)
-      : "";
-    if (short) relations[short] = relation;
-    const field = embeddedFields.get(foreignKey);
-    if (field !== undefined) embeddedRelations[field] = relation;
-  }
-
-  Object.assign(relations, embeddedRelations);
-  RELATIONS_PER_TYPE.set(entityType, relations);
-
-  return relations;
+function relationMetadata(entityType: EntityType, name: string): RelationMetadata | undefined {
+  const relation = entityType.resolveRelation(name);
+  if (!relation) return undefined;
+  const { source, foreignKey } = relation;
+  return {
+    relatedTable: source.metadata.table,
+    ownField: foreignKey.targetColumns,
+    relatedField: foreignKey.columns,
+    metadata: { resolveRelation: name => relationMetadata(source, name) },
+  };
 }
