@@ -1,3 +1,4 @@
+import type { Embedding } from "../src/app/domain";
 import { resultValue } from "./result-value";
 import { createEntitySchemaService } from "./entity-schema-service";
 import { createMongoAbility } from "@casl/ability";
@@ -324,7 +325,7 @@ describe("Session entity schema caching", () => {
       defaultValue: null,
       enumValues: null,
     });
-    const embedding = {
+    const embedding: Embedding = {
       field: "tasks",
       entityTypeName: "Task",
       table: "tasks",
@@ -344,6 +345,8 @@ describe("Session entity schema caching", () => {
       key: ["id"],
       foreignKeys: [{
         id: 1,
+        name: "tasks_project_id_fkey",
+        targetSchema: "public",
         columns: ["project_id"],
         target: "projects",
         targetColumns: ["id"],

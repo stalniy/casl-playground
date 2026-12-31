@@ -112,9 +112,8 @@ export async function loadFormRecords(
     for (const embedding of type.embeddings ?? []) {
       const child = schema.entities.find(item => item.table === embedding.table)!;
       if (nextPath.includes(child.table)) continue;
-      for (const fk of child.foreignKeys.filter(item => embedding.foreignKeys.includes(item.id))) {
-        visit(child, nextPath, fk);
-      }
+      const fk = child.foreignKeys.find(item => item.id === embedding.foreignKeys[0])!;
+      visit(child, nextPath, fk);
     }
   }
   visit(entity, []);

@@ -133,6 +133,7 @@ export class EntitySchemaRepository {
         const foreign = await tx.query<ForeignKey>(
           `SELECT
           f.oid::int AS id,
+          f.conname AS name,
           ARRAY(
             SELECT a.attname
             FROM unnest(f.conkey) WITH ORDINALITY AS k(num, ord)
@@ -140,6 +141,7 @@ export class EntitySchemaRepository {
             ORDER BY k.ord
           ) AS columns,
           target.relname AS target,
+          target_schema.nspname AS "targetSchema",
           ARRAY(
             SELECT a.attname
             FROM unnest(f.confkey) WITH ORDINALITY AS k(num, ord)
@@ -157,6 +159,7 @@ export class EntitySchemaRepository {
           JOIN pg_class source ON source.oid = f.conrelid
           JOIN pg_namespace n ON n.oid = source.relnamespace
           JOIN pg_class target ON target.oid = f.confrelid
+          JOIN pg_namespace target_schema ON target_schema.oid = target.relnamespace
         WHERE n.nspname = 'public'
           AND source.relname = $1
           AND f.contype = 'f'

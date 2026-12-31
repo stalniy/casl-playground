@@ -7,7 +7,10 @@ const BINDING_ENTRY_PATTERN = new RegExp(
 );
 const USER_FIELDS: readonly (keyof Identity)[] = ["id", "name", "role", "tenantId"];
 
-const EMBEDDING_ENTRY_PATTERN = new RegExp(`^\\s*(${IDENTIFIER_PATTERN})\\s+as\\s+(${IDENTIFIER_PATTERN})\\s*`, "i");
+const EMBEDDING_ENTRY_PATTERN = new RegExp(
+  `^\\s*(${IDENTIFIER_PATTERN})\\s+via\\s+(${IDENTIFIER_PATTERN})\\s+as\\s+(${IDENTIFIER_PATTERN})\\s*`,
+  "i",
+);
 const FORBIDDEN_FIELD_NAMES = new Set(["__proto__", "prototype", "constructor"]);
 
 export function parseTableMetadata(entities: EntityTypeMetadata[]): Result<void, DomainError> {
@@ -69,6 +72,7 @@ function parseEmbeddings(
   if (!marker) return success(embeddings);
 
   const invalid = (message: string) => failure("invalid", `Invalid @embed on ${parent.table}: ${message}`);
+  if (markers.length > 1) return invalid("Use one comma-separated declaration.");
 
   let rest = parent.comment.slice(marker.index! + 6).trimStart();
   if (!rest.startsWith("(")) {
@@ -76,23 +80,20 @@ function parseEmbeddings(
   }
   rest = rest.slice(1);
 
-  const children = new Set<string>();
   const aliases = new Set<string>();
   while (true) {
     const match = rest.match(EMBEDDING_ENTRY_PATTERN);
     if (!match) {
-      return invalid(`Invalid embedding "${rest}"`);
+      return invalid(`Expected "child_table via foreign_key_constraint as alias", found "${rest}".`);
     }
 
     const childName = parseIdentifier(match[1]);
-    const field = parseIdentifier(match[2]);
+    const constraint = parseIdentifier(match[2]);
+    const field = parseIdentifier(match[3]);
     const childEntity = entities.find(entity => entity.table === childName);
 
     if (!childEntity) {
       return invalid(`Unknown "${childName}" entity referenced in embeddings of table ${parent.table}`);
-    }
-    if (children.has(childName)) {
-      return invalid(`Embeddings can embed the same table only once: ${childName}`);
     }
     if (FORBIDDEN_FIELD_NAMES.has(field) || field.startsWith("$")) {
       return invalid(`Embedded table "${childName}" referenced field cannot start with "$" or be named as ${[...FORBIDDEN_FIELD_NAMES].join(", ")}`);
@@ -109,30 +110,27 @@ function parseEmbeddings(
       return invalid(`Embedded table "${childName}" referenced as "${field}" conflicts with table column of the same name.`);
     }
 
-    const foreignKeys = childEntity.foreignKeys
-      .filter(fk => fk.target === parent.table)
-      .map(fk => fk.id);
-    if (!foreignKeys.length) {
-      return invalid(`Embedded table "${childName}" doesn't have foreign keys on "${parent.table}".`);
+    const foreignKey = childEntity.foreignKeys.find(fk =>
+      fk.name === constraint && fk.target === parent.table && fk.targetSchema === "public");
+    if (!foreignKey) {
+      return invalid(`"${constraint}" is not a foreign key from "${childName}" to "${parent.table}".`);
+    }
+    if (embeddings.some(item =>
+      item.table === childName && item.foreignKeys[0] === foreignKey.id)) {
+      return invalid(`Foreign key "${constraint}" on "${childName}" is already embedded.`);
     }
 
     embeddings.push({
       field,
       entityTypeName: childEntity.name,
       table: childName,
-      foreignKeys,
+      foreignKeys: [foreignKey.id],
     });
 
-    children.add(childName);
     aliases.add(field);
 
     rest = rest.slice(match[0].length).trimStart();
-    if (rest.startsWith(")")) {
-      if (markers.length > 1) {
-        return invalid("Specify embedded tables via comma: @embed(table1 as referenceField, table2 as referenceField2)");
-      }
-      break;
-    }
+    if (rest.startsWith(")")) break;
 
     if (!rest.startsWith(",")) {
       return invalid(`Invalid embedding for "${parent.table}": expected "," or ")" found ${rest[0]}`);

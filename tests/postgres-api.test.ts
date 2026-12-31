@@ -468,7 +468,7 @@ describe("PostgreSQL API", () => {
         table: "users",
         key: ["id"],
         columns: [column("id"), column("name")],
-        foreignKeys: [{ id: 1, columns: ["id"], target: "projects", targetColumns: ["id"], unique: true }],
+        foreignKeys: [{ id: 1, name: "users_project_fkey", columns: ["id"], target: "projects", targetSchema: "public", targetColumns: ["id"], unique: true }],
       },
     ]);
     const permissions = (ownerReadable: boolean) => ({

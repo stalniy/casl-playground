@@ -173,7 +173,7 @@ export const enableUserMembershipForms = () => Task.where(
     if (response.status !== 200) throw new Error(response.text);
     const entitySchema = JSON.parse(response.text) as { sql: string; seeds: string };
     return {
-      sql: `${entitySchema.sql}\nCOMMENT ON TABLE users IS '@embed(project_memberships as memberships) @bind("tenantId" = actor.tenantId)';`,
+      sql: `${entitySchema.sql}\nCOMMENT ON TABLE users IS '@embed(project_memberships via "project_memberships_userId_fkey" as memberships) @bind("tenantId" = actor.tenantId)';`,
       seeds: JSON.parse(entitySchema.seeds),
     };
   })),

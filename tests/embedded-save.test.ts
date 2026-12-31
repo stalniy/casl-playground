@@ -9,8 +9,91 @@ import { EntityService } from "../src/api/app/services/EntityService";
 import { EntityAuthorizationService } from "../src/api/app/services/EntityAuthorizationService";
 import type { CreateEntityInstruction, EmbeddedEntitySaveInstruction, Identity, SaveEntityInstruction } from "../src/app/domain";
 import type { ExecutionTrace } from "../src/api/app/trace";
+import { fieldName, RecordForm } from "../src/ui/pm-app/record-form";
+import type { EntitySchemaSeeds } from "../src/api/infra/repositories/EntitySchemaRepository";
 
 describe("Embedded save", () => {
+  it("reads and evaluates each note relationship through its own alias", async () => {
+    await using fixture = await setup(projectNotesSql, projectNotesSeeds);
+    const { service, actor } = fixture.context();
+    const note = { code: "linked", sourceProjectId: "atlas", targetProjectId: "beacon", body: "Original" };
+    expect(resultValue(await service.get("Project", { id: "atlas" }, actor)).props)
+      .toMatchObject({ sourceNotes: [note], targetNotes: [] });
+    expect(resultValue(await service.get("Project", { id: "beacon" }, actor)).props)
+      .toMatchObject({ sourceNotes: [], targetNotes: [note] });
+
+    const source = fixture.context(({ can }) =>
+      can("read", "Project", { sourceNotes: { $elemMatch: { code: "linked" } } }));
+    const target = fixture.context(({ can }) =>
+      can("read", "Project", { targetNotes: { $elemMatch: { code: "linked" } } }));
+    expect(resultValue(await source.service.list("Project", source.actor)).map(({ props }) => props.id))
+      .toEqual(["atlas"]);
+    expect(resultValue(await target.service.list("Project", target.actor)).map(({ props }) => props.id))
+      .toEqual(["beacon"]);
+  });
+
+  it("stages additions and edits with the selected alias and binds only its link on create", async () => {
+    await using fixture = await setup(projectNotesSql, projectNotesSeeds);
+    const { service, actor } = fixture.context();
+    const atlas = resultValue(await service.get("Project", { id: "atlas" }, actor));
+    const form = new RecordForm(
+      fixture.entitySchema.listEntityTypeMetadata(),
+      atlas.type.metadata,
+      atlas.props,
+    );
+    const [source, target] = form.root.sections;
+    expect(source.field).toBe("sourceNotes");
+    expect(target.field).toBe("targetNotes");
+    expect(source.nodes.map(node => node.row?.code)).toEqual(["linked"]);
+    expect(target.nodes).toEqual([]);
+    const sourceNote = source.nodes[0];
+    const targetNote = form.add(form.root, target);
+    const data = new FormData();
+    data.set(fieldName(sourceNote, "body"), "Edited");
+    data.set(fieldName(targetNote, "code"), "added");
+    data.set(fieldName(targetNote, `fk:${source.fk.id}`), "[\"beacon\"]");
+    data.set(fieldName(targetNote, `fk:${target.fk.id}`), "[\"beacon\"]");
+    const draft = form.draft(data);
+    expect(draft.children).toEqual([
+      { field: "sourceNotes", foreignKey: source.fk.id, operations: [{
+        action: "update",
+        key: { code: "linked" },
+        data: { body: "Edited" },
+        children: [],
+      }] },
+      { field: "targetNotes", foreignKey: target.fk.id, operations: [{
+        action: "create",
+        data: { code: "added", sourceProjectId: "beacon" },
+        children: [],
+      }] },
+    ]);
+
+    expect(resultValue(await service.save("Project", draft, actor)).props).toMatchObject({
+      sourceNotes: [{ code: "linked", body: "Edited", sourceProjectId: "atlas", targetProjectId: "beacon" }],
+      targetNotes: [{ code: "added", sourceProjectId: "beacon", targetProjectId: "atlas" }],
+    });
+  });
+
+  it("rejects mismatched alias identifiers and removes records only through the selected relationship", async () => {
+    await using fixture = await setup(projectNotesSql, projectNotesSeeds);
+    const { service, actor } = fixture.context();
+    const projects = fixture.entitySchema.getEntityTypeOrThrow("Project");
+    const [source, target] = projects.metadata.embeddings!;
+    const removeLinked = (id: string, field: string, foreignKey: number) => service.save("Project", {
+      action: "update",
+      key: { id },
+      children: [{ field, foreignKey, operations: [{ action: "delete", key: { code: "linked" } }] }],
+    }, actor);
+    await expect(removeLinked("atlas", target.field, source.foreignKeys[0]))
+      .resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("Invalid embedding") } });
+    await expect(removeLinked("atlas", target.field, target.foreignKeys[0]))
+      .resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("Record unavailable") } });
+    expect(resultValue(await removeLinked("beacon", target.field, target.foreignKeys[0])).props)
+      .toMatchObject({ targetNotes: [] });
+    expect(resultValue(await service.get("Project", { id: "atlas" }, actor)).props)
+      .toMatchObject({ sourceNotes: [] });
+  });
+
   function project(name: string): CreateEntityInstruction {
     return { action: "create", data: { name, tenantId: "tenant-1", workspaceId: "platform", status: "active" } };
   }
@@ -163,7 +246,7 @@ describe("Embedded save", () => {
     await using fixture = await setup(`
       ALTER TABLE projects ADD external_code text UNIQUE;
       CREATE TABLE notes (code text PRIMARY KEY, project_code text REFERENCES projects(external_code));
-      COMMENT ON TABLE projects IS '@embed(notes as notes)';
+      COMMENT ON TABLE projects IS '@embed(notes via notes_project_code_fkey as notes)';
       INSERT INTO notes VALUES ('orphan', NULL);
     `);
     const { service, actor } = fixture.context(({ can }) => can("manage", "Project"));
@@ -353,7 +436,7 @@ describe("Embedded save", () => {
 
   it("saves new descendants recursively using each generated enclosing key", async () => {
     const recursive = resultValue(await createPostgresDb(`${DEFAULT_SCHEMA_SQL}
-    COMMENT ON TABLE workspaces IS '@embed(projects as projects)';`, defaultSeeds));
+    COMMENT ON TABLE workspaces IS '@embed(projects via "projects_workspaceId_fkey" as projects)';`, defaultSeeds));
     try {
       const entitySchemaService = createEntitySchemaService(recursive);
       const recursiveEntitySchema = await entitySchemaService.load();
@@ -394,7 +477,7 @@ describe("Embedded save", () => {
   it("uses starting-state parent relationships for sibling operations in both draft orders", async () => {
     const database = resultValue(await createPostgresDb(`${DEFAULT_SCHEMA_SQL}
     ALTER TABLE users ADD workspace text REFERENCES workspaces(id);
-    COMMENT ON TABLE workspaces IS '@embed(projects as projects, users as people)';`, defaultSeeds));
+    COMMENT ON TABLE workspaces IS '@embed(projects via "projects_workspaceId_fkey" as projects, users via users_workspace_fkey as people)';`, defaultSeeds));
     try {
       await database.query("UPDATE users SET workspace = 'platform' WHERE id IN ('alice', 'eli')");
       const entitySchemaService = createEntitySchemaService(database);
@@ -468,10 +551,10 @@ describe("Embedded save", () => {
     }
   });
 
-  async function setup(extraSql = "") {
+  async function setup(extraSql = "", seeds: EntitySchemaSeeds = defaultSeeds) {
     const db = resultValue(await createPostgresDb(`${DEFAULT_SCHEMA_SQL}
-    COMMENT ON TABLE users IS '@embed(project_memberships as memberships)';
-    ${extraSql}`, defaultSeeds));
+    COMMENT ON TABLE users IS '@embed(project_memberships via "project_memberships_userId_fkey" as memberships)';
+    ${extraSql}`, seeds));
     try {
       const entitySchemaService = createEntitySchemaService(db);
       const entitySchema = await entitySchemaService.load();
@@ -493,6 +576,7 @@ describe("Embedded save", () => {
       }
       return {
         db,
+        entitySchema,
         context,
         section,
         async [Symbol.asyncDispose]() {
@@ -506,3 +590,17 @@ describe("Embedded save", () => {
     }
   }
 });
+
+const projectNotesSql = `
+  CREATE TABLE notes (
+    code text PRIMARY KEY,
+    "sourceProjectId" text NOT NULL CONSTRAINT notes_source_fk REFERENCES projects(id),
+    "targetProjectId" text NOT NULL CONSTRAINT notes_target_fk REFERENCES projects(id),
+    body text
+  );
+  COMMENT ON TABLE projects IS '@embed(notes via notes_source_fk as "sourceNotes", notes via notes_target_fk as "targetNotes") @bind("tenantId" = actor.tenantId)';
+`;
+const projectNotesSeeds = {
+  ...defaultSeeds,
+  notes: [{ code: "linked", sourceProjectId: "atlas", targetProjectId: "beacon", body: "Original" }],
+};

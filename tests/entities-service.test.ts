@@ -366,8 +366,8 @@ describe(EntityService.name, () => {
     }, "rebac", `
       CREATE TABLE notes (id text PRIMARY KEY, document_id text REFERENCES documents(id));
       CREATE TABLE note_tags (id text PRIMARY KEY, note_id text REFERENCES notes(id), label text);
-      COMMENT ON TABLE documents IS '@embed(notes as notes)';
-      COMMENT ON TABLE notes IS '@embed(note_tags as tags)';
+      COMMENT ON TABLE documents IS '@embed(notes via notes_document_id_fkey as notes)';
+      COMMENT ON TABLE notes IS '@embed(note_tags via note_tags_note_id_fkey as tags)';
       INSERT INTO notes VALUES ('note', 'allowed'), ('blocked-note', 'blocked');
       INSERT INTO note_tags VALUES ('tag', 'note', 'Original');
     `);
@@ -410,7 +410,7 @@ describe(EntityService.name, () => {
       cannot("update", "Document", "notes.title", { state: "published" });
     }, "rebac", `
       CREATE TABLE notes (id text PRIMARY KEY, document_id text REFERENCES documents(id), title text);
-      COMMENT ON TABLE documents IS '@embed(notes as notes)';
+      COMMENT ON TABLE documents IS '@embed(notes via notes_document_id_fkey as notes)';
       INSERT INTO notes VALUES ('note', 'allowed', 'Original');
     `);
     const { db, entitySchema, service, actor } = fixture;
@@ -444,7 +444,7 @@ describe(EntityService.name, () => {
       });
     }, "rebac", `
       CREATE TABLE notes (id text PRIMARY KEY, document_id text REFERENCES documents(id), title text);
-      COMMENT ON TABLE documents IS '@embed(notes as notes)';
+      COMMENT ON TABLE documents IS '@embed(notes via notes_document_id_fkey as notes)';
       INSERT INTO notes VALUES ('note', 'allowed', 'Original');
     `);
     const { db, entitySchema, service, actor } = fixture;
@@ -592,9 +592,10 @@ describe(EntityService.name, () => {
         tenant text, title text, visible boolean NOT NULL,
         FOREIGN KEY (tenant, title) REFERENCES documents(tenant, title)
       );
-      COMMENT ON TABLE documents IS '@embed(document_grants as grants, notes as notes)';
-      COMMENT ON TABLE document_grants IS '@embed(grant_tags as tags)';
-      INSERT INTO documents (id, title) VALUES ('empty', 'Empty');
+      COMMENT ON TABLE documents IS '@embed(document_grants via document_grants_document_id_fkey as grants, notes via notes_document_id_fkey as notes, notes via notes_tenant_title_fkey as "classifiedNotes")';
+      COMMENT ON TABLE document_grants IS '@embed(grant_tags via grant_tags_document_id_user_id_fkey as tags)';
+      INSERT INTO documents (id, tenant, title) VALUES
+        ('empty', 'a', 'Empty'), ('same-title', 'b', 'Allowed');
       INSERT INTO document_grants VALUES ('allowed', 'bob'), ('allowed', 'hidden');
       INSERT INTO notes VALUES
         ('both', 'allowed', 'a', 'Allowed', true),
@@ -602,7 +603,7 @@ describe(EntityService.name, () => {
         ('hidden', 'allowed', NULL, NULL, false),
         ('unrelated', 'blocked', NULL, NULL, true);
       ALTER TABLE notes ADD previous text REFERENCES notes(code);
-      COMMENT ON TABLE notes IS '@embed(notes as history)';
+      COMMENT ON TABLE notes IS '@embed(notes via notes_previous_fkey as history)';
     `);
     const { service, actor, trace } = fixture;
     const rows = resultValue(await service.list("Document", actor)).map(({ props }) => props);
@@ -629,14 +630,6 @@ describe(EntityService.name, () => {
             previous: null,
           },
           {
-            code: "composite",
-            document_id: null,
-            tenant: "a",
-            title: "Allowed",
-            visible: true,
-            previous: null,
-          },
-          {
             code: "hidden",
             document_id: "allowed",
             tenant: null,
@@ -645,8 +638,12 @@ describe(EntityService.name, () => {
             previous: null,
           },
         ],
+        classifiedNotes: [
+          { code: "both", document_id: "allowed", tenant: "a", title: "Allowed", visible: true, previous: null },
+          { code: "composite", document_id: null, tenant: "a", title: "Allowed", visible: true, previous: null },
+        ],
       }),
-      expect.objectContaining({ id: "empty", grants: [], notes: [] }),
+      expect.objectContaining({ id: "empty", grants: [], notes: [], classifiedNotes: [] }),
     ]);
     expect(trace.sql).toHaveLength(1);
     expect(trace.sql[0].sql).toContain("json_agg");
@@ -659,6 +656,14 @@ describe(EntityService.name, () => {
     await expect(service.delete("Note", { code: "both" }, actor))
       .resolves.toMatchObject({ ok: false, error: { kind: "invalid" } });
     expect(trace.sql).toHaveLength(2);
+
+    const compositeReader = new EntityAuthorizationService(actor.identity, "rebac", trace, () => createMongoAbility([
+      { action: "read", subject: "Document", conditions: {
+        classifiedNotes: { $elemMatch: { code: "composite" } },
+      } },
+    ]));
+    expect(resultValue(await service.list("Document", compositeReader)).map(({ props }) => props.id))
+      .toEqual(["allowed"]);
   });
 
   it("executes relational deletes in SQL without a runtime object check", async () => {
@@ -890,7 +895,7 @@ describe(EntityService.name, () => {
         id text PRIMARY KEY, document_id text REFERENCES documents(id),
         title text, private text DEFAULT 'default'
       );
-      COMMENT ON TABLE documents IS '@embed(notes as notes)';
+      COMMENT ON TABLE documents IS '@embed(notes via notes_document_id_fkey as notes)';
     `);
     const { db, entitySchema, service, actor } = fixture;
     const foreignKey = entitySchema.getEntityTypeOrThrow("Document").metadata.embeddings![0].foreignKeys[0];
@@ -927,7 +932,7 @@ describe(EntityService.name, () => {
       can("create", "Document", ["notes.id", "notes.title"]);
     }, "rebac", `
       CREATE TABLE notes (id text PRIMARY KEY, document_id text REFERENCES documents(id), title text);
-      COMMENT ON TABLE documents IS '@embed(notes as notes)';
+      COMMENT ON TABLE documents IS '@embed(notes via notes_document_id_fkey as notes)';
     `);
     const { db, entitySchema, service, actor } = fixture;
     const foreignKey = entitySchema.getEntityTypeOrThrow("Document").metadata.embeddings![0].foreignKeys[0];
@@ -1073,7 +1078,7 @@ describe(EntityService.name, () => {
         id text PRIMARY KEY DEFAULT gen_random_uuid()::text,
         document_id text REFERENCES documents(id), title text DEFAULT 'Default'
       );
-      COMMENT ON TABLE documents IS '@embed(notes as notes)';
+      COMMENT ON TABLE documents IS '@embed(notes via notes_document_id_fkey as notes)';
       INSERT INTO notes VALUES ('existing', 'allowed', 'Original');
     `);
     const foreignKey = fixture.entitySchema.getEntityTypeOrThrow("Document").metadata.embeddings![0].foreignKeys[0];
@@ -1162,8 +1167,8 @@ describe(EntityService.name, () => {
         id text PRIMARY KEY, note_id text REFERENCES notes(id) ON DELETE CASCADE,
         label text, private text DEFAULT 'default'
       );
-      COMMENT ON TABLE documents IS '@embed(notes as notes)';
-      COMMENT ON TABLE notes IS '@embed(note_tags as tags)';
+      COMMENT ON TABLE documents IS '@embed(notes via notes_document_id_fkey as notes)';
+      COMMENT ON TABLE notes IS '@embed(note_tags via note_tags_note_id_fkey as tags)';
       INSERT INTO notes VALUES ('existing', 'allowed', 'Old', 'original'), ('removed', 'allowed', 'Old', 'original');
       INSERT INTO note_tags VALUES ('tag', 'existing', 'Old', 'original');
     `);

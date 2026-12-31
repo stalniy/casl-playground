@@ -39,7 +39,7 @@ describe("Embedding entity schema API", () => {
     expect(await getEntitySchema()).toEqual(before);
     for (const [path, method] of [["/entity-schema/validate", "POST"], ["/entity-schema", "PUT"]]) {
       const result = await request(path, method, {
-        sql: `${DEFAULT_SCHEMA_SQL}\nCOMMENT ON TABLE projects IS '@embed(missing as members)';`,
+        sql: `${DEFAULT_SCHEMA_SQL}\nCOMMENT ON TABLE projects IS '@embed(missing via missing_fk as members)';`,
         seeds: defaultSeeds,
       });
       expect(result.status).toBe(400);
@@ -48,18 +48,32 @@ describe("Embedding entity schema API", () => {
       expect(error).toContain("missing");
       expect(await getEntitySchema()).toEqual(before);
     }
-    const sql = `${DEFAULT_SCHEMA_SQL}
-    CREATE TABLE notes (code text primary key, project text references projects(id));
-    COMMENT ON TABLE projects IS 'Description @embed(project_memberships as members, notes as notes)';`;
+    const notesSql = `${DEFAULT_SCHEMA_SQL}
+    CREATE TABLE notes (
+      code text PRIMARY KEY,
+      source text CONSTRAINT notes_source_fk REFERENCES projects(id),
+      target text CONSTRAINT notes_target_fk REFERENCES projects(id)
+    );`;
+    const legacy = await request("/entity-schema", "PUT", {
+      sql: `${notesSql} COMMENT ON TABLE projects IS '@embed(notes as notes)';`,
+      seeds: defaultSeeds,
+    });
+    expect(legacy.status).toBe(400);
+    expect(await legacy.text()).toContain("child_table via foreign_key_constraint as alias");
+    expect(await getEntitySchema()).toEqual(before);
+
+    const comment = `Description @embed(project_memberships via "project_memberships_projectId_tenantId_fkey" as members,
+      notes via notes_source_fk as "sourceNotes", notes via notes_target_fk as "targetNotes")`;
+    const sql = `${notesSql} COMMENT ON TABLE projects IS '${comment}';`;
     expect((await request("/entity-schema", "PUT", { sql, seeds: defaultSeeds })).status).toBe(200);
     api = createApi("/api", await storage.reload());
     expect((await getEntitySchema()).entities.find(entity => entity.table === "projects")?.embeddings?.map(item => item.field))
-      .toEqual(["members", "notes"]);
+      .toEqual(["members", "sourceNotes", "targetNotes"]);
     const exported = await (await request("/database")).text();
     await using restored = await openTestDatabase();
     await restored.exec(exported);
     expect((resultValue(await new EntitySchemaRepository(restored).findEntitySchema())).listEntityTypeMetadata().find(entity => entity.table === "projects")?.comment)
-      .toBe("Description @embed(project_memberships as members, notes as notes)");
+      .toBe(comment);
     const unannotated = DEFAULT_SCHEMA_SQL.replace(/^COMMENT ON TABLE .*;$/gm, "");
     expect((await request("/entity-schema", "PUT", { sql: unannotated, seeds: defaultSeeds })).status).toBe(200);
     api = createApi("/api", await storage.reload());
