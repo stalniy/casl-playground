@@ -25,7 +25,14 @@ test("the first records load before Monaco starts on desktop", async ({ actor })
     Ensure.that(editor.loadTime(), not(isLessThan(playground.readyTime()))),
     Ensure.that(schemaEditor.mountedCount(), equals(0)),
     playground.showSchema(),
+    Ensure.eventually(schemaEditor.mountedCount(), equals(1)),
+    schemaEditor.reviewSeeds(),
     Ensure.eventually(schemaEditor.mountedCount(), equals(2)),
+    Ensure.that(schemaEditor.visibleEditor("sql"), not(isVisible())),
+    Ensure.that(schemaEditor.visibleEditor("json"), isVisible()),
+    schemaEditor.backToSchema(),
+    Ensure.that(schemaEditor.visibleEditor("json"), not(isVisible())),
+    Ensure.that(schemaEditor.visibleEditor("sql"), isVisible()),
   );
 });
 

@@ -88,6 +88,7 @@ export default defineConfig({
     },
   }],
   server: {
+    host: "0.0.0.0",
     headers: {
       "Service-Worker-Allowed": "/",
       "Content-Security-Policy": contentSecurityPolicy,

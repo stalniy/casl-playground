@@ -98,11 +98,11 @@ export class Playground {
   showSchema = () => Task.where(
     "#actor opens Schema & Seeds",
     Click.on(this.button("Schema & Seeds")),
-    Wait.until(this.root().elements(By.css("casl-schema-seeds .schema-label")).first(), isVisible()),
+    Wait.until(this.root().element(By.css("casl-schema-seeds .schema-detail")), isVisible()),
   );
 
   schemaDescription = () => Text.of(
-    this.root().elements(By.css("casl-schema-seeds .schema-label")).first(),
+    this.root().element(By.css("casl-schema-seeds .schema-detail")),
   );
 
   showSettings = () => Task.where(

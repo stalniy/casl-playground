@@ -1,4 +1,3 @@
-import { css } from "lit";
 import { MonacoEditor } from "./monaco-editor";
 import { abilityTypes } from "./ability-types";
 import type { EntitySchema, EntityTypeMetadata, ScenarioId } from "../../app/domain";
@@ -11,13 +10,6 @@ export class AbilityEditor extends MonacoEditor {
     rootEntityTypes: { attribute: false },
     scenario: { type: String },
   };
-
-  static styles = [...MonacoEditor.styles, css`
-    .mount {
-      height: 22rem;
-      min-height: 12rem
-    }
-  `];
 
   applied = "";
   entities: EntityTypeMetadata[] = [];

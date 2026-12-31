@@ -58,10 +58,10 @@ export const DATABASE_INPUT_ERRORS = {
   foreignKeyViolation: [sqlState.foreignKeyViolation],
 } as const;
 
-export function invalidDatabaseInput(error: unknown, codes: readonly string[]) {
+export function invalidDatabaseInput(error: unknown, codes: readonly string[], context = "") {
   if (error instanceof protocol.messages.DatabaseError
     && codes.some(code => error.code?.startsWith(code))) {
-    return failure("invalid", error.message);
+    return failure("invalid", context + error.message);
   }
   throw error;
 }

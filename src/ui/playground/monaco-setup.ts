@@ -116,6 +116,7 @@ export function mountMonaco(
     automaticLayout: true,
     minimap: { enabled: false },
     scrollBeyondLastLine: false,
+    scrollbar: { alwaysConsumeMouseWheel: false },
     lineNumbers: "on",
     wordWrap: "on",
     fontSize: 13,

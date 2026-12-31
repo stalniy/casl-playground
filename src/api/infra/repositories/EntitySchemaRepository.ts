@@ -339,7 +339,7 @@ async function insertSeeds(
         );
       }
       catch (error) {
-        return invalidDatabaseInput(error, DATABASE_INPUT_ERRORS.seedInsert);
+        return invalidDatabaseInput(error, DATABASE_INPUT_ERRORS.seedInsert, `Seed collection "${table}": `);
       }
     }
   }
