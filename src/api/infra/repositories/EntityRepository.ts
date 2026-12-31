@@ -1,4 +1,4 @@
-import type { SaveEntityInstruction, EmbeddedEntitySaveInstruction, EntityTypeMetadata, Identity, Row, CreateEntityInstruction, UpdateEntityInstruction } from "../../../app/domain";
+import type { SaveEntityInstruction, EntityTypeMetadata, Identity, Row, CreateEntityInstruction, UpdateEntityInstruction } from "../../../app/domain";
 import type { DbAdapter } from "../db/createDbAdapter";
 import { quote } from "../db/quote";
 import {
@@ -8,6 +8,10 @@ import {
   type Entity,
   type EntityType,
 } from "../../domain/EntitySchema";
+import {
+  resolveEmbeddedOperations,
+  validateSaveEntityInstruction,
+} from "../../domain/validateSaveEntityInstruction";
 import { failure, success, type DomainError, type Result } from "../../domain/result";
 import { DATABASE_INPUT_ERRORS, invalidDatabaseInput } from "../db/invalidDatabaseInput";
 import type { PredicateUse } from "../../app/trace";
@@ -360,52 +364,6 @@ WHERE ${key.sql} AND (${before.sql}) AND (${after.sql})`,
   };
 };
 
-function resolveEmbeddedOperations(
-  entityType: EntityType,
-  draft: SaveEntityInstruction,
-) {
-  const operations = [];
-  const children = draft.children ?? [];
-  const embeddings = children.length ? [...entityType.getEmbeddedTypes()] : [];
-  for (const childDraft of children) {
-    const embeddedType = embeddings.find(({ field, foreignKey }) =>
-      field === childDraft.field && foreignKey.id === childDraft.foreignKey);
-    if (!embeddedType) {
-      return failure("invalid", `Invalid embedding for field ${childDraft.field} with foreign key ${childDraft.foreignKey} on ${entityType.name}.`);
-    }
-    const { type: child, foreignKey: fk } = embeddedType;
-    operations.push({ child, fk, operations: childDraft.operations });
-  }
-  return success(operations);
-}
-
-function validateSaveEntityInstruction(
-  entityType: EntityType,
-  draft: EmbeddedEntitySaveInstruction,
-): Result<void, DomainError> {
-  const metadata = entityType.metadata;
-  if (draft.action !== "create" && !hasRecordKey(metadata, draft.key)) {
-    return failure("invalid", "Missing record key.");
-  }
-  if (draft.action === "delete") return success(undefined);
-  const result = entityType.getValidationSchema().safeParse(draft.data ?? {});
-  if (!result.success) {
-    return failure("invalid", `${metadata.name}: ${result.error.issues.map(issue => issue.message).join(", ")}`);
-  }
-  const children = resolveEmbeddedOperations(entityType, draft);
-  if (!children.ok) return children;
-  for (const { child, operations } of children.value) {
-    for (const operation of operations) {
-      if (draft.action === "create" && operation.action !== "create") {
-        return failure("invalid", "New records can only contain new embedded records.");
-      }
-      const validation = validateSaveEntityInstruction(child, operation);
-      if (!validation.ok) return validation;
-    }
-  }
-  return success(undefined);
-}
-
 async function saveChildren(
   repo: Pick<EntityRepository, "create" | "find" | "update" | "remove">,
   parent: Entity,
@@ -414,11 +372,13 @@ async function saveChildren(
 ): Promise<Result<void, DomainError>> {
   const children = resolveEmbeddedOperations(parent.type, draft);
   if (!children.ok) return children;
-  for (const { child, fk, operations } of children.value) {
+  for (const { embeddedType, operations } of children.value) {
+    const child = embeddedType.type;
     const childMetadata = child.metadata;
-    const values = fk.targetColumns.map(column => parent.props[column]);
+    const linkEntries = embeddedType.parentLinkEntries(parent.props);
+    const values = linkEntries.map(([, value]) => value);
     const link: EntityPredicate = (alias, offset) => ({
-      sql: fk.columns.map((column, i) =>
+      sql: linkEntries.map(([column], i) =>
         `${quote(alias)}.${quote(column)} = $${offset + i + 1}`).join(" AND "),
       params: values,
     });
@@ -435,7 +395,7 @@ async function saveChildren(
       if (operation.action === "create") {
         const supplied = child.withBoundValues(operation.data ?? {}, user);
         if (!supplied.ok) return supplied;
-        const parentValues = Object.fromEntries(fk.columns.map((column, i) => [column, values[i]]));
+        const parentValues = Object.fromEntries(linkEntries);
         const bindings = validateUnchangedBindings(childMetadata, supplied.value, parentValues);
         if (!bindings.ok) return bindings;
         const data = { ...supplied.value, ...parentValues };
