@@ -1,7 +1,7 @@
 import type { EntityTypeMetadata, Row } from "../../../app/domain";
 import type { DbAdapter } from "../db/createDbAdapter";
 import { quote } from "../db/quote";
-import { hasRecordKey, type Entity, type EntityType } from "../../domain/EntitySchema";
+import type { Entity, EntityType } from "../../domain/EntitySchema";
 import type { PredicateUse } from "../../app/trace";
 
 export type EntityPredicate = (alias: string, offset: number, use: PredicateUse) => {
@@ -44,7 +44,7 @@ export class EntityRepository {
     permissionsField?: PermissionPredicates,
   ): Promise<Entity<RowWithPermissions> | undefined> {
     const metadata = entityType.metadata;
-    const keyFilter = keyWhere(metadata, key);
+    const keyFilter = keyWhere(entityType, key);
     const filter = where?.(metadata.table, keyFilter.params.length, { clause: "WHERE" });
     const params = [...keyFilter.params, ...(filter?.params ?? [])];
     const fields = selectFields(entityType, params, permissionsField);
@@ -129,7 +129,7 @@ export class EntityRepository {
     if (!fields.length) return { type: entityType, props: current };
 
     const initialParamOffset = predicate ? 1 : fields.length;
-    const key = keyWhere(metadata, current, metadata.table, initialParamOffset);
+    const key = keyWhere(entityType, current, metadata.table, initialParamOffset);
     const sql = `UPDATE ${quote(metadata.table)} `
       + `SET ${fields.map((field, i) => `${quote(field)} = ${predicate ? `"__proposed".${quote(field)}` : `$${i + 1}`}`).join(", ")} `
       + (predicate ? "FROM \"__proposed\" " : "")
@@ -137,7 +137,7 @@ export class EntityRepository {
       + `RETURNING ${quote(metadata.table)}.*`;
 
     if (predicate) {
-      const proposed = proposedQuery(metadata, current, data, predicate);
+      const proposed = proposedQuery(entityType, current, data, predicate);
       const { rows } = await this.#db.query<Row>(
         `WITH "__proposed" AS (${proposed.sql})\n${sql}`,
         proposed.params,
@@ -160,7 +160,7 @@ export class EntityRepository {
     where?: EntityPredicate,
   ): Promise<Entity | undefined> {
     const entity = entityType.metadata;
-    const key = keyWhere(entity, row);
+    const key = keyWhere(entityType, row);
     const filter = where?.(entity.table, key.params.length, { clause: "WHERE" });
     const { rows } = await this.#db.query<Row>(
       `DELETE FROM ${quote(entity.table)} WHERE ${key.sql}${filter ? ` AND (${filter.sql})` : ""} RETURNING *`,
@@ -271,12 +271,13 @@ function selectFields(
 }
 
 const proposedQuery = (
-  entity: EntityTypeMetadata,
+  entityType: EntityType,
   current: Row,
   data: Row,
   predicate: EntityPredicate,
 ) => {
-  const key = keyWhere(entity, current, "__current", 1);
+  const entity = entityType.metadata;
+  const key = keyWhere(entityType, current, "__current", 1);
   const params: unknown[] = [recordJson(entity, data), ...key.params];
   const before = predicate("__current", params.length, { clause: "WHERE", row: "current" });
   params.push(...before.params);
@@ -291,13 +292,14 @@ WHERE ${key.sql} AND (${before.sql}) AND (${after.sql})`,
   };
 };
 
-function keyWhere(entity: EntityTypeMetadata, key: Row, alias = entity.table, offset = 0) {
-  if (!hasRecordKey(entity, key)) {
+function keyWhere(entityType: EntityType, key: Row, alias = entityType.metadata.table, offset = 0) {
+  if (!entityType.hasRecordKey(key)) {
     throw new Error("Missing record key.");
   }
+  const fields = entityType.metadata.key;
   return {
-    sql: entity.key.map((field, i) => `${quote(alias)}.${quote(field)} = $${offset + i + 1}`).join(" AND "),
-    params: entity.key.map(field => key[field]),
+    sql: fields.map((field, i) => `${quote(alias)}.${quote(field)} = $${offset + i + 1}`).join(" AND "),
+    params: fields.map(field => key[field]),
   };
 }
 
