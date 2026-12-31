@@ -1,0 +1,5 @@
+interface:
+  display_name: "Define goal"
+  short_description: "Turn an explicitly stated goal and the surrounding discussion into a self-contained implementation prompt with agreed expectations and verifiable success criteria."
+policy:
+  allow_implicit_invocation: false
