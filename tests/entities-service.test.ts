@@ -306,6 +306,37 @@ describe(EntityService.name, () => {
       .toEqual([{ label: "Changed", private: "changed" }]);
   });
 
+  it("returns only readable root and nested fields from list, get and save", async () => {
+    await using fixture = await setupEmbeddedDraft(({ can }) => {
+      can("read", "Document", ["title", "notes.title", "notes.tags.label"]);
+      can("update", "Document");
+    });
+    const { service, actor, draft } = fixture;
+    const $permissions = {
+      ...permissions(true, false),
+      read: {
+        allowed: true,
+        defaultFieldAllowed: false,
+        fields: { "title": true, "notes.title": true, "notes.tags.label": true },
+      },
+    };
+    const expected = {
+      title: "Allowed",
+      notes: [{ title: "Old", tags: [{ label: "Old" }] }, { title: "Old", tags: [] }],
+      $permissions,
+    };
+
+    expect(resultValue(await service.list("Document", actor, { key: ["allowed"] }))
+      .map(({ props }) => props)).toEqual([expected]);
+    expect(resultValue(await service.get("Document", { id: "allowed" }, actor)).props)
+      .toEqual(expected);
+    expect(resultValue(await draft({}, { title: "Changed root" })).props).toEqual({
+      title: "Changed root",
+      notes: [{ title: "New", tags: [] }, { title: "Changed", tags: [{ label: "Changed" }] }],
+      $permissions,
+    });
+  });
+
   it("adds records with defaults and removes records with collection permission", async () => {
     await using fixture = await setupNotes("notes");
     const { service, actor, save } = fixture;
@@ -505,25 +536,31 @@ describe(EntityService.name, () => {
     await using fixture = await setup(({ can, cannot }) => {
       can("read", "Document", "title");
       cannot("read", "Document", "title");
-      can("read", "Document", "title", { title: "Allowed" });
+      can("read", "Document", ["id", "title"], { title: "Allowed" });
       can("update", "Document", "title", { title: "Allowed" });
     });
     const { db, service, actor } = fixture;
     await db.query("INSERT INTO documents (id, title) VALUES ('nullable', NULL)");
     const rows = resultValue(await service.list("Document", actor)).map(({ props }) => props);
-    expect(rows.map(row => [row.id, row.$permissions])).toEqual([
-      ["allowed", {
-        read: { allowed: true, defaultFieldAllowed: false, fields: { title: true } },
+    const readable = {
+      id: "allowed",
+      title: "Allowed",
+      $permissions: {
+        read: { allowed: true, defaultFieldAllowed: false, fields: { id: true, title: true } },
         update: { allowed: true, defaultFieldAllowed: false, fields: { title: true } },
         delete: false,
-      }],
-      ...["blocked", "nullable"].map(id => [id, {
-        read: { allowed: true, defaultFieldAllowed: false, fields: { title: false } },
+      },
+    };
+    const unreadable = {
+      $permissions: {
+        read: { allowed: true, defaultFieldAllowed: false, fields: { id: false, title: false } },
         update: { allowed: false, defaultFieldAllowed: false, fields: { title: false } },
         delete: false,
-      }]),
-    ]);
-    expect(resultValue(await service.get("Document", { id: "blocked" }, actor)).props).toEqual(rows[1]);
+      },
+    };
+    expect(rows).toEqual([readable, unreadable, unreadable]);
+    expect(resultValue(await service.get("Document", { id: "blocked" }, actor)).props)
+      .toEqual(unreadable);
   });
 
   it("computes a conditional default and only sends fields affected by scoped rules to SQL", async () => {

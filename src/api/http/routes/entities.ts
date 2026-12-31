@@ -1,8 +1,6 @@
 import { z } from "zod";
 import type { EmbeddedEntitySaveInstruction, Row, SaveEntityInstruction } from "../../../app/domain";
-import type { Entity, EntityType } from "../../domain/EntitySchema";
 import { success } from "../../domain/result";
-import type { RowWithPermissions } from "../../infra/repositories/EntityRepository";
 import type { UseAuthorizedSession } from "../bindSession";
 import type { Api, ApiContext } from "../context";
 import { errorResponse, respondWithResult } from "../responseUtils";
@@ -45,7 +43,7 @@ export function registerEntities(app: Api, useAuthorized: UseAuthorizedSession) 
       const name = c.req.param("entity");
       const result = await entitiesService.list(name, entityAuthz, filters);
       if (!result.ok) return result;
-      return success(result.value.map(readableRecord));
+      return success(result.value.map(({ props }) => props));
     });
   }));
 
@@ -56,7 +54,7 @@ export function registerEntities(app: Api, useAuthorized: UseAuthorizedSession) 
       if (!key.ok) return key;
       const result = await entitiesService.get(name, key.value, entityAuthz);
       if (!result.ok) return result;
-      return success(readableRecord(result.value));
+      return success(result.value.props);
     })));
 
   app.put("/entities/:entity", respondWithResult(async (c: ApiContext<"/entities/:entity">) => {
@@ -73,7 +71,7 @@ export function registerEntities(app: Api, useAuthorized: UseAuthorizedSession) 
       const savedResult = await entitiesService.save(name, input, entityAuthz);
       if (!savedResult.ok) return savedResult;
 
-      return success(readableRecord(savedResult.value));
+      return success(savedResult.value.props);
     });
   }));
 
@@ -85,34 +83,4 @@ export function registerEntities(app: Api, useAuthorized: UseAuthorizedSession) 
     });
     return result.ok ? c.body(null, 204) : errorResponse(c, result.error);
   });
-}
-
-function readableRecord({ type: entityType, props }: Entity<RowWithPermissions>) {
-  const permissions = props.$permissions;
-  const read = permissions?.read;
-  const canReadField = (field: string) => !!read?.allowed && (Object.hasOwn(read.fields, field)
-    ? read.fields[field]
-    : read.defaultFieldAllowed);
-  const paths = entityType.fieldPaths().filter(canReadField);
-
-  function project(record: Row, entityType: EntityType, prefix = ""): Row {
-    const fields = entityType.pickEntityFields(record)
-      .filter(field => canReadField(`${prefix}${field}`))
-      .map(field => [field, record[field]]);
-    const result: Row = Object.fromEntries(fields);
-    for (const { field, type: childType } of entityType.getEmbeddedTypes()) {
-      const nestedPrefix = `${prefix}${field}.`;
-      const value = record[field];
-      if (typeof value !== "object" || !paths.some(path => path.startsWith(nestedPrefix))) continue;
-      result[field] = Array.isArray(value)
-        ? (value as Row[]).map(child => project(child, childType, nestedPrefix))
-        : value && project(value, childType, nestedPrefix);
-    }
-    return result;
-  }
-
-  const entityResponse: RowWithPermissions = project(props, entityType);
-  entityResponse.$permissions = permissions;
-
-  return entityResponse;
 }

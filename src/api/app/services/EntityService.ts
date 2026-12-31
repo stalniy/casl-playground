@@ -25,6 +25,7 @@ import {
   type EntityPredicate,
   type EntityRepository,
 } from "../../infra/repositories/EntityRepository";
+import { projectReadableEntity } from "../projectReadableEntity";
 import { EntityAuthorizationService } from "./EntityAuthorizationService";
 
 export class EntityService {
@@ -137,7 +138,7 @@ export class EntityService {
       this.#permissions(authz, entityType),
       columnFilters,
     );
-    return success(records);
+    return success(records.map(projectReadableEntity));
   }
 
   async get(name: string, key: Row, authz: EntityAuthorizationService) {
@@ -159,7 +160,7 @@ export class EntityService {
       this.#permissions(authz, entityType),
     );
     if (!record) return failure("denied", "Read denied.");
-    return success(record);
+    return success(projectReadableEntity(record));
   }
 
   async delete(name: string, key: Row, authz: EntityAuthorizationService) {

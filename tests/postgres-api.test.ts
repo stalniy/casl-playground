@@ -6,6 +6,7 @@ import { createApi } from "../src/api/createApi";
 import { registerEntities } from "../src/api/http/routes/entities";
 import type { Environment } from "../src/api/http/context";
 import { EntitySchema } from "../src/api/domain/EntitySchema";
+import { projectReadableEntity } from "../src/api/app/projectReadableEntity";
 import { SessionService } from "../src/api/app/services/SessionService";
 import { DEFAULT_SCHEMA_SQL, DEFAULT_READONLY_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
 import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
@@ -475,7 +476,7 @@ describe("PostgreSQL API", () => {
     expect(await response.json()).toEqual({ error: "Playground database request failed. Database unavailable" });
   });
 
-  it("filters single embedded records and preserves readable null embeddings", async () => {
+  it("serializes projected single embedded records and readable null embeddings", async () => {
     const column = (name: string) => ({
       name,
       type: { kind: "text" as const },
@@ -522,7 +523,9 @@ describe("PostgreSQL API", () => {
     const api = new Hono<Environment>();
     const type = entitySchema.getEntityTypeOrThrow("Project");
     registerEntities(api, async (_, work) => work({
-      entitiesService: { list: async () => success(rows.map(props => ({ type, props }))) },
+      entitiesService: {
+        list: async () => success(rows.map(props => projectReadableEntity({ type, props }))),
+      },
     } as unknown as Parameters<typeof work>[0]));
     const response = await api.request("/entities/Project");
     expect(response.status).toBe(200);
