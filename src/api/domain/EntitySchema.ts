@@ -2,6 +2,7 @@ import { failure, success, type DomainError, type Result } from "./result";
 import { z } from "zod";
 import type {
   Column,
+  EmbeddedEntitySaveInstruction,
   EntityTypeMetadata,
   ForeignKey,
   Identity,
@@ -17,6 +18,12 @@ export interface Entity<T extends Row = Row> {
 }
 
 type IncomingForeignKey = { source: EntityType; foreignKey: ForeignKey };
+type EmbeddedType = {
+  field: string;
+  type: EntityType;
+  foreignKey: ForeignKey;
+  parentLinkEntries(parent: Row): [string, Value][];
+};
 
 export class EntitySchema {
   readonly #metadata: EntityTypeMetadata[];
@@ -103,14 +110,29 @@ class EntityType {
     this.#schema = schema;
   }
 
-  * getEmbeddedTypes(): Generator<{ field: string; type: EntityType; foreignKey: ForeignKey }> {
+  * getEmbeddedTypes(): Generator<EmbeddedType> {
     for (const { field, entityTypeName, foreignKeys } of this.metadata.embeddings ?? []) {
       const type = this.#schema.getEntityTypeOrThrow(entityTypeName);
       const foreignKey = type.metadata.foreignKeys.find(key =>
         key.id === foreignKeys[0] && key.target === this.metadata.table);
       if (!foreignKey) throw new Error(`Invalid embedding for field ${field} on ${this.name}.`);
-      yield { field, type, foreignKey };
+      yield {
+        field,
+        type,
+        foreignKey,
+        parentLinkEntries(parent) {
+          return foreignKey.columns.map((column, i) =>
+            [column, parent[foreignKey.targetColumns[i]]]);
+        },
+      };
     }
+  }
+
+  findEmbeddedType(field: string, foreignKeyId: number): EmbeddedType | undefined {
+    for (const embedded of this.getEmbeddedTypes()) {
+      if (embedded.field === field && embedded.foreignKey.id === foreignKeyId) return embedded;
+    }
+    return undefined;
   }
 
   incomingForeignKeys() {
@@ -150,6 +172,18 @@ class EntityType {
     }));
     this.#validationSchema = z.strictObject(fields);
     return this.#validationSchema;
+  }
+
+  validateRecordInstruction(draft: EmbeddedEntitySaveInstruction): Result<void, DomainError> {
+    if (draft.action !== "create" && !hasRecordKey(this.metadata, draft.key)) {
+      return failure("invalid", "Missing record key.");
+    }
+    if (draft.action === "delete") return success(undefined);
+    const result = this.getValidationSchema().safeParse(draft.data ?? {});
+    if (!result.success) {
+      return failure("invalid", `${this.name}: ${result.error.issues.map(issue => issue.message).join(", ")}`);
+    }
+    return success(undefined);
   }
 
   getUpdateSchema(embedded: boolean): z.ZodObject {
