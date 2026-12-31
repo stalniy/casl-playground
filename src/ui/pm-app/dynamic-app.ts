@@ -36,11 +36,13 @@ export interface DynamicView extends EntitySchema {
 export class DynamicApp extends LitElement {
   static styles = [sharedStyles, panelStyles, dialogStyles, css`
     :host {
-      display: block;
+      display: grid;
       min-width: 0
     }
     .application {
-      container: application / inline-size
+      container: application / inline-size;
+      max-block-size: var(--workspace-height, none);
+      overflow: auto
     }
     .application .panel-head svg {
       width: 1rem;

@@ -41,7 +41,7 @@ export class RequestDetail {
         ${selected
           ? html`
             <div class="panel-head">
-              <h3 class="mono">${selected.method} ${new URL(selected.url).pathname}</h3>
+              <h3 class="mono"><span class="request-method">${selected.method}</span> ${new URL(selected.url).pathname}</h3>
               <button
                 class="btn"
                 title="Edit and resend this request"

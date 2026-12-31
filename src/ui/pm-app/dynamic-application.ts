@@ -14,7 +14,7 @@ export class DynamicApplication extends LitElement {
   static properties = { view: { attribute: false } };
   static styles = css`
     :host {
-      display: block;
+      display: grid;
       min-width: 0
     }
   `;
