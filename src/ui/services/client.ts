@@ -14,7 +14,7 @@ export interface Selection {
   identity: string;
 }
 
-export function endpoint(basePath: string, path: string) {
+function endpoint(basePath: string, path: string) {
   const base = normalizeApiBase(basePath);
   const url = new URL(path.replace(/^\/+/, ""), `${location.origin}${base}/`);
   if (url.origin !== location.origin || !url.pathname.startsWith(`${base}/`)) {

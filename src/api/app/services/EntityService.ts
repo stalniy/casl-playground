@@ -1,5 +1,4 @@
-import type { AnyAbility } from "@casl/ability";
-import type { Action, Identity, Row, SaveEntityInstruction, ScenarioId } from "../../../app/domain";
+import type { Action, Row, SaveEntityInstruction } from "../../../app/domain";
 import { DomainError, failure, Result, success } from "../../domain/result";
 import type { EntityPermissionPredicate } from "../../infra/repositories/EntityRepository";
 import type { EntitySchemaService } from "./EntitySchemaService";
@@ -10,12 +9,6 @@ import { Entity, hasRecordKey, type EntityType } from "../../domain/EntitySchema
 import { DbAdapter } from "../../infra/db/createDbAdapter";
 import { DATABASE_INPUT_ERRORS, invalidDatabaseInput } from "../../infra/db/invalidDatabaseInput";
 import { EntityAuthorizationService } from "./EntityAuthorizationService";
-
-export interface EntityActor {
-  identity: Identity;
-  scenarioId: ScenarioId;
-  ability: AnyAbility;
-}
 
 export class EntityService {
   readonly #db: DbAdapter;

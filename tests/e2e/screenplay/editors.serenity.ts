@@ -17,7 +17,7 @@ import * as scripts from "./editor-scripts";
 
 type EditorElement = HTMLElement & { value: string };
 
-export class AbilityEditor {
+class AbilityEditor {
   private root = () => PageElement.located(By.css("casl-playground casl-ability-editor"))
     .describedAs("ability editor");
 
@@ -112,7 +112,7 @@ export class AbilityEditor {
   );
 }
 
-export class SchemaEditor {
+class SchemaEditor {
   mountedCount = () => PageElements.located(By.css("casl-schema-editor .monaco-editor")).count();
 
   reviewSeeds = () => Click.on(
