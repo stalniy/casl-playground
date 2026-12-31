@@ -2,7 +2,8 @@ import { failure, success } from "../../domain/result";
 import type { DbAdapter } from "../../infra/db/createDbAdapter";
 import type { EntitySchemaSeeds } from "../../infra/repositories/EntitySchemaRepository";
 import { DEFAULT_READONLY_SCHEMA_SQL } from "../../infra/seeds/defaultEntitySchema";
-import { generateSeeds } from "../../infra/seeds/generateSeeds";
+import { generateSeeds } from "../../domain/seeds/generateSeeds";
+import { defaultSeeds } from "../../infra/seeds/defaultSeeds";
 import type { SessionStore } from "../../infra/SessionStore";
 import type { SessionStoreValues } from "../SessionStoreValues";
 
@@ -52,7 +53,7 @@ export class EntitySchemaService {
     return this.#db.withTemporary(async (db) => {
       const schema = await db.getRepository("EntitySchema").initializeAndFindEntitySchema(sql, {});
       if (!schema.ok) return schema;
-      return generateSeeds(schema.value);
+      return generateSeeds(schema.value, defaultSeeds.users);
     });
   }
 
