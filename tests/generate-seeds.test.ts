@@ -1,9 +1,10 @@
 import { resultValue } from "./result-value";
 import { faker } from "@faker-js/faker/locale/en";
 import { describe, expect, it } from "vitest";
-import { generateSeeds } from "../src/api/infra/seeds/generateSeeds";
+import { generateSeeds } from "../src/api/domain/seeds/generateSeeds";
 import { EntitySchemaRepository } from "../src/api/infra/repositories/EntitySchemaRepository";
 import { createPostgresDb } from "./postgres-db";
+import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
 import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
 
 describe(generateSeeds.name, () => {
@@ -12,7 +13,7 @@ describe(generateSeeds.name, () => {
     const { db } = fixture;
     const repository = new EntitySchemaRepository(db);
     const schema = resultValue(await repository.findEntitySchema());
-    const seeds = resultValue(await generateSeeds(schema));
+    const seeds = resultValue(await generateSeeds(schema, defaultSeeds.users));
     const rows = seeds.project_memberships;
     expect(rows.length).toBeGreaterThanOrEqual(3);
     expect(new Set(rows.map(row => JSON.stringify([row.projectId, row.userId]))).size)
@@ -39,7 +40,7 @@ describe(generateSeeds.name, () => {
     const { db } = fixture;
     const repository = new EntitySchemaRepository(db);
     const schema = resultValue(await repository.findEntitySchema());
-    const seeds = resultValue(await generateSeeds(schema));
+    const seeds = resultValue(await generateSeeds(schema, defaultSeeds.users));
     expect(seeds.flags).toHaveLength(2);
     expect(new Set(seeds.flags.map(row => row.code))).toEqual(new Set(["on", "off"]));
     expect(seeds.profiles.length).toBeGreaterThanOrEqual(3);
@@ -80,7 +81,7 @@ describe(generateSeeds.name, () => {
     const { db } = fixture;
     const repository = new EntitySchemaRepository(db);
     const schema = resultValue(await repository.findEntitySchema());
-    const seeds = resultValue(await generateSeeds(schema));
+    const seeds = resultValue(await generateSeeds(schema, defaultSeeds.users));
     const row = seeds.events[0];
     expect(row.country_code).toMatch(/^[A-Z]{2}$/);
     expect(row.countryCode).toMatch(/^[A-Z]{3}$/);
@@ -107,6 +108,7 @@ describe(generateSeeds.name, () => {
   it("uses column names and SQL types to generate insertable samples", async () => {
     await using fixture = await setup(`
       ALTER TABLE users ADD COLUMN email TEXT NOT NULL;
+      CREATE TYPE sample_priority AS ENUM ('normal', 'urgent');
       CREATE TABLE samples (
         id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
         first_name TEXT NOT NULL,
@@ -115,7 +117,7 @@ describe(generateSeeds.name, () => {
         title TEXT NOT NULL,
         description TEXT NOT NULL,
         code VARCHAR(3) NOT NULL,
-        age INTEGER NOT NULL,
+        age INT4 NOT NULL,
         price NUMERIC(6, 2) NOT NULL,
         ratio NUMERIC(2, 2) NOT NULL,
         total BIGINT NOT NULL,
@@ -132,6 +134,7 @@ describe(generateSeeds.name, () => {
         duration INTERVAL NOT NULL,
         flags BIT(3) NOT NULL,
         status TEXT NOT NULL CHECK (status IN ('active', 'archived')),
+        priority sample_priority NOT NULL,
         miscellaneous TEXT NOT NULL,
         server_default TEXT NOT NULL DEFAULT 'retained'
       );
@@ -139,7 +142,19 @@ describe(generateSeeds.name, () => {
     const { db } = fixture;
     const repository = new EntitySchemaRepository(db);
     const schema = resultValue(await repository.findEntitySchema());
-    const seeds = resultValue(await generateSeeds(schema));
+    const sample = schema.getEntityTypeOrThrow("samples");
+    const types = Object.fromEntries(sample.metadata.columns.map(column =>
+      [column.name, schema.columnDetails(column).type]));
+    expect(types).toMatchObject({
+      age: { kind: "integer", bits: 32 },
+      price: { kind: "decimal", precision: 6, scale: 2 },
+      counters: { kind: "array", element: { kind: "integer", bits: 32 } },
+      code: { kind: "text", length: 3 },
+      priority: { kind: "enum", values: ["normal", "urgent"] },
+    });
+    expect(sample.metadata.columns.find(column => column.name === "code")?.type)
+      .toBe("character varying(3)");
+    const seeds = resultValue(await generateSeeds(schema, defaultSeeds.users));
     const row = seeds.samples[0];
     for (const user of seeds.users)
       expect(user.email).toMatch(/^[^\s@]+@[^\s@]+\.[^\s@]+$/);
@@ -192,7 +207,7 @@ describe(generateSeeds.name, () => {
     const { db } = fixture;
     const repository = new EntitySchemaRepository(db);
     const schema = resultValue(await repository.findEntitySchema());
-    const seeds = resultValue(await generateSeeds(schema));
+    const seeds = resultValue(await generateSeeds(schema, defaultSeeds.users));
     for (const child of seeds.children) {
       expect(seeds.parents.some(parent => parent.id === child.parentId)).toBe(true);
       expect(seeds.parents.some(parent =>

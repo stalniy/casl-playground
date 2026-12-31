@@ -1,7 +1,7 @@
 import { resultValue } from "./result-value";
 import { describe, expect, it } from "vitest";
 import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
-import { generateSeeds } from "../src/api/infra/seeds/generateSeeds";
+import { generateSeeds } from "../src/api/domain/seeds/generateSeeds";
 import { recordKey } from "../src/utils";
 import { SessionService } from "../src/api/app/services/SessionService";
 import { EntitySchemaRepository } from "../src/api/infra/repositories/EntitySchemaRepository";
@@ -146,7 +146,7 @@ CREATE TABLE notes (code TEXT PRIMARY KEY, body TEXT NOT NULL);`;
     const db = resultValue(await createPostgresDb(DEFAULT_SCHEMA_SQL, defaultSeeds));
     try {
       const entitySchema = resultValue(await new EntitySchemaRepository(db).findEntitySchema());
-      const seeds = resultValue(await generateSeeds(entitySchema));
+      const seeds = resultValue(await generateSeeds(entitySchema, defaultSeeds.users));
       expect(Object.keys(seeds).indexOf("projects")).toBeLessThan(
         Object.keys(seeds).indexOf("project_memberships"),
       );
@@ -184,7 +184,7 @@ CREATE TABLE notes (code TEXT PRIMARY KEY, body TEXT NOT NULL);`;
     const originalUsers = structuredClone(defaultSeeds.users);
     try {
       const entitySchema = resultValue(await new EntitySchemaRepository(db).findEntitySchema());
-      const seeds = resultValue(await generateSeeds(entitySchema));
+      const seeds = resultValue(await generateSeeds(entitySchema, defaultSeeds.users));
       const labels = ["first", "middle", "last"];
       for (const [index, user] of seeds.users.entries()) {
         expect(user).toMatchObject({

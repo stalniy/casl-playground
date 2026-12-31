@@ -1,5 +1,7 @@
 import { protocol } from "@electric-sql/pglite";
 import type { DbAdapter } from "../db/createDbAdapter";
+import { describeColumn } from "../db/describeColumn";
+import type { ColumnDetails } from "../../domain/ColumnType";
 import { quote } from "../db/quote";
 import { DATABASE_INPUT_ERRORS, invalidDatabaseInput } from "../db/invalidDatabaseInput";
 import { DEFAULT_READONLY_SCHEMA_SQL } from "../seeds/defaultEntitySchema";
@@ -99,6 +101,7 @@ export class EntitySchemaRepository {
         ORDER BY c.relname
       `.trim());
 
+      const columnDetails = new Map<Column, ColumnDetails>();
       const entityTypes: EntityTypeMetadata[] = [];
       for (const { name, comment } of tables.rows) {
         const result = await tx.query<Column>(
@@ -191,6 +194,11 @@ export class EntitySchemaRepository {
         );
         if (!key.length) return failure("invalid", `Table ${name} requires a primary key.`);
 
+        const checks = constraints.rows.filter(item => item.kind === "c").map(item => item.definition);
+        for (const column of columns) {
+          columnDetails.set(column, describeColumn(column, checks));
+        }
+
         entityTypes.push({
           name: entityName(name),
           comment,
@@ -198,7 +206,7 @@ export class EntitySchemaRepository {
           columns,
           key,
           unique: constraints.rows.filter(item => item.kind !== "c").map(item => item.columns),
-          checks: constraints.rows.filter(item => item.kind === "c").map(item => item.definition),
+          checks,
           foreignKeys,
         });
       }
@@ -212,7 +220,7 @@ export class EntitySchemaRepository {
       const metadata = parseTableMetadata(entityTypes);
       if (!metadata.ok) return metadata;
 
-      return success(new EntitySchema(entityTypes));
+      return success(new EntitySchema(entityTypes, columnDetails));
     });
   }
 }

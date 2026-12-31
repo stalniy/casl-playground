@@ -1,3 +1,4 @@
+import type { ColumnDetails, ColumnType } from "./ColumnType";
 import { failure, success, type DomainError, type Result } from "./result";
 import { z } from "zod";
 import type {
@@ -31,12 +32,24 @@ export class EntitySchema {
   readonly #entityTypes = new WeakMap<EntityTypeMetadata, EntityType>();
   #incomingForeignKeysByTable?: Map<string, IncomingForeignKey[]>;
 
-  constructor(metadata: EntityTypeMetadata[]) {
+  readonly #columnDetailsByColumn: ReadonlyMap<Column, ColumnDetails>;
+
+  constructor(
+    metadata: EntityTypeMetadata[],
+    columnDetailsByColumn: ReadonlyMap<Column, ColumnDetails> = new Map(),
+  ) {
     this.#metadata = metadata;
+    this.#columnDetailsByColumn = columnDetailsByColumn;
     this.#embeddedEntityTypes = new Set(metadata.flatMap((entityType) => {
       if (!entityType.embeddings) return [];
       return entityType.embeddings.map(type => type.entityTypeName);
     }));
+  }
+
+  columnDetails(column: Column): ColumnDetails {
+    const details = this.#columnDetailsByColumn.get(column);
+    if (!details) throw new Error(`Missing type information for column "${column.name}".`);
+    return details;
   }
 
   getEntityType(name: string): EntityType | null {
@@ -167,7 +180,7 @@ class EntityType {
     if (this.#validationSchema) return this.#validationSchema;
 
     const fields = Object.fromEntries(this.metadata.columns.map((column) => {
-      const schema = columnSchema(column);
+      const schema = columnSchema(this.#schema.columnDetails(column).type);
       return [column.name, (column.notNull ? schema : schema.nullable()).optional()];
     }));
     this.#validationSchema = z.strictObject(fields);
@@ -269,28 +282,27 @@ function sameKeyValue(left: unknown, right: unknown) {
   return String(left) === String(right);
 }
 
-function columnSchema(column: Column): z.ZodType<Value> {
-  const type = column.type.toLowerCase();
-  if (type.endsWith("[]")) {
-    const element = columnSchema({ ...column, type: type.slice(0, -2) });
+function columnSchema(type: ColumnType): z.ZodType<Value> {
+  if (type.kind === "array") {
+    const element = columnSchema(type.element);
     return z.union([z.array(element.nullable()), z.string().regex(/^\{[\s\S]*\}$/)]);
   }
-  if (column.enumValues) return z.enum(column.enumValues);
-  if (/^(smallint|int2|smallserial)$/.test(type)) return z.int().min(-32768).max(32767);
-  if (/^(integer|int|int4|serial)$/.test(type)) return z.int().min(-2147483648).max(2147483647);
-  if (/^(bigint|int8|bigserial)$/.test(type))
+  if (type.kind === "enum") return z.enum(type.values);
+  if (type.kind === "integer" && type.bits === 16) return z.int().min(-32768).max(32767);
+  if (type.kind === "integer" && type.bits === 32) return z.int().min(-2147483648).max(2147483647);
+  if (type.kind === "integer")
     return z.union([z.int(), z.string().regex(/^[+-]?\d+$/)]);
-  if (/^(numeric|decimal)(?:\(|$)/.test(type)) {
+  if (type.kind === "decimal") {
     return z.union([z.number(), z.string().regex(/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i)]);
   }
-  if (/^(real|double precision|float[48]?)$/.test(type)) return z.number();
-  if (/^bool(?:ean)?$/.test(type)) {
+  if (type.kind === "float") return z.number();
+  if (type.kind === "boolean") {
     return z.union([z.boolean(), z.stringbool({
       truthy: ["true", "t", "yes", "y", "on", "1"],
       falsy: ["false", "f", "no", "n", "off", "0"],
     })]);
   }
-  if (/^jsonb?$/.test(type)) {
+  if (type.kind === "json") {
     return z.json().refine((value) => {
       if (value === null) return false;
       if (typeof value !== "string") return true;

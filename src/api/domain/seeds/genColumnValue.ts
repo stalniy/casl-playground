@@ -1,5 +1,6 @@
 import type { Faker } from "@faker-js/faker";
-import type { Column, EntityTypeMetadata } from "../../../app/domain";
+import type { EntityTypeMetadata } from "../../../app/domain";
+import type { ColumnType } from "../ColumnType";
 
 type DateHint = "created" | "updated" | "published" | "start" | "end";
 interface SeedContext {
@@ -13,29 +14,30 @@ export function dateHint(name: string): DateHint | undefined {
 }
 
 export function genColumnValue(
-  column: Column,
+  type: ColumnType,
+  columnName: string,
   entity: EntityTypeMetadata,
   faker: Faker,
   context: SeedContext = {},
 ): unknown {
-  const type = column.type.toLowerCase();
-  const name = column.name.replace(/[^a-z0-9]/gi, "").toLowerCase();
-  if (type.endsWith("[]")) {
-    const value = genColumnValue({ ...column, type: type.slice(0, -2) }, entity, faker, context);
+  const name = columnName.replace(/[^a-z0-9]/gi, "").toLowerCase();
+  if (type.kind === "array") {
+    const value = genColumnValue(type.element, columnName, entity, faker, context);
     return [value];
   }
-  if (/^(smallint|integer|bigint|int[248]?|smallserial|serial|bigserial)$/.test(type)) {
+  if (type.kind === "enum") return faker.helpers.arrayElement(type.values);
+  if (type.kind === "integer") {
     if (name === "age") return faker.number.int({ min: 18, max: 90 });
     if (/^(latitude|lat)$/.test(name)) return faker.number.int({ min: -90, max: 90 });
     if (/^(longitude|lon|lng)$/.test(name)) return faker.number.int({ min: -180, max: 180 });
     return faker.number.int({ min: 1, max: 100 });
   }
-  if (/^(numeric|decimal|real|double precision|float)/.test(type)) {
-    const precision = type.match(/\((\d+)(?:,\s*(\d+))?\)/);
-    const scale = precision ? Number(precision[2] ?? 0) : 2;
+  if (type.kind === "decimal" || type.kind === "float") {
+    const precision = type.kind === "decimal" ? type.precision : undefined;
+    const scale = type.kind === "decimal" ? type.scale ?? 2 : 2;
     const step = 10 ** -scale;
-    const max = precision ? Math.min(100, 10 ** (Number(precision[1]) - scale) - step) : 100;
-    const coordinateMax = precision ? 10 ** (Number(precision[1]) - scale) - step : Infinity;
+    const max = precision ? Math.min(100, 10 ** (precision - scale) - step) : 100;
+    const coordinateMax = precision ? 10 ** (precision - scale) - step : Infinity;
     const coordinatePrecision = precision ? Math.min(scale, 6) : 6;
     if (/^(latitude|lat)$/.test(name)) {
       const bound = Math.min(90, coordinateMax);
@@ -47,31 +49,28 @@ export function genColumnValue(
     }
     return faker.number.float({ min: 0, max, multipleOf: step });
   }
-  if (/^bool/.test(type)) return faker.datatype.boolean();
-  if (type === "uuid") return faker.string.uuid();
-  const hint = dateHint(column.name);
+  if (type.kind === "boolean") return faker.datatype.boolean();
+  if (type.kind === "uuid") return faker.string.uuid();
+  const hint = dateHint(columnName);
   const date = () => hint ? relatedDates(context, faker)[hint] : faker.date.past();
-  if (type === "date") return date().toISOString().slice(0, 10);
-  if (/^timestamp/.test(type)) return date().toISOString();
-  if (/^time\b/.test(type)) return faker.date.past().toISOString().slice(11, 23);
-  if (/^jsonb?$/.test(type)) return { label: faker.lorem.words(3) };
-  if (type === "bytea") return `\\x${faker.string.hexadecimal({ length: 16, prefix: "" })}`;
-  if (type === "inet") return faker.internet.ipv4();
-  if (type === "cidr") return `${faker.internet.ipv4()}/32`;
-  if (type === "macaddr") return faker.internet.mac();
-  if (type === "interval") return `${faker.number.int({ min: 1, max: 30 })} days`;
-  if (type === "money") return faker.finance.amount();
-  if (/^bit/.test(type)) {
-    const length = Number(type.match(/\((\d+)\)/)?.[1] ?? 1);
-    return faker.string.binary({ length, prefix: "" });
-  }
-  const length = type.match(/^(?:character varying|varchar|character|char)\((\d+)\)$/);
+  if (type.kind === "date") return date().toISOString().slice(0, 10);
+  if (type.kind === "timestamp") return date().toISOString();
+  if (type.kind === "time") return faker.date.past().toISOString().slice(11, 23);
+  if (type.kind === "json") return { label: faker.lorem.words(3) };
+  if (type.kind === "binary") return `\\x${faker.string.hexadecimal({ length: 16, prefix: "" })}`;
+  if (type.kind === "ipAddress") return faker.internet.ipv4();
+  if (type.kind === "ipNetwork") return `${faker.internet.ipv4()}/32`;
+  if (type.kind === "macAddress") return faker.internet.mac();
+  if (type.kind === "duration") return `${faker.number.int({ min: 1, max: 30 })} days`;
+  if (type.kind === "currency") return faker.finance.amount();
+  if (type.kind === "bits") return faker.string.binary({ length: type.length, prefix: "" });
+  const length = type.kind === "text" ? type.length : undefined;
   const value = hint
     ? date().toISOString()
     : name === "countrycode"
-      ? faker.location.countryCode(length?.[1] === "3" ? "alpha-3" : "alpha-2")
+      ? faker.location.countryCode(length === 3 ? "alpha-3" : "alpha-2")
       : textValue(name, entity, faker);
-  return length ? value.slice(0, Number(length[1])) : value;
+  return length === undefined ? value : value.slice(0, length);
 }
 
 function relatedDates(context: SeedContext, faker: Faker) {

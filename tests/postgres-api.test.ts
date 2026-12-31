@@ -454,12 +454,15 @@ describe("PostgreSQL API", () => {
       defaultValue: null,
       enumValues: null,
     });
+    const projectId = column("id");
+    const userId = column("id");
+    const userName = column("name");
     const entitySchema = new EntitySchema([
       {
         name: "Project",
         table: "projects",
         key: ["id"],
-        columns: [column("id")],
+        columns: [projectId],
         foreignKeys: [],
         embeddings: [{ field: "owner", entityTypeName: "User", table: "users", foreignKeys: [1] }],
       },
@@ -467,10 +470,10 @@ describe("PostgreSQL API", () => {
         name: "User",
         table: "users",
         key: ["id"],
-        columns: [column("id"), column("name")],
+        columns: [userId, userName],
         foreignKeys: [{ id: 1, name: "users_project_fkey", columns: ["id"], target: "projects", targetSchema: "public", targetColumns: ["id"], unique: true }],
       },
-    ]);
+    ], new Map([projectId, userId, userName].map(field => [field, { type: { kind: "text" } }])));
     const permissions = (ownerReadable: boolean) => ({
       read: {
         allowed: true,
