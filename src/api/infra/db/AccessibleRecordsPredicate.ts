@@ -1,6 +1,6 @@
 import type { AnyAbility } from "@casl/ability";
 import type { Action, ScenarioId } from "../../../app/domain";
-import type { ExecutionTrace, PredicateTrace } from "../../app/trace";
+import type { ExecutionTrace, PredicateTrace, PredicateUse } from "../../app/trace";
 import type { EntityType } from "../../domain/EntitySchema";
 import { accessibleBy } from "./accessibleBy";
 
@@ -22,20 +22,27 @@ export class AccessibleRecordsPredicate {
     this.#trace = trace;
   }
 
-  ofType(entityType: EntityType, options: { field?: string; nonRestrictedFields?: boolean } = {}) {
-    return (alias: string, offset = 0) => {
+  ofType(
+    entityType: EntityType,
+    options: { fields?: string[]; nonRestrictedFields?: boolean } = {},
+  ) {
+    const { fields, nonRestrictedFields } = options;
+    return (alias: string, offset: number, use: PredicateUse) => {
       const { sql, params, rules } = accessibleBy(
         this.#ability,
         this.#scenarioId,
         this.#action,
         entityType,
-        { alias, offset, ...options },
+        { alias, offset, field: fields?.[0], nonRestrictedFields },
       );
       const filter: PredicateTrace = {
         stage: "sql-filter",
         scenario: this.#scenarioId,
         action: this.#action,
         subject: entityType.metadata.name,
+        use,
+        ...(fields ? { fields } : {}),
+        ...(nonRestrictedFields ? { defaultFieldOnly: true } : {}),
         predicate: sql,
         params,
         relevantRules: rules.map(rule => rule.origin),

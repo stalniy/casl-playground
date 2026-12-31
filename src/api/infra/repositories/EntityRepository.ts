@@ -10,8 +10,9 @@ import {
 } from "../../domain/EntitySchema";
 import { failure, success, type DomainError, type Result } from "../../domain/result";
 import { DATABASE_INPUT_ERRORS, invalidDatabaseInput } from "../db/invalidDatabaseInput";
+import type { PredicateUse } from "../../app/trace";
 
-export type EntityPredicate = (alias: string, offset: number) => {
+export type EntityPredicate = (alias: string, offset: number, use: PredicateUse) => {
   sql: string;
   params: unknown[];
 };
@@ -52,7 +53,7 @@ export class EntityRepository {
   ): Promise<Entity<RowWithPermissions> | undefined> {
     const metadata = entityType.metadata;
     const keyFilter = keyWhere(metadata, key);
-    const filter = where?.(metadata.table, keyFilter.params.length);
+    const filter = where?.(metadata.table, keyFilter.params.length, { clause: "WHERE" });
     const params = [...keyFilter.params, ...(filter?.params ?? [])];
     const fields = selectFields(entityType, params, permissionsField);
     const { rows } = await this.#db.query<RowWithPermissions>(
@@ -69,7 +70,7 @@ export class EntityRepository {
     columnFilters: [string, string[]][] = [],
   ): Promise<Entity<RowWithPermissions>[]> {
     const metadata = entityType.metadata;
-    const filter = where(metadata.table, 0);
+    const filter = where(metadata.table, 0, { clause: "WHERE" });
     const params = [...filter.params];
     const predicates = [`(${filter.sql})`];
     for (const [column, values] of columnFilters) {
@@ -97,7 +98,7 @@ export class EntityRepository {
     const fields = entityType.pickEntityFields(data);
 
     if (where) {
-      const filter = where(metadata.table, 1);
+      const filter = where(metadata.table, 1, { clause: "WHERE", row: "proposed" });
       const columns = metadata.columns.map(column => quote(column.name));
       const proposed = metadata.columns.map((column) => {
         const name = quote(column.name);
@@ -168,7 +169,7 @@ export class EntityRepository {
   ): Promise<Entity | undefined> {
     const entity = entityType.metadata;
     const key = keyWhere(entity, row);
-    const filter = where?.(entity.table, key.params.length);
+    const filter = where?.(entity.table, key.params.length, { clause: "WHERE" });
     const { rows } = await this.#db.query<Row>(
       `DELETE FROM ${quote(entity.table)} WHERE ${key.sql}${filter ? ` AND (${filter.sql})` : ""} RETURNING *`,
       [...key.params, ...filter?.params ?? []],
@@ -257,10 +258,10 @@ function combinePredicates(
 ): EntityPredicate | undefined {
   if (!fieldPredicates.length) return where;
   const predicates = where ? [where, ...fieldPredicates] : fieldPredicates;
-  return (alias, offset) => {
+  return (alias, offset, use) => {
     const params: unknown[] = [];
     const conditions = predicates.map((predicate) => {
-      const condition = predicate(alias, offset + params.length);
+      const condition = predicate(alias, offset + params.length, use);
       params.push(...condition.params);
       return `(${condition.sql})`;
     });
@@ -279,17 +280,29 @@ function selectFields(
   const fields = [`${quote(alias)}.*`];
   if (permissions) {
     const entries = Object.entries(permissions).map(([action, permission]) => {
-      const allowed = permission.allowed(alias, params.length);
+      const hasFieldPermissions = "fieldGroups" in permission;
+      const sharesDefault = hasFieldPermissions
+        && permission.fieldAllowanceByDefault === permission.allowed;
+      const allowed = permission.allowed(alias, params.length, {
+        clause: "SELECT",
+        permission: !hasFieldPermissions ? "action" : sharesDefault ? "allowed-and-default" : "allowed",
+      });
       params.push(...allowed.params);
       const allowedSql = `COALESCE((${allowed.sql}), false)`;
-      if (!("fieldGroups" in permission)) return `'${action}', ${allowedSql}`;
+      if (!hasFieldPermissions) return `'${action}', ${allowedSql}`;
 
-      const defaultField = permission.fieldAllowanceByDefault === permission.allowed
+      const defaultField = sharesDefault
         ? allowed
-        : permission.fieldAllowanceByDefault(alias, params.length);
+        : permission.fieldAllowanceByDefault(alias, params.length, {
+            clause: "SELECT",
+            permission: "defaultFieldAllowed",
+          });
       if (defaultField !== allowed) params.push(...defaultField.params);
       const overrides = permission.fieldGroups.map(({ fields, allowed: predicate }) => {
-        const condition = predicate(alias, params.length);
+        const condition = predicate(alias, params.length, {
+          clause: "SELECT",
+          permission: "fields",
+        });
         params.push(...condition.params, fields);
         return `($${params.length}::text[], COALESCE((${condition.sql}), false))`;
       });
@@ -341,9 +354,9 @@ const proposedQuery = (
 ) => {
   const key = keyWhere(entity, current, "__current", 1);
   const params: unknown[] = [recordJson(entity, data), ...key.params];
-  const before = predicate("__current", params.length);
+  const before = predicate("__current", params.length, { clause: "WHERE", row: "current" });
   params.push(...before.params);
-  const after = predicate(entity.table, params.length);
+  const after = predicate(entity.table, params.length, { clause: "WHERE", row: "proposed" });
   params.push(...after.params);
   return {
     sql: `SELECT ${quote(entity.table)}.*
