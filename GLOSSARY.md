@@ -50,16 +50,16 @@ See [domain types](src/app/domain.ts), [scenario definitions](src/app/scenarios.
 - **Record key** — The primary-key values identifying a record within its entity type, represented as an object, such as `{ "id": "atlas" }`. A composite key includes all primary-key fields.
 - **Relationship** — An association between entity types defined by a foreign key. Related records are referenced through their key values.
 - **Aggregate root (root entity)** — An entity through which records and their declared descendants are accessed and saved. Root entity types appear in entity navigation and support direct entity API operations.
-- **Embedding** — An explicit parent-table declaration, `@embed(child_table as field)`, that exposes related child records through a named collection on the parent. It uses foreign keys from the child table to the parent table.
+- **Embedding** — An explicit parent-table declaration, `@embed(child_table via foreign_key_constraint as field)`, that exposes related child records through a named field on the parent. Each entry selects one foreign key from the child table to the parent; a composite foreign key uses every column pair.
 - **Embedded entity (embedded record)** — A record accessed and managed through its enclosing aggregate root. It follows the enclosing root's permissions, including applicable field permissions. Embedded entity types are excluded from standalone entity navigation and operations.
 - **Embedded collection** — A group of embedded records exposed through the field alias in an embedding declaration, such as `Project.members`.
 - **Field binding** — A declaration such as `@bind("tenantId" = actor.tenantId)` that assigns a field from the acting user's identity on creation. Bound fields are immutable after creation.
 - **Draft** — Unsaved changes to an authorization policy, entity schema, seeds, or record form. A draft takes effect when the corresponding Save or Apply operation succeeds.
 - **Seeds** — Initial records supplied as JSON collections keyed by table name. They populate the database when an entity schema is applied or a session is reset.
 - **Apply** — Activate the draft schema and seeds by replacing the shared schema and records atomically. Saved scenario policies are preserved.
-- **Atomic save** — A record save that commits the root and explicit embedded create, update, and delete operations together. Authorization of relationship-dependent changes uses the state at the beginning of the save. Failure rolls back the entire operation.
+- **Atomic save** — A record save that commits the root and explicit embedded create, update, and delete operations together. An update checks the existing root and targeted fields before writing. The save also checks root access as it writes and reads back the result. Failure rolls back the entire operation.
 
-See [entity schema](src/api/domain/EntitySchema.ts), [schema types](src/app/domain.ts), [schema service](src/api/app/services/entitySchemaService.ts), and [embedded save tests](tests/embedded-save.test.ts).
+See [entity schema](src/api/domain/EntitySchema.ts), [schema types](src/app/domain.ts), [schema service](src/api/app/services/EntitySchemaService.ts), and [embedded save tests](tests/embedded-save.test.ts).
 
 ## Default example entities
 
