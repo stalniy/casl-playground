@@ -8,6 +8,7 @@ export default defineConfig({
   base: "./",
   optimizeDeps: {
     exclude: [
+      "monaco-editor/languages/features/typescript/ts.worker.js",
       "monaco-editor/languages/features/typescript/lib/typescriptServices.js",
       "@electric-sql/pglite",
     ],
