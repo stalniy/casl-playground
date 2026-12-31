@@ -31,7 +31,7 @@ export const moveFirstPlayground = () =>
     )),
   );
 
-export const hostWorker = () => browserState("controlling service worker", () => navigator.serviceWorker.controller?.scriptURL ?? "");
+const hostWorker = () => browserState("controlling service worker", () => navigator.serviceWorker.controller?.scriptURL ?? "");
 
 export const embedWithHostWorker = () => Task.where(
   "#actor embeds the playground using a host worker",

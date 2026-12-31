@@ -167,7 +167,7 @@ function adapterFor(
   return adapter;
 }
 
-export async function openTemporaryDatabase(): Promise<DbConnection> {
+async function openTemporaryDatabase(): Promise<DbConnection> {
   return createDbAdapter(await PGlite.create());
 }
 

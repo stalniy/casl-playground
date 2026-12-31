@@ -1,7 +1,6 @@
 import type { Value, Identity, ScenarioId } from "../../app/domain";
 import type { AbilityDecision } from "../../app/inspectAbility";
 
-export type { AbilityDecision };
 export type AbilityCheck = AbilityDecision & {
   stage: "type" | "object";
   purpose?: "ui-permission";
@@ -27,7 +26,7 @@ export interface PredicateTrace {
   params: Value[];
 }
 
-export type AuthorizationTrace = AbilityCheck | PredicateTrace;
+type AuthorizationTrace = AbilityCheck | PredicateTrace;
 
 export interface SqlTrace {
   sql: string;

@@ -15,7 +15,7 @@ export interface DialogContent {
   wide?: boolean;
 }
 
-export function dialogActions(
+function dialogActions(
   view: DialogActions,
   label: string,
   destructive = false,

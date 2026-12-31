@@ -1,11 +1,9 @@
-import type { AnyAbility } from "@casl/ability";
 import type {
   Action,
   CreateEntityInstruction,
   Identity,
   Row,
   SaveEntityInstruction,
-  ScenarioId,
   UpdateEntityInstruction,
 } from "../../../app/domain";
 import type { EntitySchemaService } from "./EntitySchemaService";
@@ -34,12 +32,6 @@ import {
   type EntityRepository,
 } from "../../infra/repositories/EntityRepository";
 import { EntityAuthorizationService } from "./EntityAuthorizationService";
-
-export interface EntityActor {
-  identity: Identity;
-  scenarioId: ScenarioId;
-  ability: AnyAbility;
-}
 
 export class EntityService {
   readonly #db: DbAdapter;

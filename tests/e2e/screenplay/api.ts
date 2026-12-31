@@ -110,7 +110,7 @@ export const deletionStatus = () => Question.about("user deletion response statu
   return response.status;
 });
 
-export const writeApi = (path: string, data: Answerable<unknown>) =>
+const writeApi = (path: string, data: Answerable<unknown>) =>
   Interaction.where(`#actor configures ${path}`, async (actor) => {
     const response = await request(
       actor,

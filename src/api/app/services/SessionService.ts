@@ -6,7 +6,7 @@ import { scenarios } from "../../../app/scenarios";
 import { SessionStore } from "../../infra/SessionStore";
 import type { SessionStoreValues } from "../SessionStoreValues";
 
-export interface SessionScope {
+interface SessionScope {
   db: DbAdapter;
   store: SessionStore<SessionStoreValues>;
 }
