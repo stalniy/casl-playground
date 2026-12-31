@@ -239,6 +239,88 @@ describe("PostgreSQL schema", () => {
     expect(after.toJSON()).toEqual(snapshot.toJSON());
   }, 30000);
 
+  it("rejects a constant UUID default on apply", async () => {
+    await using db = await openTestDatabase();
+    const service = createEntitySchemaService(db);
+    const sql = `CREATE TABLE notes (id text PRIMARY KEY DEFAULT '00000000-0000-0000-0000-000000000001');`;
+    await expect(service.applySchema(sql, { users: defaultSeeds.users })).resolves.toEqual({
+      ok: false,
+      error: { kind: "invalid", message: "notes.id must be text with a UUID-generating default." },
+    });
+  });
+
+  it("reports PostgreSQL errors from evaluating a default on apply", async () => {
+    await using db = await openTestDatabase();
+    const service = createEntitySchemaService(db);
+    const sql = `
+      CREATE FUNCTION fail_note_key() RETURNS text LANGUAGE plpgsql AS $$
+      BEGIN
+        RAISE EXCEPTION 'Cannot generate a note key';
+      END;
+      $$;
+      CREATE TABLE notes (id text PRIMARY KEY DEFAULT fail_note_key());
+    `;
+    await expect(service.applySchema(sql, { users: defaultSeeds.users })).resolves.toEqual({
+      ok: false,
+      error: { kind: "invalid", message: "Cannot generate a note key" },
+    });
+  });
+
+  it("probes only sole id primary-key defaults on apply and never on load", async () => {
+    await using db = await openTestDatabase();
+    const service = createEntitySchemaService(db);
+    const sql = `
+      CREATE SEQUENCE note_key_calls;
+      CREATE FUNCTION next_note_key() RETURNS text LANGUAGE plpgsql AS $$
+      BEGIN
+        PERFORM nextval('note_key_calls');
+        RETURN gen_random_uuid()::text;
+      END;
+      $$;
+      CREATE TABLE notes (id varchar(36) PRIMARY KEY DEFAULT next_note_key());
+      CREATE TABLE labels (code integer PRIMARY KEY);
+      CREATE TABLE translations (id integer, locale text, PRIMARY KEY (id, locale));
+    `;
+    const applied = resultValue(await service.applySchema(sql, { users: defaultSeeds.users }));
+    expect(applied.listEntityTypeMetadata().map(entity => entity.table)).toEqual([
+      "labels",
+      "notes",
+      "translations",
+      "users",
+    ]);
+    expect((await db.query("SELECT last_value::int FROM note_key_calls")).rows).toEqual([{ last_value: 2 }]);
+
+    expect((await service.load()).toJSON()).toEqual(applied.toJSON());
+    expect((await db.query("SELECT last_value::int FROM note_key_calls")).rows).toEqual([{ last_value: 2 }]);
+  });
+
+  it.each([
+    {
+      sql: "CREATE TABLE note (code text PRIMARY KEY); CREATE TABLE notes (code text PRIMARY KEY);",
+      message: "Entity table names must resolve to distinct entity names.",
+    },
+    {
+      sql: "DROP TABLE users;",
+      message: "The built-in users table must retain its identity fields and primary key.",
+    },
+    {
+      sql: "ALTER TABLE users DROP COLUMN \"tenantId\";",
+      message: "The built-in users table must retain its identity fields and primary key.",
+    },
+  ])("rejects invalid metadata on load: $sql", async ({ sql, message }) => {
+    const db = resultValue(await createPostgresDb("", {}));
+    try {
+      await db.exec(sql);
+      await expect(db.getRepository("EntitySchema").findEntitySchema()).resolves.toEqual({
+        ok: false,
+        error: { kind: "invalid", message },
+      });
+    }
+    finally {
+      await db.close();
+    }
+  });
+
   it("introspects composite foreign key mappings", async () => {
     const sql = `CREATE TABLE groups (id text primary key default gen_random_uuid()::text);
 CREATE TABLE labels (category text, code text, primary key(category, code));

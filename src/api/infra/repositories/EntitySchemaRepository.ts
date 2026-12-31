@@ -4,11 +4,16 @@ import { describeColumn, type PostgresColumn } from "../db/describeColumn";
 import { quote } from "../db/quote";
 import { DATABASE_INPUT_ERRORS, invalidDatabaseInput } from "../db/invalidDatabaseInput";
 import { DEFAULT_READONLY_SCHEMA_SQL } from "../seeds/defaultEntitySchema";
-import type { EntityTypeMetadata, ForeignKey, Identity } from "../../../app/domain";
+import type { ForeignKey } from "../../../app/domain";
 import { scenarios } from "../../../app/scenarios";
 
 import { parseTableMetadata } from "../../domain/parseTableMetadata";
-import { EntitySchema, type LoadedEntityTypeMetadata } from "../../domain/EntitySchema";
+import {
+  EntitySchema,
+  type LoadedEntityTypeMetadata,
+  validatePlaygroundEntityTypes,
+  validateSoleIdPrimaryKeyDefault,
+} from "../../domain/EntitySchema";
 import { failure, success, type Result, type DomainError } from "../../domain/result";
 
 export type EntitySchemaSeeds = Record<string, Record<string, unknown>[]>;
@@ -206,13 +211,8 @@ export class EntitySchemaRepository {
           foreignKeys,
         });
       }
-      if (new Set(entityTypes.map(entity => entity.name)).size !== entityTypes.length) {
-        return failure("invalid", "Entity table names must resolve to distinct entity names.");
-      }
-      const userEntityType = entityTypes.find(entity => entity.table === "users");
-      if (!isValidUserEntityType(userEntityType)) {
-        return failure("invalid", "The built-in users table must retain its identity fields and primary key.");
-      }
+      const validated = validatePlaygroundEntityTypes(entityTypes);
+      if (!validated.ok) return validated;
       const metadata = parseTableMetadata(entityTypes);
       if (!metadata.ok) return metadata;
 
@@ -255,11 +255,11 @@ async function initializeSchema(
   if (reservedSchemaAttempt) return failure("invalid", RESERVED_SCHEMA_ERROR);
 
   const ids = await tx.query<{
-    table_name: string;
-    data_type: string;
-    column_default: string | null;
+    table: string;
+    postgresType: string;
+    defaultValue: string | null;
   }>(`
-    SELECT c.table_name, c.data_type, c.column_default
+    SELECT c.table_name AS "table", c.data_type AS "postgresType", c.column_default AS "defaultValue"
     FROM information_schema.columns c
     JOIN information_schema.table_constraints t ON t.table_schema = c.table_schema
       AND t.table_name = c.table_name AND t.constraint_type = 'PRIMARY KEY'
@@ -271,28 +271,18 @@ async function initializeSchema(
           WHERE p.constraint_schema = t.constraint_schema AND p.constraint_name = t.constraint_name
             AND p.table_name = t.table_name) = 1`);
   for (const id of ids.rows) {
-    if (
-      !["text", "character varying"].includes(id.data_type)
-      || !id.column_default
-    )
-      return failure("invalid", `${id.table_name}.id must be text with a UUID-generating default.`);
-    let sample: { first: string; second: string };
-    try {
-      sample = (await tx.query<{ first: string; second: string }>(
-        `SELECT (${id.column_default})::text AS first, (${id.column_default})::text AS second`,
-      )).rows[0];
-    }
-    catch (error) {
-      return invalidDatabaseInput(error, DATABASE_INPUT_ERRORS.idDefaultExpression);
-    }
-    const uuid
-      = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    if (
-      !uuid.test(sample.first)
-      || !uuid.test(sample.second)
-      || sample.first === sample.second
-    )
-      return failure("invalid", `${id.table_name}.id must be text with a UUID-generating default.`);
+    const validated = await validateSoleIdPrimaryKeyDefault(id, async (expression) => {
+      try {
+        const { rows } = await tx.query<{ first: string | null; second: string | null }>(
+          `SELECT (${expression})::text AS first, (${expression})::text AS second`,
+        );
+        return success(rows[0]);
+      }
+      catch (error) {
+        return invalidDatabaseInput(error, DATABASE_INPUT_ERRORS.idDefaultExpression);
+      }
+    });
+    if (!validated.ok) return validated;
   }
   try {
     await tx.query(`
@@ -370,13 +360,4 @@ function entityName(table: string) {
     .map(word => word[0].toUpperCase() + word.slice(1))
     .join("");
   return /^[A-Za-z]/.test(name) ? name : `Entity${name}`;
-}
-
-const EXPECTED_USER_COLUMNS: ReadonlyArray<keyof Identity> = ["id", "name", "role", "tenantId"];
-function isValidUserEntityType(entityType: EntityTypeMetadata | undefined) {
-  return entityType
-    && entityType.key.length === 1
-    && entityType.key[0] === "id"
-    && EXPECTED_USER_COLUMNS.every(field =>
-      entityType.columns.some(column => column.name === field));
 }
