@@ -593,7 +593,7 @@ export class CaslPlayground extends LitElement {
             @inspector-capture=${this.#captureRequest}
             @inspector-interaction=${this.#inspectorInteraction}
           ></casl-request-inspector>
-          <casl-session-actions slot="tools" @session-actions-change=${this.#updateView}
+          <casl-session-actions slot="session-actions" @session-actions-change=${this.#updateView}
             .view=${{
               ready: this.#ready,
               blocked: !!this.#authorization?.busy,

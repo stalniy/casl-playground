@@ -1,6 +1,5 @@
 import { LitElement, html, css } from "lit";
 import { map } from "lit/directives/map.js";
-import { icon } from "../shared/icon";
 import { sharedStyles } from "../shared/styles";
 import type { RuntimeState, Theme } from "./chrome";
 import caslLogo from "./casl-logo.png";
@@ -17,10 +16,12 @@ export class CaslPlaygroundHeader extends LitElement {
   static properties = {
     swState: { attribute: "sw-state" },
     theme: { type: String },
+    _toolsOpen: { state: true },
   };
 
   swState: RuntimeState = "starting";
   theme: Theme = "auto";
+  private _toolsOpen = false;
 
   static styles = [
     sharedStyles,
@@ -35,21 +36,19 @@ export class CaslPlaygroundHeader extends LitElement {
       }
       .top-inner {
         max-width: 1480px;
-        margin-inline: auto
-      }
-      .top-inner {
+        margin-inline: auto;
         display: flex;
         flex-wrap: wrap;
         align-items: center;
-        justify-content: space-between;
-        gap: .7rem;
-        padding: .85rem 1.5rem
+        gap: .6rem 1rem;
+        padding: .6rem 1.5rem
       }
       .brand-group {
         display: flex;
         align-items: center;
         gap: .7rem;
-        min-width: 0
+        min-width: 0;
+        margin-inline-end: auto
       }
       .brand {
         display: flex;
@@ -66,33 +65,68 @@ export class CaslPlaygroundHeader extends LitElement {
         font-size: .98rem;
         letter-spacing: -.02em
       }
-      .feedback-link {
+      .header-tools {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        align-items: center;
+        gap: .6rem;
+        margin-inline-start: auto
+      }
+      .session-actions {
+        display: block;
+        padding-inline-end: .7rem;
+        border-inline-end: 1px solid var(--border)
+      }
+      .playground-tools {
+        position: relative
+      }
+      .tools-trigger {
+        display: inline-flex;
+        align-items: center;
+        gap: .45rem;
+        min-block-size: 2.25rem;
+        white-space: nowrap
+      }
+      .tools-trigger::after {
+        content: '';
+        inline-size: .38rem;
+        block-size: .38rem;
+        border: solid currentColor;
+        border-width: 0 1px 1px 0;
+        transform: translateY(-.1rem) rotate(45deg)
+      }
+      .tools-panel {
+        position: absolute;
+        inset-block-start: calc(100% + .4rem);
+        inset-inline-end: 0;
+        z-index: 1;
+        min-inline-size: 10.5rem;
+        padding: .5rem;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        box-shadow: 0 8px 20px rgb(0 0 0 / .18)
+      }
+      .tools-panel:not([hidden]), .utility-links {
         display: grid;
-        place-items: center;
-        flex: none;
-        width: 2.25rem;
-        height: 2.25rem;
-        padding: 0;
-        background: var(--raised)
+        gap: .3rem
       }
-      .feedback-link svg {
-        width: 1.125rem;
-        height: 1.125rem
+      .tools-panel label {
+        padding: .15rem .3rem;
+        color: var(--muted)
       }
-      .top-actions {
-        margin-inline-start: auto;
-        justify-content: flex-end
+      .header-link, select {
+        min-block-size: 2.25rem
       }
-      .examples-link {
-        color: var(--accent);
-        font-size: .875rem;
-        text-underline-offset: .18em
+      .header-link {
+        display: flex;
+        align-items: center;
+        border-color: transparent
       }
-      .examples-link {
-        padding: .38rem .25rem
-      }
-      .examples-link:hover {
-        color: var(--text)
+      .header-link:hover {
+        background: var(--raised);
+        border-color: var(--border)
       }
       .runtime {
         display: inline-flex;
@@ -117,10 +151,16 @@ export class CaslPlaygroundHeader extends LitElement {
       }
       @container playground (max-width: 760px) {
         .top-inner {
-          padding: .65rem .8rem
+          padding-inline: .8rem
         }
         .runtime {
           font-size: .73rem
+        }
+      }
+      @container playground (max-width: 500px) {
+        .session-actions {
+          padding-inline-end: 0;
+          border-inline-end: 0
         }
       }
       @container playground (max-width: 400px) {
@@ -130,6 +170,14 @@ export class CaslPlaygroundHeader extends LitElement {
         .top-inner {
           padding-inline: .5rem
         }
+        .header-tools {
+          gap: .25rem
+        }
+        .tools-trigger {
+          gap: .3rem;
+          padding-inline: .25rem;
+          font-size: .75rem
+        }
       }
     `,
   ];
@@ -138,6 +186,25 @@ export class CaslPlaygroundHeader extends LitElement {
     this.dispatchEvent(new CustomEvent<Theme>("theme-change", {
       detail: (event.target as HTMLSelectElement).value as Theme,
     }));
+  };
+
+  #toggleTools() {
+    this._toolsOpen = !this._toolsOpen;
+  }
+
+  #closeOnFocusOut = (event: FocusEvent) => {
+    const tools = event.currentTarget as HTMLElement;
+    if (!(event.relatedTarget instanceof Node) || !tools.contains(event.relatedTarget)) {
+      this._toolsOpen = false;
+    }
+  };
+
+  #closeOnEscape = (event: KeyboardEvent) => {
+    if (event.key !== "Escape" || !this._toolsOpen) return;
+    const trigger = this.renderRoot.querySelector<HTMLButtonElement>(".tools-trigger");
+    event.stopPropagation();
+    this._toolsOpen = false;
+    trigger?.focus();
   };
 
   render() {
@@ -156,40 +223,54 @@ export class CaslPlaygroundHeader extends LitElement {
               title="${SERVICE_WORKER_STATUS[this.swState]}"
             ></span>
           </div>
-          <div class="group top-actions">
-            <a
-              class="examples-link"
-              href="https://github.com/stalniy/casl-examples"
-              target="_blank"
-              rel="noopener noreferrer"
-            >More examples</a>
-            <a
-              class="header-link feedback-link"
-              href="https://github.com/stalniy/casl/discussions/new?category=playground"
-              target="_blank"
-              rel="noopener noreferrer"
-              title="Questions &amp; feedback"
-              aria-label="Questions &amp; feedback (opens GitHub in a new tab)"
-            >${icon("feedback")}</a>
-            <a
-              class="header-link"
-              href="https://github.com/stalniy/casl-playground/"
-              target="_blank"
-              rel="noopener noreferrer"
-            >About</a>
-            <select
-              aria-label="Theme"
-              @change=${this.#setTheme}
+          <div class="header-tools">
+            <slot name="session-actions" class="session-actions"></slot>
+            <div
+              class="playground-tools"
+              @focusout=${this.#closeOnFocusOut}
+              @keydown=${this.#closeOnEscape}
             >
-              ${map(
-                THEMES,
-                item => html`
-                  <option value=${item} ?selected=${this.theme === item}>
-                    ${item === "auto" ? "System" : item[0].toUpperCase() + item.slice(1)}
-                  </option>
-                `,
-              )}
-            </select>
+              <button
+                class="btn tools-trigger"
+                type="button"
+                aria-expanded=${this._toolsOpen}
+                aria-controls="playground-tools-panel"
+                @click=${this.#toggleTools}
+              >Playground</button>
+              <div class="tools-panel" id="playground-tools-panel" ?hidden=${!this._toolsOpen}>
+                <label for="theme-select">Theme</label>
+                <select id="theme-select" @change=${this.#setTheme}>
+                  ${map(
+                    THEMES,
+                    item => html`
+                      <option value=${item} ?selected=${this.theme === item}>
+                        ${item === "auto" ? "System" : item[0].toUpperCase() + item.slice(1)}
+                      </option>
+                    `,
+                  )}
+                </select>
+                <div class="utility-links">
+                  <a
+                    class="header-link"
+                    href="https://github.com/stalniy/casl-examples"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >More examples</a>
+                  <a
+                    class="header-link"
+                    href="https://github.com/stalniy/casl/discussions/new?category=playground"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >Questions &amp; feedback</a>
+                  <a
+                    class="header-link"
+                    href="https://github.com/stalniy/casl-playground/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >About</a>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </header>

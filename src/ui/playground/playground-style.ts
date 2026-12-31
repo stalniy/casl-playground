@@ -49,6 +49,9 @@ export const playgroundStyle = css`
   .area:has(> slot[name=inspector]) {
     grid-column: 1 / -1
   }
+  .session-note {
+    margin-block-start: .85rem
+  }
   .mobile-tabs {
     display: none;
     margin-bottom: .6rem
@@ -106,7 +109,7 @@ export const playgroundStyle = css`
     }
   }
   @container playground (max-width: 400px) {
-    .main {
+    .main, :host([mode=compact]) casl-playground-header::part(inner) {
       padding-inline: .5rem
     }
   }
