@@ -3,6 +3,8 @@ import { resolve } from "node:path";
 import { readFile } from "node:fs/promises";
 
 const contentSecurityPolicy = "connect-src 'self'; script-src 'self' 'unsafe-eval' 'unsafe-inline'";
+const liveHelperSource = process.env.NODE_ENV === "development" ? " http://localhost:8400" : "";
+const devContentSecurityPolicy = `connect-src 'self'${liveHelperSource}; script-src 'self' 'unsafe-eval' 'unsafe-inline'${liveHelperSource}`;
 
 export default defineConfig({
   base: "./",
@@ -91,7 +93,7 @@ export default defineConfig({
     host: "0.0.0.0",
     headers: {
       "Service-Worker-Allowed": "/",
-      "Content-Security-Policy": contentSecurityPolicy,
+      "Content-Security-Policy": devContentSecurityPolicy,
     },
   },
   preview: { headers: { "Content-Security-Policy": contentSecurityPolicy } },

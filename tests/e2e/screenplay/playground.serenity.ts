@@ -67,6 +67,7 @@ export class Playground {
 
   chooseTheme = (theme: string) => Task.where(
     `#actor chooses the ${theme} theme`,
+    Click.on(this.button("Playground")),
     Select.value(theme).from(this.control("Theme")),
     Wait.until(this.theme(), equals(theme)),
   );

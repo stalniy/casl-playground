@@ -62,7 +62,9 @@ export class PlaygroundLayout extends LitElement {
     return html`
       <div class="shell">
         <casl-playground-header sw-state=${this.runtime} theme=${this.theme}
-          @theme-change=${this.#changeTheme}></casl-playground-header>
+          @theme-change=${this.#changeTheme}>
+          <slot name="session-actions" slot="session-actions"></slot>
+        </casl-playground-header>
         <main class="main" @focusin=${this.#keepFocusVisible}>
           <div class="intro">
             <div>
@@ -81,7 +83,9 @@ export class PlaygroundLayout extends LitElement {
                 <slot name=${area.toLowerCase()}></slot>
               </div>`)}
           </div>
-          <slot name="tools"></slot>
+          <footer class="session-note">
+            <small>Browser-local simulation · PGlite · IndexedDB</small>
+          </footer>
         </main>
       </div>`;
   }

@@ -26,13 +26,18 @@ export class SessionActions extends LitElement {
     :host {
       display: block
     }
-    .tools {
-      margin-top: .85rem;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: .5rem;
-      flex-wrap: wrap
+    .btn {
+      min-block-size: 2.25rem;
+      white-space: nowrap
+    }
+    @container playground (max-width: 400px) {
+      .group {
+        gap: .25rem
+      }
+      .btn {
+        padding-inline: .25rem;
+        font-size: .75rem
+      }
     }
   `];
 
@@ -112,22 +117,19 @@ export class SessionActions extends LitElement {
   render() {
     const ready = !!this.view?.ready;
     return html`
-      <footer class="tools">
-        <small>Browser-local simulation · PGlite · IndexedDB</small>
-        <div class="group">
-          <button
-            class="btn"
-            aria-haspopup="dialog"
-            ?disabled=${!ready}
-            @click=${this.#openReset}
-          >Reset session</button>
-          <button
-            class="btn"
-            ?disabled=${!ready}
-            @click=${this.#download}
-          >Download SQL</button>
-        </div>
-      </footer>
+      <div class="group" role="group" aria-label="Session actions">
+        <button
+          class="btn"
+          aria-haspopup="dialog"
+          ?disabled=${!ready}
+          @click=${this.#openReset}
+        >Reset session</button>
+        <button
+          class="btn"
+          ?disabled=${!ready}
+          @click=${this.#download}
+        >Download SQL</button>
+      </div>
       <casl-confirmation-dialog .view=${{
         open: this._open,
         title: "Reset session?",
