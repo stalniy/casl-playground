@@ -16,6 +16,45 @@ export type { EntityType };
 export type LoadedColumn = Column & { postgresType: string; seedChoices?: string[] };
 export type LoadedEntityTypeMetadata = Omit<EntityTypeMetadata, "columns"> & { columns: LoadedColumn[] };
 
+const EXPECTED_USER_COLUMNS: ReadonlyArray<keyof Identity> = ["id", "name", "role", "tenantId"];
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function validatePlaygroundEntityTypes(
+  entityTypes: readonly EntityTypeMetadata[],
+): Result<void, DomainError> {
+  if (new Set(entityTypes.map(entity => entity.name)).size !== entityTypes.length) {
+    return failure("invalid", "Entity table names must resolve to distinct entity names.");
+  }
+  const users = entityTypes.find(entity => entity.table === "users");
+  if (
+    !users || users.key.length !== 1 || users.key[0] !== "id"
+    || !EXPECTED_USER_COLUMNS.every(field => users.columns.some(column => column.name === field))
+  ) {
+    return failure("invalid", "The built-in users table must retain its identity fields and primary key.");
+  }
+  return success(undefined);
+}
+
+export async function validateSoleIdPrimaryKeyDefault(
+  { table, postgresType, defaultValue }: Pick<LoadedColumn, "postgresType" | "defaultValue"> & { table: string },
+  sampleDefault: (expression: string) => Promise<Result<{
+    first: string | null;
+    second: string | null;
+  }, DomainError>>,
+): Promise<Result<void, DomainError>> {
+  const message = `${table}.id must be text with a UUID-generating default.`;
+  if (!["text", "character varying"].includes(postgresType) || !defaultValue) {
+    return failure("invalid", message);
+  }
+  const sample = await sampleDefault(defaultValue);
+  if (!sample.ok) return sample;
+  const { first, second } = sample.value;
+  if (!first || !second || !UUID.test(first) || !UUID.test(second) || first === second) {
+    return failure("invalid", message);
+  }
+  return success(undefined);
+}
+
 export interface Entity<T extends Row = Row> {
   type: EntityType;
   props: T;
