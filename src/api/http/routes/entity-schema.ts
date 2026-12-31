@@ -6,9 +6,12 @@ import { errorResponse, respondWithResult } from "../responseUtils";
 import { success } from "../../domain/result";
 import { DEFAULT_SCHEMA_SQL } from "../../infra/seeds/defaultEntitySchema";
 import { defaultSeeds } from "../../infra/seeds/defaultSeeds";
+import { hasDropKeyword } from "../../infra/db/hasDropKeyword";
 
 const applySchemaInput = z.strictObject({
-  sql: z.string().min(1).max(100_000),
+  sql: z.string().min(1).max(100_000).refine(sql => !hasDropKeyword(sql), {
+    message: "DROP is not allowed in schema SQL. The playground removes the old schema automatically.",
+  }),
   seeds: z.record(z.string(), z.array(z.record(z.string(), z.unknown()))),
 });
 export function registerApplySchema(app: Api, use: UseSession) {

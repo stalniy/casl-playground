@@ -16,6 +16,73 @@ import { resultValue } from "./result-value";
 import { openTestDatabase } from "./postgres-db";
 
 describe("PostgreSQL API", () => {
+  describe("schema SQL containing DROP", () => {
+    it.each([
+      "DROP TABLE users;",
+      "DROP SCHEMA \"casl-playground\" CASCADE;",
+      "DROP TABLE \"casl-playground\".playground_policy;",
+      `
+        CREATE TABLE notes (code text primary key);
+        /* outer /* nested */ comment */
+        DrOp TABLE notes;
+      `,
+      `
+        CREATE TABLE notes (code text primary key, title text);
+        ALTER TABLE notes DROP COLUMN title;
+      `,
+    ])("rejects %s without changing existing schema or data", async (sql) => {
+      await using fixture = setup(new SessionService(openTestDatabase));
+      const request = schemaRequests(fixture.sessions);
+      const before = await (await request("/entity-schema")).json();
+      const users = await (await request("/users")).json();
+
+      const response = await request("/entity-schema", "PUT", { sql, seeds: defaultSeeds });
+
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ kind: "invalid", error: expect.stringContaining("DROP") });
+      expect(await (await request("/entity-schema")).json()).toEqual(before);
+      expect(await (await request("/users")).json()).toEqual(users);
+    });
+
+    it.each([
+      { path: "/entity-schema/validate", data: { sql: "DROP TABLE users;", seeds: defaultSeeds } },
+      { path: "/entity-schema/generate-seeds", data: { sql: "DROP TABLE users;" } },
+    ])(
+      "rejects DROP before executing schema SQL at $path",
+      async ({ path, data }) => {
+        await using fixture = setup(new SessionService(openTestDatabase));
+        const request = schemaRequests(fixture.sessions);
+        const response = await request(path, "POST", data);
+
+        expect(response.status).toBe(400);
+        expect(await response.json()).toMatchObject({ kind: "invalid", error: expect.stringContaining("DROP") });
+      },
+    );
+
+    it("allows quoted and commented text and replaces the user schema without clearing policies", async () => {
+      await using fixture = setup(new SessionService(openTestDatabase));
+      const request = schemaRequests(fixture.sessions);
+      const source = `${defaultAbilitySource("abac")}\n// Saved policy`;
+      expect((await request("/ability", "PUT", { source })).status).toBe(200);
+      const sql = String.raw`
+        -- DROP TABLE users;
+        /* DROP /* nested DROP */ DROP */
+        CREATE TABLE "DROP" (drop_reason text primary key, reason$drop text);
+        COMMENT ON TABLE "DROP" IS 'Don''t DROP this table';
+        COMMENT ON COLUMN "DROP".drop_reason IS $tag$DROP with 'quotes'$tag$;
+        COMMENT ON COLUMN "DROP".reason$drop IS E'prefix'
+          'Don\'t DROP this column';
+      `;
+      const data = { sql, seeds: { users: defaultSeeds.users, DROP: [{ drop_reason: "example" }] } };
+
+      expect((await request("/entity-schema/validate", "POST", data)).status).toBe(200);
+      expect((await request("/entity-schema", "PUT", data)).status).toBe(200);
+      const schema = await (await request("/entity-schema")).json() as { entities: EntityTypeMetadata[] };
+      expect(schema.entities.map(entity => entity.table)).toEqual(["DROP", "users"]);
+      expect(await (await request("/ability")).json()).toMatchObject({ source, isDefault: false });
+    });
+  });
+
   it.each([
     ["POST", "/entity-schema/validate", `CREATE SCHEMA "casl-playground";`],
     ["PUT", "/entity-schema", `CREATE SCHEMA IF NOT EXISTS "casl-playground";`],
@@ -798,6 +865,20 @@ describe("PostgreSQL API", () => {
     expect(savedProjects).toEqual([{ id: "atlas", name: "Changed" }, { id: "beacon", name: "Hidden" }]);
   });
 });
+
+function schemaRequests(sessions: SessionService) {
+  const api = createApi("/api", sessions);
+  return (path: string, method = "GET", data?: unknown) => api.fetch(new Request(`http://localhost/api${path}`, {
+    method,
+    headers: {
+      "x-playground-session": "schema-sql",
+      "x-playground-scenario": "abac",
+      "x-playground-identity": "alice",
+      "content-type": "application/json",
+    },
+    ...(data === undefined ? {} : { body: JSON.stringify(data) }),
+  }), { trace: { sql: [], steps: [], authorization: [] } });
+}
 
 function setup(sessions: SessionService) {
   return {
