@@ -1,11 +1,11 @@
 import { LitElement, html, css } from "lit";
 import { map } from "lit/directives/map.js";
-import { sharedStyles } from "../shared/styles";
-import type { RuntimeState, Theme } from "./chrome";
-import "./header";
-import "./playground-notifications";
-import "../shared/tabs";
-import { playgroundStyle } from "./playground-style";
+import { sharedStyles } from "../shared/styles.ts";
+import type { RuntimeState, Theme } from "./chrome.ts";
+import "./header.ts";
+import "./playground-notifications.ts";
+import "../shared/tabs.ts";
+import { playgroundStyle } from "./playground-style.ts";
 
 export type Area = "Application" | "Settings" | "Inspector";
 

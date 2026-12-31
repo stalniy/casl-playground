@@ -1,4 +1,4 @@
-import { createPlaygroundFetchHandler } from "./worker-integration";
+import { createPlaygroundFetchHandler } from "./worker-integration.ts";
 
 declare const self: ServiceWorkerGlobalScope;
 

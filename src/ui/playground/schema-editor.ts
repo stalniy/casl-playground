@@ -1,4 +1,4 @@
-import { MonacoEditor } from "./monaco-editor";
+import { MonacoEditor } from "./monaco-editor.ts";
 
 export class SchemaEditor extends MonacoEditor {
   static properties = {

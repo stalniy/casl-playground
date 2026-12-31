@@ -1,7 +1,7 @@
-import { readResponse, type RequestDraft } from "../services/client";
-import { json } from "../shared/json";
-import type { AuthorizationEditorView } from "./authorization";
-import type { AbilityDefinition, EntitySchema } from "../../app/domain";
+import { readResponse, type RequestDraft } from "../services/client.ts";
+import { json } from "../shared/json.ts";
+import type { AuthorizationEditorView } from "./authorization.ts";
+import type { AbilityDefinition, EntitySchema } from "../../app/domain.ts";
 
 type Presentation = EntitySchema & Pick<
   AuthorizationEditorView,

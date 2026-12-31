@@ -1,7 +1,7 @@
-import { defaultSeeds } from "../../src/api/infra/seeds/defaultSeeds";
+import { defaultSeeds } from "../../src/api/infra/seeds/defaultSeeds.ts";
 import { ContextProvider } from "@lit/context";
-import { Client } from "../../src/ui/services/client";
-import { clientContext } from "../../src/ui/shared/client-context";
+import { Client } from "../../src/ui/services/client.ts";
+import { clientContext } from "../../src/ui/shared/client-context.ts";
 import { html } from "lit";
 import { describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-lit/pure";
@@ -9,9 +9,9 @@ import {
   RequestInspectorElement,
   type InspectorRequestEvent,
   type InspectorRefreshEvent,
-} from "../../src/ui/request-inspector/request-inspector";
-import { scenarios } from "../../src/app/scenarios";
-import { defaultApiBase, traceMessage, type HttpTrace } from "../../src/app/protocol";
+} from "../../src/ui/request-inspector/request-inspector.ts";
+import { scenarios } from "../../src/app/scenarios.ts";
+import { defaultApiBase, traceMessage, type HttpTrace } from "../../src/app/protocol.ts";
 
 function capture(
   element: RequestInspectorElement,

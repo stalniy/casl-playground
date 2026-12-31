@@ -1,9 +1,9 @@
 import { Ensure, equals, not } from "@serenity-js/assertions";
 import { Navigate, isVisible } from "@serenity-js/web";
-import { test } from "./screenplay/test";
-import { useCustomEnums } from "./screenplay/api";
-import { playground } from "./screenplay/playground.serenity";
-import { recordForm } from "./screenplay/records.serenity";
+import { test } from "./screenplay/test.ts";
+import { useCustomEnums } from "./screenplay/api.ts";
+import { playground } from "./screenplay/playground.serenity.ts";
+import { recordForm } from "./screenplay/records.serenity.ts";
 
 test("role and tenant controls offer only the labels in the edited schema", async ({ actor }) => {
   await actor.attemptsTo(

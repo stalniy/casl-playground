@@ -1,6 +1,6 @@
 import { LitElement, html } from "lit";
 import { map } from "lit/directives/map.js";
-import { sharedStyles } from "./styles";
+import { sharedStyles } from "./styles.ts";
 
 export class Tabs extends LitElement {
   static styles = sharedStyles;

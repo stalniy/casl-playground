@@ -1,6 +1,6 @@
 import type { Context, Hono } from "hono";
-import type { ExecutionTrace } from "../app/trace";
-import type { Scenario } from "../../app/domain";
+import type { ExecutionTrace } from "../app/trace.ts";
+import type { Scenario } from "../../app/domain.ts";
 
 export interface Environment {
   Bindings: {

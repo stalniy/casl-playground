@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { connectRuntime } from "../src/ui/serviceWorker/register";
-import { protocolVersion } from "../src/app/protocol";
+import { connectRuntime } from "../src/ui/serviceWorker/register.ts";
+import { protocolVersion } from "../src/app/protocol.ts";
 
 describe(connectRuntime.name, () => {
   it("updates an existing compatible worker before loading the API", async () => {

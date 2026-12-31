@@ -1,5 +1,5 @@
-import type { EntitySchema, EntityTypeMetadata, ForeignKey, Row } from "../../app/domain";
-import { recordKey } from "../../utils";
+import type { EntitySchema, EntityTypeMetadata, ForeignKey, Row } from "../../app/domain.ts";
+import { recordKey } from "../../utils.ts";
 
 type ListRecords = (entity: EntityTypeMetadata, filters?: URLSearchParams) => Promise<Row[]>;
 

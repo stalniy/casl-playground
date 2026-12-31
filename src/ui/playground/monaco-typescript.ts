@@ -1,7 +1,7 @@
 import { editor, languages } from "monaco-editor/editor/editor.api.js";
 import { getTypeScriptWorker, typescriptDefaults, ScriptTarget, ModuleKind, ModuleResolutionKind } from "monaco-editor/languages/features/typescript/register.js";
 import "monaco-editor/languages/definitions/typescript/register.js";
-import "./monaco-environment";
+import "./monaco-environment.ts";
 
 const EDITOR_IMPORT_PATHS = [
   "@casl/ability",

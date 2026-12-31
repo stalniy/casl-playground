@@ -1,9 +1,9 @@
 import { LitElement, html, css, nothing } from "lit";
-import type { EntitySchema, ScenarioId } from "../../app/domain";
-import { sharedStyles } from "../shared/styles";
-import type { AuthorizationEditorView } from "./authorization";
-import type { TypeScriptValidation } from "./monaco-setup";
-import "./ability-editor";
+import type { EntitySchema, ScenarioId } from "../../app/domain.ts";
+import { sharedStyles } from "../shared/styles.ts";
+import type { AuthorizationEditorView } from "./authorization.ts";
+import type { TypeScriptValidation } from "./monaco-setup.ts";
+import "./ability-editor.ts";
 
 const validationFeedback = {
   pending: "Checking TypeScript…",

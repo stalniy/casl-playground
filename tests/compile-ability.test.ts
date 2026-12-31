@@ -1,8 +1,8 @@
-import "../src/ui/serviceWorker/lockdown";
+import "../src/ui/serviceWorker/lockdown.ts";
 import { describe, expect, it, vi } from "vitest";
-import { compileAbilitySource } from "../src/api/app/compileAbilitySource";
-import { getDefaultAbilitySource as defaultAbilitySource } from "../src/app/scenarios";
-import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
+import { compileAbilitySource } from "../src/api/app/compileAbilitySource.ts";
+import { getDefaultAbilitySource as defaultAbilitySource } from "../src/app/scenarios.ts";
+import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds.ts";
 
 vi.hoisted(() => vi.unstubAllGlobals());
 

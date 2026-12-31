@@ -1,6 +1,6 @@
 import { Interaction, Task } from "@serenity-js/core";
 import { By, Click, PageElement, Text } from "@serenity-js/web";
-import { elementState, nativePage } from "./browser";
+import { elementState, nativePage } from "./browser.ts";
 
 const screen = () => PageElement.located(By.css(".startup")).describedAs("startup screen");
 const root = () => PageElement.located(By.css("casl-playground"));

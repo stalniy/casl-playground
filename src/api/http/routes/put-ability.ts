@@ -1,9 +1,9 @@
 import { z } from "zod";
-import { maxAbilitySourceLength } from "../../app/compileAbilitySource";
-import { body } from "../validation";
-import { errorResponse } from "../responseUtils";
-import type { UseSession } from "../bindSession";
-import type { Api } from "../context";
+import { maxAbilitySourceLength } from "../../app/compileAbilitySource.ts";
+import { body } from "../validation.ts";
+import { errorResponse } from "../responseUtils.ts";
+import type { UseSession } from "../bindSession.ts";
+import type { Api } from "../context.ts";
 
 export function registerPutAbility(app: Api, use: UseSession) {
   app.put("/ability", async (c) => {

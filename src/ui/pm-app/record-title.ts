@@ -1,4 +1,4 @@
-import type { EntityTypeMetadata } from "../../app/domain";
+import type { EntityTypeMetadata } from "../../app/domain.ts";
 
 export function recordTitle(
   entity: EntityTypeMetadata,

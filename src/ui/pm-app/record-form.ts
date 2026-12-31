@@ -1,6 +1,6 @@
-import type { Column, EmbeddedEntitySaveInstruction, EntityTypeMetadata, ForeignKey, SaveEntityInstruction, Row, Value } from "../../app/domain";
-import { recordKey } from "../../utils";
-import { embeddedRows, managedFields } from "./references";
+import type { Column, EmbeddedEntitySaveInstruction, EntityTypeMetadata, ForeignKey, SaveEntityInstruction, Row, Value } from "../../app/domain.ts";
+import { recordKey } from "../../utils.ts";
+import { embeddedRows, managedFields } from "./references.ts";
 
 export type FormNode = {
   id: number;

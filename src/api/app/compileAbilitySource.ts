@@ -6,7 +6,7 @@ import * as ucastMongo from "@ucast/mongo";
 import * as ucastSql from "@ucast/sql";
 import * as ucastMongo2js from "@ucast/mongo2js";
 import { transform as transformTs } from "sucrase";
-import type { Identity } from "../../app/domain";
+import type { Identity } from "../../app/domain.ts";
 
 export const maxAbilitySourceLength = 12_000;
 export type CreateAppAbility = (identity: Identity) => AnyAbility;

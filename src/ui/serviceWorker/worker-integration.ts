@@ -1,8 +1,8 @@
-import "./lockdown";
+import "./lockdown.ts";
 import { Hono } from "hono";
 import { handle } from "@hono/service-worker";
-import { type ExecutionTrace, SessionService, createApi, identifier } from "../../api";
-import { defaultApiBase, normalizeApiBase, traceMessage, type HttpTrace } from "../../app/protocol";
+import { type ExecutionTrace, SessionService, createApi, identifier } from "../../api/index.ts";
+import { defaultApiBase, normalizeApiBase, traceMessage, type HttpTrace } from "../../app/protocol.ts";
 
 async function observedResponse(
   request: Request,

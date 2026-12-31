@@ -1,10 +1,10 @@
 import { html, nothing, type TemplateResult } from "lit";
 import { map } from "lit/directives/map.js";
-import type { Column, EntityTypeMetadata, ForeignKey, Identity, Row } from "../../app/domain";
-import { fieldName, inputValue, type FormNode } from "./record-form";
-import { managedFields, matchesReference } from "./references";
-import { recordTitle } from "./record-title";
-import type { Can } from "./permissions";
+import type { Column, EntityTypeMetadata, ForeignKey, Identity, Row } from "../../app/domain.ts";
+import { fieldName, inputValue, type FormNode } from "./record-form.ts";
+import { managedFields, matchesReference } from "./references.ts";
+import { recordTitle } from "./record-title.ts";
+import type { Can } from "./permissions.ts";
 
 type FormField = {
   content: TemplateResult;

@@ -1,4 +1,4 @@
-import { readResponse } from "../services/client";
+import { readResponse } from "../services/client.ts";
 
 export async function downloadResponse(response: Response) {
   if (!response.ok) await readResponse(response);

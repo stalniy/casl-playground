@@ -1,9 +1,9 @@
-import type { EntitySchema, EntityTypeMetadata, Row } from "../../app/domain";
-import type { RequestDraft } from "../services/client";
-import type { ListRecords } from "./entity-records";
-import { RecordForm, type FormNode } from "./record-form";
-import { loadFormRecords } from "./references";
-import { routeKey } from "./record-route";
+import type { EntitySchema, EntityTypeMetadata, Row } from "../../app/domain.ts";
+import type { RequestDraft } from "../services/client.ts";
+import type { ListRecords } from "./entity-records.ts";
+import { RecordForm, type FormNode } from "./record-form.ts";
+import { loadFormRecords } from "./references.ts";
+import { routeKey } from "./record-route.ts";
 
 export type Mutation = { entity: EntityTypeMetadata; row?: Row; remove?: boolean };
 

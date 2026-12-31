@@ -1,11 +1,11 @@
 import type { LitElement, ReactiveController } from "lit";
-import { readResponse, replayDraft, type RequestDraft, type Selection } from "../services/client";
-import type { Identity, UserDirectory } from "../../app/domain";
-import type { HttpTrace } from "../../app/protocol";
-import { findScenario } from "../../app/scenarios";
-import { syncDialog } from "../playground/dialog";
-import { downloadResponse } from "../shared/download-response";
-import type { ComposerDialogView } from "./request-composer-dialog";
+import { readResponse, replayDraft, type RequestDraft, type Selection } from "../services/client.ts";
+import type { Identity, UserDirectory } from "../../app/domain.ts";
+import type { HttpTrace } from "../../app/protocol.ts";
+import { findScenario } from "../../app/scenarios.ts";
+import { syncDialog } from "../playground/dialog.ts";
+import { downloadResponse } from "../shared/download-response.ts";
+import type { ComposerDialogView } from "./request-composer-dialog.ts";
 
 type ComposerDialog = {
   replay?: { draft: RequestDraft; selection: Selection; users?: Identity[] };

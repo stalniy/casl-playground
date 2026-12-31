@@ -1,10 +1,10 @@
 import { html } from "lit";
 import { describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-lit/pure";
-import { Client } from "../../src/ui/services/client";
-import { CaslPlayground, type CaslObserveDetail } from "../../src/ui/playground/casl-playground";
-import { AuthorizationRequestEvent } from "../../src/ui/playground/authorization";
-import { InspectorRequestEvent } from "../../src/ui/request-inspector/request-inspector";
+import { Client } from "../../src/ui/services/client.ts";
+import { CaslPlayground, type CaslObserveDetail } from "../../src/ui/playground/casl-playground.ts";
+import { AuthorizationRequestEvent } from "../../src/ui/playground/authorization.ts";
+import { InspectorRequestEvent } from "../../src/ui/request-inspector/request-inspector.ts";
 
 vi.mock("../../src/runtime/register", () => ({
   connectRuntime: async () => {

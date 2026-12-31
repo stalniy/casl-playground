@@ -1,11 +1,11 @@
-import { failure, success } from "../../domain/result";
-import type { DbAdapter } from "../../infra/db/createDbAdapter";
-import type { EntitySchemaSeeds } from "../../infra/repositories/EntitySchemaRepository";
-import { DEFAULT_READONLY_SCHEMA_SQL } from "../../infra/seeds/defaultEntitySchema";
-import { generateSeeds } from "../../domain/seeds/generateSeeds";
-import { defaultSeeds } from "../../infra/seeds/defaultSeeds";
-import type { SessionStore } from "../../infra/SessionStore";
-import type { SessionStoreValues } from "../SessionStoreValues";
+import { failure, success } from "../../domain/result.ts";
+import type { DbAdapter } from "../../infra/db/createDbAdapter.ts";
+import type { EntitySchemaSeeds } from "../../infra/repositories/EntitySchemaRepository.ts";
+import { DEFAULT_READONLY_SCHEMA_SQL } from "../../infra/seeds/defaultEntitySchema.ts";
+import { generateSeeds } from "../../domain/seeds/generateSeeds.ts";
+import { defaultSeeds } from "../../infra/seeds/defaultSeeds.ts";
+import type { SessionStore } from "../../infra/SessionStore.ts";
+import type { SessionStoreValues } from "../SessionStoreValues.ts";
 
 export class EntitySchemaService {
   readonly #db: DbAdapter;

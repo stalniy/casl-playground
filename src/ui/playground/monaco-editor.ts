@@ -1,6 +1,6 @@
 import { LitElement, css, html, nothing, type PropertyValues } from "lit";
-import type { MonacoHandle } from "./monaco-setup";
-import type { Theme } from "./chrome";
+import type { MonacoHandle } from "./monaco-setup.ts";
+import type { Theme } from "./chrome.ts";
 
 export abstract class MonacoEditor extends LitElement {
   static properties = {
@@ -122,7 +122,7 @@ export abstract class MonacoEditor extends LitElement {
     this.#languageError = "";
     this.requestUpdate();
     try {
-      const { mountMonaco } = await import("./monaco-setup");
+      const { mountMonaco } = await import("./monaco-setup.ts");
       await this.updateComplete;
       if (!this.isConnected || version !== this.#version) return;
       const mount = this.renderRoot.querySelector<HTMLElement>(".mount");

@@ -1,14 +1,14 @@
 import { Ensure, equals, includes, not } from "@serenity-js/assertions";
 import { Navigate, isEnabled, isVisible } from "@serenity-js/web";
-import { test } from "./screenplay/test";
+import { test } from "./screenplay/test.ts";
 import {
   allowMembershipManagement,
   enableUserMembershipForms,
   restrictMembershipManagement,
   savedChanges,
-} from "./screenplay/api";
-import { playground } from "./screenplay/playground.serenity";
-import { recordForm as form } from "./screenplay/records.serenity";
+} from "./screenplay/api.ts";
+import { playground } from "./screenplay/playground.serenity.ts";
+import { recordForm as form } from "./screenplay/records.serenity.ts";
 
 test("stages memberships with parent update rights, retains failed drafts, and saves from both sides", async ({ actor }) => {
   test.setTimeout(60_000);

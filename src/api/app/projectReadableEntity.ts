@@ -1,6 +1,6 @@
-import type { Row } from "../../app/domain";
-import type { Entity, EntityType } from "../domain/EntitySchema";
-import type { RowWithPermissions } from "../infra/repositories/EntityRepository";
+import type { Row } from "../../app/domain.ts";
+import type { Entity, EntityType } from "../domain/EntitySchema.ts";
+import type { RowWithPermissions } from "../infra/repositories/EntityRepository.ts";
 
 export function projectReadableEntity(
   { type, props }: Entity<RowWithPermissions>,

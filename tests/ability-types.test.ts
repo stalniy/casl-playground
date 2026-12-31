@@ -1,15 +1,15 @@
-import { resultValue } from "./result-value";
+import { resultValue } from "./result-value.ts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import ts from "typescript";
 import { resolve } from "node:path";
-import type { DbConnection } from "../src/api/infra/db/createDbAdapter";
-import { abilityTypes } from "../src/ui/playground/ability-types";
-import { createPostgresDb } from "./postgres-db";
-import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
-import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
-import { EntitySchemaRepository } from "../src/api/infra/repositories/EntitySchemaRepository";
-import type { ColumnType, EntitySchema } from "../src/app/domain";
-import { getDefaultAbilitySource as defaultAbilitySource, scenarios } from "../src/app/scenarios";
+import type { DbConnection } from "../src/api/infra/db/createDbAdapter.ts";
+import { abilityTypes } from "../src/ui/playground/ability-types.ts";
+import { createPostgresDb } from "./postgres-db.ts";
+import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema.ts";
+import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds.ts";
+import { EntitySchemaRepository } from "../src/api/infra/repositories/EntitySchemaRepository.ts";
+import type { ColumnType, EntitySchema } from "../src/app/domain.ts";
+import { getDefaultAbilitySource as defaultAbilitySource, scenarios } from "../src/app/scenarios.ts";
 
 function check(source: string, declarations: string) {
   const files = new Map([

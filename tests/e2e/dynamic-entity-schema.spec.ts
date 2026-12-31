@@ -1,6 +1,6 @@
 import { Ensure, equals, includes, not } from "@serenity-js/assertions";
 import { Click, isEnabled } from "@serenity-js/web";
-import { test } from "./screenplay/test";
+import { test } from "./screenplay/test.ts";
 import {
   attemptToDeleteUser,
   deletionStatus,
@@ -8,11 +8,11 @@ import {
   generateEntitySchemaSeeds,
   saveAbility,
   sessionHeaders,
-} from "./screenplay/api";
-import { answerNextConfirmation } from "./screenplay/browser";
-import { schemaEditor as editor } from "./screenplay/editors.serenity";
-import { playground } from "./screenplay/playground.serenity";
-import { recordForm } from "./screenplay/records.serenity";
+} from "./screenplay/api.ts";
+import { answerNextConfirmation } from "./screenplay/browser.ts";
+import { schemaEditor as editor } from "./screenplay/editors.serenity.ts";
+import { playground } from "./screenplay/playground.serenity.ts";
+import { recordForm } from "./screenplay/records.serenity.ts";
 
 test("loads the selected entity, batches related titles, and loads dropdowns on edit", async ({ actor }) => {
   await actor.attemptsTo(

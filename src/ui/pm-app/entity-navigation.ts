@@ -1,7 +1,7 @@
 import { LitElement, html, css } from "lit";
 import { map } from "lit/directives/map.js";
-import type { EntityTypeMetadata } from "../../app/domain";
-import { sharedStyles } from "../shared/styles";
+import type { EntityTypeMetadata } from "../../app/domain.ts";
+import { sharedStyles } from "../shared/styles.ts";
 
 export class EntityNavigation extends LitElement {
   static styles = [sharedStyles, css`

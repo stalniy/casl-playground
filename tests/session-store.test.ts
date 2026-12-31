@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SessionStore } from "../src/api/infra/SessionStore";
+import { SessionStore } from "../src/api/infra/SessionStore.ts";
 
 describe(SessionStore.name, () => {
   it("evicts the oldest inserted entry when capacity is exceeded", () => {

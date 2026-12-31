@@ -1,7 +1,7 @@
-import { EntitySchemaService } from "../src/api/app/services/EntitySchemaService";
-import type { SessionStoreValues } from "../src/api/app/SessionStoreValues";
-import type { DbAdapter } from "../src/api/infra/db/createDbAdapter";
-import { SessionStore } from "../src/api/infra/SessionStore";
+import { EntitySchemaService } from "../src/api/app/services/EntitySchemaService.ts";
+import type { SessionStoreValues } from "../src/api/app/SessionStoreValues.ts";
+import type { DbAdapter } from "../src/api/infra/db/createDbAdapter.ts";
+import { SessionStore } from "../src/api/infra/SessionStore.ts";
 
 export function createEntitySchemaService(
   db: DbAdapter,

@@ -1,10 +1,10 @@
 import { Ensure, equals, includes, not } from "@serenity-js/assertions";
 import { isEnabled, isVisible } from "@serenity-js/web";
-import { test } from "./screenplay/test";
-import { pageDefinesHarden, pageObjectPrototypeIsFrozen } from "./screenplay/browser";
-import { abilityEditor as editor } from "./screenplay/editors.serenity";
-import { playground } from "./screenplay/playground.serenity";
-import { findScenario } from "../../src/app/scenarios";
+import { test } from "./screenplay/test.ts";
+import { pageDefinesHarden, pageObjectPrototypeIsFrozen } from "./screenplay/browser.ts";
+import { abilityEditor as editor } from "./screenplay/editors.serenity.ts";
+import { playground } from "./screenplay/playground.serenity.ts";
+import { findScenario } from "../../src/app/scenarios.ts";
 
 test("the UI uses worker rules after saves, identity changes, restores, and scenario changes", async ({ actor }) => {
   const source = `

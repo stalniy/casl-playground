@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import type { EntityTypeMetadata, Row } from "../src/app/domain";
-import { EntityRecords, type ListRecords } from "../src/ui/pm-app/entity-records";
+import type { EntityTypeMetadata, Row } from "../src/app/domain.ts";
+import { EntityRecords, type ListRecords } from "../src/ui/pm-app/entity-records.ts";
 
 describe(EntityRecords.name, () => {
   it("discards a late response from the previous entity", async () => {

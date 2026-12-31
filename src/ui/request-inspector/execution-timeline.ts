@@ -1,12 +1,12 @@
 import { html, nothing } from "lit";
 import { map } from "lit/directives/map.js";
-import type { ExecutionStep } from "../../api";
-import type { HttpTrace } from "../../app/protocol";
-import { highlighted } from "../shared/code";
-import { docsLink } from "../shared/docs-link";
-import { json } from "../shared/json";
-import { formatInspectorSql } from "./format-sql";
-import { payload } from "./payload";
+import type { ExecutionStep } from "../../api/index.ts";
+import type { HttpTrace } from "../../app/protocol.ts";
+import { highlighted } from "../shared/code.ts";
+import { docsLink } from "../shared/docs-link.ts";
+import { json } from "../shared/json.ts";
+import { formatInspectorSql } from "./format-sql.ts";
+import { payload } from "./payload.ts";
 
 function bindings(params: unknown[]) {
   return params.length

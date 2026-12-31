@@ -1,9 +1,9 @@
 import { LitElement, html, css, nothing } from "lit";
-import { sharedStyles, panelStyles } from "../shared/styles";
-import "./schema-editor";
-import { SchemaDrafts } from "./schema-drafts";
-import type { RequestDraft } from "../services/client";
-import type { Theme } from "./chrome";
+import { sharedStyles, panelStyles } from "../shared/styles.ts";
+import "./schema-editor.ts";
+import { SchemaDrafts } from "./schema-drafts.ts";
+import type { RequestDraft } from "../services/client.ts";
+import type { Theme } from "./chrome.ts";
 
 export interface SchemaSeedsView {
   active: boolean;

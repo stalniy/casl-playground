@@ -2,13 +2,13 @@ import { LitElement, html, css, nothing, type PropertyValues } from "lit";
 import { map } from "lit/directives/map.js";
 import { repeat } from "lit/directives/repeat.js";
 import { styleMap } from "lit/directives/style-map.js";
-import type { EntityTypeMetadata, Row } from "../../app/domain";
-import { sharedStyles } from "../shared/styles";
-import { icon } from "../shared/icon";
-import { routeKey } from "./record-route";
-import { recordCell } from "./record-cell";
-import { recordActions } from "./record-actions";
-import type { Can } from "./permissions";
+import type { EntityTypeMetadata, Row } from "../../app/domain.ts";
+import { sharedStyles } from "../shared/styles.ts";
+import { icon } from "../shared/icon.ts";
+import { routeKey } from "./record-route.ts";
+import { recordCell } from "./record-cell.ts";
+import { recordActions } from "./record-actions.ts";
+import type { Can } from "./permissions.ts";
 
 export interface RecordsTableView {
   entity?: EntityTypeMetadata;

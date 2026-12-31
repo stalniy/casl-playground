@@ -1,7 +1,7 @@
 import type { AnyAbility } from "@casl/ability";
-import type { EntityTypeMetadata, Row, ScenarioId } from "../../app/domain";
-import type { RowWithPermissions } from "../../api";
-import { inspectAbility } from "../../app/inspectAbility";
+import type { EntityTypeMetadata, Row, ScenarioId } from "../../app/domain.ts";
+import type { RowWithPermissions } from "../../api/index.ts";
+import { inspectAbility } from "../../app/inspectAbility.ts";
 
 export type Can = (
   action: "create" | "read" | "update" | "delete",

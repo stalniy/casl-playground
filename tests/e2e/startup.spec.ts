@@ -1,9 +1,9 @@
 import { Ensure, equals, not } from "@serenity-js/assertions";
 import { Duration } from "@serenity-js/core";
 import { Navigate, isEnabled, isVisible } from "@serenity-js/web";
-import { test } from "./screenplay/test";
-import { blockAsset } from "./screenplay/browser";
-import { delayStartup, failNextServiceWorkerRegistration, startup } from "./screenplay/startup.serenity";
+import { test } from "./screenplay/test.ts";
+import { blockAsset } from "./screenplay/browser.ts";
+import { delayStartup, failNextServiceWorkerRegistration, startup } from "./screenplay/startup.serenity.ts";
 
 test("startup is visible before JavaScript loads and clears when the playground is ready", async ({ actor }) => {
   const delayed = delayStartup();

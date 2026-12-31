@@ -1,19 +1,19 @@
 import { ContextConsumer } from "@lit/context";
 import { LitElement, html, nothing, type PropertyValues } from "lit";
-import type { Selection } from "../services/client";
-import type { Identity } from "../../app/domain";
-import { defaultApiBase, traceMessage, type HttpTrace } from "../../app/protocol";
-import { docsLinkStyles } from "../shared/docs-link";
-import { dialogStyles, panelStyles, sharedStyles } from "../shared/styles";
-import { clientContext } from "../shared/client-context";
-import { RequestComposer } from "./request-composer";
-import { requestComposerDialog } from "./request-composer-dialog";
-import { RequestDetail } from "./request-detail";
-import { requestList } from "./request-list";
-import { inspectorToolbar } from "./inspector-toolbar";
-import { requestInspectorStyles } from "./styles";
+import type { Selection } from "../services/client.ts";
+import type { Identity } from "../../app/domain.ts";
+import { defaultApiBase, traceMessage, type HttpTrace } from "../../app/protocol.ts";
+import { docsLinkStyles } from "../shared/docs-link.ts";
+import { dialogStyles, panelStyles, sharedStyles } from "../shared/styles.ts";
+import { clientContext } from "../shared/client-context.ts";
+import { RequestComposer } from "./request-composer.ts";
+import { requestComposerDialog } from "./request-composer-dialog.ts";
+import { RequestDetail } from "./request-detail.ts";
+import { requestList } from "./request-list.ts";
+import { inspectorToolbar } from "./inspector-toolbar.ts";
+import { requestInspectorStyles } from "./styles.ts";
 
-export { InspectorRequestEvent, InspectorRefreshEvent } from "./request-composer";
+export { InspectorRequestEvent, InspectorRefreshEvent } from "./request-composer.ts";
 
 export class RequestInspectorElement extends LitElement {
   static properties = {

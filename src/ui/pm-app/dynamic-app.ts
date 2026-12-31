@@ -1,19 +1,19 @@
 import { LitElement, html, css, nothing, type PropertyValues } from "lit";
 import type { AnyAbility } from "@casl/ability";
-import type { EntitySchema, EntityTypeMetadata, Identity, Row, ScenarioId } from "../../app/domain";
-import type { RequestDraft } from "../services/client";
-import { sharedStyles, panelStyles, dialogStyles } from "../shared/styles";
-import { icon } from "../shared/icon";
-import { permissionResolver } from "./permissions";
-import type { ListRecords } from "./entity-records";
-import { RecordEditor, type Mutation } from "./record-editor";
-import { deleteRecordDialog, recordAttributesDialog, type InspectedRecord } from "./record-dialogs";
-import type { RecordFormView, RecordFormViewData } from "./record-form-view";
-import type { RecordsTableView } from "./records-table";
-import "./identity-selector";
-import "./entity-navigation";
-import "./records-table";
-import "./record-form-view";
+import type { EntitySchema, EntityTypeMetadata, Identity, Row, ScenarioId } from "../../app/domain.ts";
+import type { RequestDraft } from "../services/client.ts";
+import { sharedStyles, panelStyles, dialogStyles } from "../shared/styles.ts";
+import { icon } from "../shared/icon.ts";
+import { permissionResolver } from "./permissions.ts";
+import type { ListRecords } from "./entity-records.ts";
+import { RecordEditor, type Mutation } from "./record-editor.ts";
+import { deleteRecordDialog, recordAttributesDialog, type InspectedRecord } from "./record-dialogs.ts";
+import type { RecordFormView, RecordFormViewData } from "./record-form-view.ts";
+import type { RecordsTableView } from "./records-table.ts";
+import "./identity-selector.ts";
+import "./entity-navigation.ts";
+import "./records-table.ts";
+import "./record-form-view.ts";
 
 export interface DynamicView extends EntitySchema {
   active: boolean;

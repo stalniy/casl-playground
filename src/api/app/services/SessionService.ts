@@ -1,10 +1,10 @@
-import { success, type DomainError, type Result } from "../../domain/result";
-import { openDatabase, type DbAdapter, type DbConnection } from "../../infra/db/createDbAdapter";
-import { DEFAULT_SCHEMA_SQL } from "../../infra/seeds/defaultEntitySchema";
-import { defaultSeeds } from "../../infra/seeds/defaultSeeds";
-import { scenarios } from "../../../app/scenarios";
-import { SessionStore } from "../../infra/SessionStore";
-import type { SessionStoreValues } from "../SessionStoreValues";
+import { success, type DomainError, type Result } from "../../domain/result.ts";
+import { openDatabase, type DbAdapter, type DbConnection } from "../../infra/db/createDbAdapter.ts";
+import { DEFAULT_SCHEMA_SQL } from "../../infra/seeds/defaultEntitySchema.ts";
+import { defaultSeeds } from "../../infra/seeds/defaultSeeds.ts";
+import { scenarios } from "../../../app/scenarios.ts";
+import { SessionStore } from "../../infra/SessionStore.ts";
+import type { SessionStoreValues } from "../SessionStoreValues.ts";
 
 interface SessionScope {
   db: DbAdapter;

@@ -1,4 +1,4 @@
-import type { ExecutionTrace } from "../api";
+import type { ExecutionTrace } from "../api/index.ts";
 
 export const persistenceHeader = "x-playground-persistence";
 export const traceMessage = "casl-playground:trace";

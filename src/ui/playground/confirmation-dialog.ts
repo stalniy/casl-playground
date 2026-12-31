@@ -1,6 +1,6 @@
 import { LitElement, css, nothing } from "lit";
-import { dialogStyles, sharedStyles } from "../shared/styles";
-import { confirmation, modal, syncDialog, type DialogActions } from "./dialog";
+import { dialogStyles, sharedStyles } from "../shared/styles.ts";
+import { confirmation, modal, syncDialog, type DialogActions } from "./dialog.ts";
 
 export interface ConfirmationView extends DialogActions {
   open: boolean;

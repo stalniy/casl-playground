@@ -1,9 +1,9 @@
 import { html, nothing, type TemplateResult } from "lit";
 import { map } from "lit/directives/map.js";
 import { repeat } from "lit/directives/repeat.js";
-import { icon } from "../shared/icon";
-import { type FormNode } from "./record-form";
-import { formFields, type FieldView } from "./form-fields";
+import { icon } from "../shared/icon.ts";
+import { type FormNode } from "./record-form.ts";
+import { formFields, type FieldView } from "./form-fields.ts";
 
 export interface EmbeddedView extends FieldView {
   editable: boolean;

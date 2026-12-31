@@ -1,10 +1,10 @@
 import type { AnyAbility, RawRuleOf, RuleOf } from "@casl/ability";
-import type { Action, Identity, ResourceType, ScenarioId } from "../../../app/domain";
-import { inspectAbility, ruleTarget } from "../../../app/inspectAbility";
-import { Entity, EntityType } from "../../domain/EntitySchema";
-import { AccessibleRecordsPredicate } from "../../infra/db/AccessibleRecordsPredicate";
-import { CreateAppAbility } from "../compileAbilitySource";
-import { AbilityCheck, ExecutionTrace } from "../trace";
+import type { Action, Identity, ResourceType, ScenarioId } from "../../../app/domain.ts";
+import { inspectAbility, ruleTarget } from "../../../app/inspectAbility.ts";
+import { Entity, EntityType } from "../../domain/EntitySchema.ts";
+import { AccessibleRecordsPredicate } from "../../infra/db/AccessibleRecordsPredicate.ts";
+import { CreateAppAbility } from "../compileAbilitySource.ts";
+import { AbilityCheck, ExecutionTrace } from "../trace.ts";
 
 export class EntityAuthorizationService {
   #ability?: AnyAbility;

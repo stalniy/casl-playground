@@ -1,15 +1,15 @@
-import { EntitySchemaService } from "../src/api/app/services/EntitySchemaService";
-import { success } from "../src/api/domain/result";
-import { SessionStore } from "../src/api/infra/SessionStore";
-import type { SessionStoreValues } from "../src/api/app/SessionStoreValues";
-import type { SessionService } from "../src/api/app/services/SessionService";
-import { resultValue } from "./result-value";
+import { EntitySchemaService } from "../src/api/app/services/EntitySchemaService.ts";
+import { success } from "../src/api/domain/result.ts";
+import { SessionStore } from "../src/api/infra/SessionStore.ts";
+import type { SessionStoreValues } from "../src/api/app/SessionStoreValues.ts";
+import type { SessionService } from "../src/api/app/services/SessionService.ts";
+import { resultValue } from "./result-value.ts";
 import { describe, expect, it } from "vitest";
-import { createEntitySchemaService } from "./entity-schema-service";
-import { createPostgresDb, openTestDatabase } from "./postgres-db";
-import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
-import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
-import { EntitySchemaRepository } from "../src/api/infra/repositories/EntitySchemaRepository";
+import { createEntitySchemaService } from "./entity-schema-service.ts";
+import { createPostgresDb, openTestDatabase } from "./postgres-db.ts";
+import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema.ts";
+import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds.ts";
+import { EntitySchemaRepository } from "../src/api/infra/repositories/EntitySchemaRepository.ts";
 
 describe("PostgreSQL schema", () => {
   it("supports explicit enum conversion after foreign keys and user inserts", async () => {
@@ -197,7 +197,7 @@ describe("PostgreSQL schema", () => {
   });
 
   it("keeps the active schema when an enum definition is invalid", async () => {
-    const { SessionService } = await import("../src/api/app/services/SessionService");
+    const { SessionService } = await import("../src/api/app/services/SessionService.ts");
     await using fixture = setup(new SessionService(openTestDatabase));
     const { sessions } = fixture;
     const before = resultValue(await sessions.useResult("enum-test", ({ db }) =>
@@ -214,7 +214,7 @@ describe("PostgreSQL schema", () => {
   }, 30000);
 
   it("rejects invalid ID defaults without replacing data", async () => {
-    const { SessionService } = await import("../src/api/app/services/SessionService");
+    const { SessionService } = await import("../src/api/app/services/SessionService.ts");
     await using fixture = setup(new SessionService(openTestDatabase));
     const { sessions } = fixture;
     const initial = resultValue(await sessions.useResult("test", async ({ db }) =>

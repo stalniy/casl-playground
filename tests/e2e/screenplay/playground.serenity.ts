@@ -12,7 +12,7 @@ import {
   Value,
   isVisible,
 } from "@serenity-js/web";
-import { browserState, elementState, nativePage } from "./browser";
+import { browserState, elementState, nativePage } from "./browser.ts";
 
 export class Playground {
   constructor(private readonly session?: string) {}

@@ -1,6 +1,6 @@
 import { z } from "zod";
-import type { ApiContext } from "./context";
-import { failure, success } from "../domain/result";
+import type { ApiContext } from "./context.ts";
+import { failure, success } from "../domain/result.ts";
 
 export const identifier = z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/);
 

@@ -1,12 +1,12 @@
 import { z } from "zod";
-import type { UseSession } from "../bindSession";
-import type { Api } from "../context";
-import { body } from "../validation";
-import { errorResponse, respondWithResult } from "../responseUtils";
-import { success } from "../../domain/result";
-import { DEFAULT_SCHEMA_SQL } from "../../infra/seeds/defaultEntitySchema";
-import { defaultSeeds } from "../../infra/seeds/defaultSeeds";
-import { hasDropKeyword } from "../../infra/db/hasDropKeyword";
+import type { UseSession } from "../bindSession.ts";
+import type { Api } from "../context.ts";
+import { body } from "../validation.ts";
+import { errorResponse, respondWithResult } from "../responseUtils.ts";
+import { success } from "../../domain/result.ts";
+import { DEFAULT_SCHEMA_SQL } from "../../infra/seeds/defaultEntitySchema.ts";
+import { defaultSeeds } from "../../infra/seeds/defaultSeeds.ts";
+import { hasDropKeyword } from "../../infra/db/hasDropKeyword.ts";
 
 const applySchemaInput = z.strictObject({
   sql: z.string().min(1).max(100_000).refine(sql => !hasDropKeyword(sql), {

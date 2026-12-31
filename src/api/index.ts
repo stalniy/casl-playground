@@ -1,5 +1,5 @@
-export { createApi } from "./createApi";
-export { SessionService } from "./app/services/SessionService";
-export { identifier } from "./http/validation";
-export type { ExecutionStep, ExecutionTrace } from "./app/trace";
-export type { RowWithPermissions } from "./infra/repositories/EntityRepository";
+export { createApi } from "./createApi.ts";
+export { SessionService } from "./app/services/SessionService.ts";
+export { identifier } from "./http/validation.ts";
+export type { ExecutionStep, ExecutionTrace } from "./app/trace.ts";
+export type { RowWithPermissions } from "./infra/repositories/EntityRepository.ts";

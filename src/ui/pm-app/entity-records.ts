@@ -1,6 +1,6 @@
-import type { EntitySchema, EntityTypeMetadata, Row } from "../../app/domain";
-import { readResponse, type RequestDraft } from "../services/client";
-import { loadTabRecords } from "./references";
+import type { EntitySchema, EntityTypeMetadata, Row } from "../../app/domain.ts";
+import { readResponse, type RequestDraft } from "../services/client.ts";
+import { loadTabRecords } from "./references.ts";
 
 export type ListRecords = (
   entity: EntityTypeMetadata,

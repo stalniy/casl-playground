@@ -1,5 +1,5 @@
-import type { ScenarioId } from "../../app/domain";
-import { normalizeApiBase, type HttpTrace } from "../../app/protocol";
+import type { ScenarioId } from "../../app/domain.ts";
+import { normalizeApiBase, type HttpTrace } from "../../app/protocol.ts";
 
 export interface RequestDraft {
   method: string;

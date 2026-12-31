@@ -1,7 +1,7 @@
-import type { UseSession } from "../bindSession";
-import type { Api } from "../context";
-import { success } from "../../domain/result";
-import { errorResponse } from "../responseUtils";
+import type { UseSession } from "../bindSession.ts";
+import type { Api } from "../context.ts";
+import { success } from "../../domain/result.ts";
+import { errorResponse } from "../responseUtils.ts";
 
 export function registerGetDatabase(app: Api, use: UseSession) {
   app.get("/database", async (c) => {

@@ -1,5 +1,5 @@
-import type { Identity } from "../../../app/domain";
-import type { DbAdapter } from "../db/createDbAdapter";
+import type { Identity } from "../../../app/domain.ts";
+import type { DbAdapter } from "../db/createDbAdapter.ts";
 
 export class UserRepository {
   readonly #db: DbAdapter;

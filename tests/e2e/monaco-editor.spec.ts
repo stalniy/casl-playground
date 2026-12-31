@@ -7,15 +7,15 @@ import {
   not,
 } from "@serenity-js/assertions";
 import { isEnabled, isVisible } from "@serenity-js/web";
-import { test } from "./screenplay/test";
+import { test } from "./screenplay/test.ts";
 import {
   answerNextConfirmation,
   blockAsset,
   exposeMonaco,
   restoreAsset,
-} from "./screenplay/browser";
-import { abilityEditor as editor, schemaEditor } from "./screenplay/editors.serenity";
-import { playground } from "./screenplay/playground.serenity";
+} from "./screenplay/browser.ts";
+import { abilityEditor as editor, schemaEditor } from "./screenplay/editors.serenity.ts";
+import { playground } from "./screenplay/playground.serenity.ts";
 
 test("the first records load before Monaco starts on desktop", async ({ actor }) => {
   await actor.attemptsTo(

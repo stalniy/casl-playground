@@ -1,7 +1,7 @@
 import { LitElement, html, css, nothing } from "lit";
-import { EntityRecords } from "./entity-records";
-import { type DynamicView } from "./dynamic-app";
-import "./dynamic-app";
+import { EntityRecords } from "./entity-records.ts";
+import { type DynamicView } from "./dynamic-app.ts";
+import "./dynamic-app.ts";
 
 export interface ApplicationView extends Omit<DynamicView, "records" | "selected" | "selectEntity" | "loading"> {
   recordScope: string;

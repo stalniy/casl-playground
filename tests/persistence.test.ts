@@ -1,14 +1,14 @@
-import { resultValue } from "./result-value";
+import { resultValue } from "./result-value.ts";
 import { describe, expect, it, vi } from "vitest";
-import type { EntitySchemaSeeds } from "../src/api/infra/repositories/EntitySchemaRepository";
-import { createEntitySchemaService } from "./entity-schema-service";
-import { createPostgresDb, openTestDatabase } from "./postgres-db";
-import { SessionService } from "../src/api/app/services/SessionService";
-import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
-import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
-import { persistentSessions } from "./persistent-sessions";
-import { failure, success } from "../src/api/domain/result";
-import { scenarios } from "../src/app/scenarios";
+import type { EntitySchemaSeeds } from "../src/api/infra/repositories/EntitySchemaRepository.ts";
+import { createEntitySchemaService } from "./entity-schema-service.ts";
+import { createPostgresDb, openTestDatabase } from "./postgres-db.ts";
+import { SessionService } from "../src/api/app/services/SessionService.ts";
+import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds.ts";
+import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema.ts";
+import { persistentSessions } from "./persistent-sessions.ts";
+import { failure, success } from "../src/api/domain/result.ts";
+import { scenarios } from "../src/app/scenarios.ts";
 
 const scenarioIds = scenarios.map(({ id }) => id).sort();
 const defaultPolicies = scenarioIds.map(scenario_id => ({ scenario_id, source: null }));

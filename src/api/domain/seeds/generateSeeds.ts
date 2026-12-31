@@ -1,8 +1,8 @@
 import { faker } from "@faker-js/faker/locale/en";
-import type { Identity } from "../../../app/domain";
-import type { EntitySchema, LoadedEntityTypeMetadata } from "../EntitySchema";
-import { dateHint, genColumnValue } from "./genColumnValue";
-import { failure, success } from "../result";
+import type { Identity } from "../../../app/domain.ts";
+import type { EntitySchema, LoadedEntityTypeMetadata } from "../EntitySchema.ts";
+import { dateHint, genColumnValue } from "./genColumnValue.ts";
+import { failure, success } from "../result.ts";
 
 export async function generateSeeds(schema: EntitySchema, identities: readonly Identity[]) {
   const seeds: Record<string, Record<string, unknown>[]> = {};

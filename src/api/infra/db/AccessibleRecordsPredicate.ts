@@ -1,8 +1,8 @@
 import type { AnyAbility } from "@casl/ability";
-import type { Action, ScenarioId } from "../../../app/domain";
-import type { ExecutionTrace, PredicateTrace, PredicateUse } from "../../app/trace";
-import type { EntityType } from "../../domain/EntitySchema";
-import { accessibleBy } from "./accessibleBy";
+import type { Action, ScenarioId } from "../../../app/domain.ts";
+import type { ExecutionTrace, PredicateTrace, PredicateUse } from "../../app/trace.ts";
+import type { EntityType } from "../../domain/EntitySchema.ts";
+import { accessibleBy } from "./accessibleBy.ts";
 
 export class AccessibleRecordsPredicate {
   readonly #ability: AnyAbility;

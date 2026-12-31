@@ -5,28 +5,28 @@ import type {
   Row,
   SaveEntityInstruction,
   UpdateEntityInstruction,
-} from "../../../app/domain";
-import type { EntitySchemaService } from "./EntitySchemaService";
+} from "../../../app/domain.ts";
+import type { EntitySchemaService } from "./EntitySchemaService.ts";
 
-import { recordKey } from "../../../utils";
-import { collectSaveEntityInstructionPaths } from "../../domain/collectSaveEntityInstructionPaths";
-import type { Entity, EntityType } from "../../domain/EntitySchema";
-import { failure, success, type DomainError, type Result } from "../../domain/result";
+import { recordKey } from "../../../utils.ts";
+import { collectSaveEntityInstructionPaths } from "../../domain/collectSaveEntityInstructionPaths.ts";
+import type { Entity, EntityType } from "../../domain/EntitySchema.ts";
+import { failure, success, type DomainError, type Result } from "../../domain/result.ts";
 import {
   resolveEmbeddedOperations,
   validateSaveEntityInstruction,
-} from "../../domain/validateSaveEntityInstruction";
-import { DbAdapter } from "../../infra/db/createDbAdapter";
-import { DATABASE_INPUT_ERRORS, invalidDatabaseInput } from "../../infra/db/invalidDatabaseInput";
+} from "../../domain/validateSaveEntityInstruction.ts";
+import { DbAdapter } from "../../infra/db/createDbAdapter.ts";
+import { DATABASE_INPUT_ERRORS, invalidDatabaseInput } from "../../infra/db/invalidDatabaseInput.ts";
 import {
   combinePredicates,
   matchColumns,
   type EntityPermissionPredicate,
   type EntityPredicate,
   type EntityRepository,
-} from "../../infra/repositories/EntityRepository";
-import { projectReadableEntity } from "../projectReadableEntity";
-import { EntityAuthorizationService } from "./EntityAuthorizationService";
+} from "../../infra/repositories/EntityRepository.ts";
+import { projectReadableEntity } from "../projectReadableEntity.ts";
+import { EntityAuthorizationService } from "./EntityAuthorizationService.ts";
 
 export class EntityService {
   readonly #db: DbAdapter;

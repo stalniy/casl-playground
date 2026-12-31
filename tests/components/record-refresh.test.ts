@@ -1,12 +1,12 @@
 import { html } from "lit";
 import { describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-lit/pure";
-import { Client } from "../../src/ui/services/client";
-import type { AbilityDefinition, EntityTypeMetadata } from "../../src/app/domain";
-import { CaslPlayground } from "../../src/ui/playground/casl-playground";
-import type { DynamicApp } from "../../src/ui/pm-app/dynamic-app";
+import { Client } from "../../src/ui/services/client.ts";
+import type { AbilityDefinition, EntityTypeMetadata } from "../../src/app/domain.ts";
+import { CaslPlayground } from "../../src/ui/playground/casl-playground.ts";
+import type { DynamicApp } from "../../src/ui/pm-app/dynamic-app.ts";
 
-vi.mock("../../src/ui/serviceWorker/register", () => ({ connectRuntime: async () => {} }));
+vi.mock("../../src/ui/serviceWorker/register.ts", () => ({ connectRuntime: async () => {} }));
 
 function deferredResponse() {
   let resolve!: (response: Response) => void;
