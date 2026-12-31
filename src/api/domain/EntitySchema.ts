@@ -242,7 +242,7 @@ class EntityType {
   }
 
   validateRecordInstruction(draft: EmbeddedEntitySaveInstruction): Result<void, DomainError> {
-    if (draft.action !== "create" && !hasRecordKey(this.metadata, draft.key)) {
+    if (draft.action !== "create" && !this.hasRecordKey(draft.key)) {
       return failure("invalid", "Missing record key.");
     }
     if (draft.action === "delete") return success(undefined);
@@ -257,7 +257,7 @@ class EntityType {
     let schema = this.#updateSchemas.get(embedded);
     if (schema) return schema;
 
-    const immutable = immutableFields(this.metadata, embedded);
+    const immutable = this.#immutableFields(embedded);
     for (const binding of this.metadata.bindings ?? []) immutable.add(binding.column);
     const { shape } = this.getValidationSchema();
     schema = z.object(Object.fromEntries(
@@ -280,51 +280,42 @@ class EntityType {
     for (const binding of entityType.bindings) {
       values[binding.column] = user[binding.userField];
     }
-    const unchanged = validateUnchangedBindings(entityType, values, data);
+    const unchanged = this.validateUnchangedBindings(values, data);
     if (!unchanged.ok) return unchanged;
     return success({ ...data, ...values });
   }
-}
 
-export function hasRecordKey(entityType: EntityTypeMetadata, key: Row) {
-  return entityType.key.every(field => key[field] != null);
-}
-
-export function validateUnchangedBindings(
-  entityType: EntityTypeMetadata,
-  expected: Row,
-  data: Row,
-) {
-  for (const { column } of entityType.bindings ?? []) {
-    if (column in data && expected[column] !== data[column]) {
-      return failure("invalid", `${entityType.name}: Bound field "${column}" cannot be changed.`);
-    }
+  hasRecordKey(key: Row) {
+    return this.metadata.key.every(field => key[field] != null);
   }
-  return success(undefined);
-}
 
-export function validateUnchangedKeys(
-  entityType: EntityTypeMetadata,
-  current: Row,
-  data: Row,
-  embedded: boolean,
-) {
-  for (const field of immutableFields(entityType, embedded)) {
-    if (field in data && !sameKeyValue(data[field], current[field])) {
-      return failure("invalid", `${entityType.name}: ${embedded ? "Embedded primary and foreign keys" : "Primary keys"} cannot be changed.`);
+  validateUnchangedBindings(expected: Row, data: Row) {
+    for (const { column } of this.metadata.bindings ?? []) {
+      if (column in data && expected[column] !== data[column]) {
+        return failure("invalid", `${this.metadata.name}: Bound field "${column}" cannot be changed.`);
+      }
     }
+    return success(undefined);
   }
-  return success(undefined);
-}
 
-function immutableFields(entityType: EntityTypeMetadata, embedded: boolean) {
-  const immutable = new Set(entityType.key);
-  if (embedded) {
-    for (const fk of entityType.foreignKeys) {
-      for (const column of fk.columns) immutable.add(column);
+  validateUnchangedKeys(current: Row, data: Row, embedded: boolean) {
+    for (const field of this.#immutableFields(embedded)) {
+      if (field in data && !sameKeyValue(data[field], current[field])) {
+        return failure("invalid", `${this.metadata.name}: ${embedded ? "Embedded primary and foreign keys" : "Primary keys"} cannot be changed.`);
+      }
     }
+    return success(undefined);
   }
-  return immutable;
+
+  #immutableFields(embedded: boolean) {
+    const immutable = new Set(this.metadata.key);
+    if (embedded) {
+      for (const fk of this.metadata.foreignKeys) {
+        for (const column of fk.columns) immutable.add(column);
+      }
+    }
+    return immutable;
+  }
 }
 
 function sameKeyValue(left: unknown, right: unknown) {

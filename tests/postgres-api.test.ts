@@ -9,7 +9,7 @@ import { EntitySchema } from "../src/api/domain/EntitySchema";
 import { SessionService } from "../src/api/app/services/SessionService";
 import { DEFAULT_SCHEMA_SQL, DEFAULT_READONLY_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
 import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
-import { getDefaultAbilitySource as defaultAbilitySource } from "../src/api/app/services/PolicyService";
+import { getDefaultAbilitySource as defaultAbilitySource } from "../src/app/scenarios";
 import type { ExecutionTrace } from "../src/api/app/trace";
 import type { EmbeddedEntitySaveInstruction, EntityTypeMetadata } from "../src/app/domain";
 import { resultValue } from "./result-value";

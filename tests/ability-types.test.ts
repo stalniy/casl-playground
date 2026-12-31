@@ -4,13 +4,12 @@ import ts from "typescript";
 import { resolve } from "node:path";
 import type { DbConnection } from "../src/api/infra/db/createDbAdapter";
 import { abilityTypes } from "../src/ui/playground/ability-types";
-import { getDefaultAbilitySource as defaultAbilitySource } from "../src/api/app/services/PolicyService";
 import { createPostgresDb } from "./postgres-db";
 import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
 import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
 import { EntitySchemaRepository } from "../src/api/infra/repositories/EntitySchemaRepository";
 import type { ColumnType, EntitySchema } from "../src/app/domain";
-import { scenarios } from "../src/app/scenarios";
+import { getDefaultAbilitySource as defaultAbilitySource, scenarios } from "../src/app/scenarios";
 
 function check(source: string, declarations: string) {
   const files = new Map([

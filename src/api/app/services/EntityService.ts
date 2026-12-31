@@ -10,13 +10,7 @@ import type { EntitySchemaService } from "./EntitySchemaService";
 
 import { recordKey } from "../../../utils";
 import { collectSaveEntityInstructionPaths } from "../../domain/collectSaveEntityInstructionPaths";
-import {
-  hasRecordKey,
-  validateUnchangedBindings,
-  validateUnchangedKeys,
-  type Entity,
-  type EntityType,
-} from "../../domain/EntitySchema";
+import type { Entity, EntityType } from "../../domain/EntitySchema";
 import { failure, success, type DomainError, type Result } from "../../domain/result";
 import {
   resolveEmbeddedOperations,
@@ -156,7 +150,7 @@ export class EntityService {
     const metadata = entityType.metadata;
 
     if (!authz.can("read", metadata.name)) return failure("denied", "Read denied.");
-    if (!hasRecordKey(metadata, key)) return failure("invalid", "Missing record key.");
+    if (!entityType.hasRecordKey(key)) return failure("invalid", "Missing record key.");
 
     const record = await this.#db.getRepository("Entity").find(
       entityType,
@@ -178,7 +172,7 @@ export class EntityService {
       return failure("denied", "Delete denied.");
     }
 
-    if (!hasRecordKey(metadata, key)) return failure("invalid", "Missing record key.");
+    if (!entityType.hasRecordKey(key)) return failure("invalid", "Missing record key.");
     if (!authz.hasRelationalConditions("delete", entityType)) {
       const record = await this.#db.getRepository("Entity").find(entityType, key);
       if (!record) return failure("not-found", "Record not found.");
@@ -261,14 +255,14 @@ export class EntityService {
 
     const { root, expectedBindings } = written.value;
     const metadata = entityType.metadata;
-    const bindings = validateUnchangedBindings(metadata, expectedBindings, root.props);
+    const bindings = entityType.validateUnchangedBindings(expectedBindings, root.props);
     if (!bindings.ok) return bindings;
 
     const children = await saveChildren(records, root, instruction, user);
     if (!children.ok) return children;
     const saved = await records.find(root.type, root.props);
     if (!saved) return failure("invalid", `${metadata.name}: Record unavailable.`);
-    const finalBindings = validateUnchangedBindings(metadata, expectedBindings, saved.props);
+    const finalBindings = entityType.validateUnchangedBindings(expectedBindings, saved.props);
     if (!finalBindings.ok) return finalBindings;
     return success(saved);
   }
@@ -303,9 +297,9 @@ async function updateRoot(
   const current = await records.find(entityType, instruction.key, writeWhere);
   if (!current) return failure("denied", `${metadata.name}: Record unavailable.`);
   const supplied = instruction.data ?? {};
-  const keys = validateUnchangedKeys(metadata, current.props, supplied, false);
+  const keys = entityType.validateUnchangedKeys(current.props, supplied, false);
   if (!keys.ok) return keys;
-  const bindings = validateUnchangedBindings(metadata, current.props, supplied);
+  const bindings = entityType.validateUnchangedBindings(current.props, supplied);
   if (!bindings.ok) return bindings;
   const data = entityType.getUpdateSchema(false).parse(supplied) as Row;
   const updated = await records.update(current.type, current.props, data, writeWhere);
@@ -313,7 +307,7 @@ async function updateRoot(
     ? await records.find(updated.type, updated.props, where)
     : updated;
   if (!root) return failure("denied", `${metadata.name}: Record unavailable.`);
-  const updatedKeys = validateUnchangedKeys(metadata, current.props, root.props, false);
+  const updatedKeys = entityType.validateUnchangedKeys(current.props, root.props, false);
   if (!updatedKeys.ok) return updatedKeys;
   return success({ root, expectedBindings: current.props });
 }
@@ -345,7 +339,7 @@ async function saveChildren(
         const supplied = child.withBoundValues(operation.data ?? {}, user);
         if (!supplied.ok) return supplied;
         const parentValues = Object.fromEntries(linkEntries);
-        const bindings = validateUnchangedBindings(childMetadata, supplied.value, parentValues);
+        const bindings = child.validateUnchangedBindings(supplied.value, parentValues);
         if (!bindings.ok) return bindings;
         const data = { ...supplied.value, ...parentValues };
         expected = data;
@@ -356,9 +350,9 @@ async function saveChildren(
         if (!current) return unavailable();
         const { type, props } = current;
         expected = props;
-        const keys = validateUnchangedKeys(childMetadata, props, operation.data ?? {}, true);
+        const keys = child.validateUnchangedKeys(props, operation.data ?? {}, true);
         if (!keys.ok) return keys;
-        const bindings = validateUnchangedBindings(childMetadata, props, operation.data ?? {});
+        const bindings = child.validateUnchangedBindings(props, operation.data ?? {});
         if (!bindings.ok) return bindings;
         const data = child.getUpdateSchema(true).parse(operation.data ?? {}) as Row;
         saved = await repo.update(type, props, data, link);
@@ -367,10 +361,10 @@ async function saveChildren(
       const linked = await repo.find(saved.type, saved.props, link);
       if (!linked) return unavailable();
       if (current) {
-        const keys = validateUnchangedKeys(childMetadata, current.props, linked.props, true);
+        const keys = child.validateUnchangedKeys(current.props, linked.props, true);
         if (!keys.ok) return keys;
       }
-      const bindings = validateUnchangedBindings(childMetadata, expected, linked.props);
+      const bindings = child.validateUnchangedBindings(expected, linked.props);
       if (!bindings.ok) return bindings;
       const nested = await saveChildren(repo, linked, operation, user);
       if (!nested.ok) return nested;

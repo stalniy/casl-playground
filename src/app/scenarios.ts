@@ -1,4 +1,4 @@
-import type { Scenario } from "./domain";
+import type { Scenario, ScenarioId } from "./domain";
 
 export const scenarios: Scenario[] = [
   {
@@ -116,4 +116,11 @@ export function defineAbility(user: User): AppAbility {
 
 export function findScenario(id: string) {
   return scenarios.find(scenario => scenario.id === id);
+}
+
+export function getDefaultAbilitySource(id: ScenarioId): string {
+  const scenario = findScenario(id);
+  if (!scenario) throw new Error(`Unknown scenario "${id}".`);
+
+  return scenario.abilitySource;
 }

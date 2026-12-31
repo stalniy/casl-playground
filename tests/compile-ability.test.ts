@@ -1,7 +1,7 @@
 import "../src/ui/serviceWorker/lockdown";
 import { describe, expect, it, vi } from "vitest";
 import { compileAbilitySource } from "../src/api/app/compileAbilitySource";
-import { getDefaultAbilitySource as defaultAbilitySource } from "../src/api/app/services/PolicyService";
+import { getDefaultAbilitySource as defaultAbilitySource } from "../src/app/scenarios";
 import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
 
 vi.hoisted(() => vi.unstubAllGlobals());

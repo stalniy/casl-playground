@@ -4,9 +4,8 @@ import { persistentSessions } from "./persistent-sessions";
 import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
 import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
 import type { ScenarioId } from "../src/app/domain";
-import { findScenario, scenarios } from "../src/app/scenarios";
+import { findScenario, getDefaultAbilitySource as defaultAbilitySource, scenarios } from "../src/app/scenarios";
 import { compileAbilitySource } from "../src/api/app/compileAbilitySource";
-import { getDefaultAbilitySource as defaultAbilitySource } from "../src/api/app/services/PolicyService";
 
 const policy = (rules: string) => `import { AbilityBuilder, createMongoAbility } from '@casl/ability';
 export function defineAbility(user) {
