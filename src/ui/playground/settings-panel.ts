@@ -1,6 +1,6 @@
 import { LitElement, html, css } from "lit";
-import { panelStyles, sharedStyles } from "../shared/styles";
-import "../shared/tabs";
+import { panelStyles, sharedStyles } from "../shared/styles.ts";
+import "../shared/tabs.ts";
 
 type SettingsTab = "Authorization" | "Schema & Seeds";
 

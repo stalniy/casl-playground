@@ -1,8 +1,8 @@
-import type { EntityTypeMetadata, Row } from "../../../app/domain";
-import type { DbAdapter } from "../db/createDbAdapter";
-import { quote } from "../db/quote";
-import type { Entity, EntityType } from "../../domain/EntitySchema";
-import type { PredicateUse } from "../../app/trace";
+import type { EntityTypeMetadata, Row } from "../../../app/domain.ts";
+import type { DbAdapter } from "../db/createDbAdapter.ts";
+import { quote } from "../db/quote.ts";
+import type { Entity, EntityType } from "../../domain/EntitySchema.ts";
+import type { PredicateUse } from "../../app/trace.ts";
 
 export type EntityPredicate = (alias: string, offset: number, use: PredicateUse) => {
   sql: string;

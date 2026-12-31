@@ -1,9 +1,9 @@
 import { LitElement, html, css } from "lit";
-import { readResponse, type RequestDraft } from "../services/client";
-import { downloadResponse } from "../shared/download-response";
-import { sharedStyles } from "../shared/styles";
-import { type ConfirmationView } from "./confirmation-dialog";
-import "./confirmation-dialog";
+import { readResponse, type RequestDraft } from "../services/client.ts";
+import { downloadResponse } from "../shared/download-response.ts";
+import { sharedStyles } from "../shared/styles.ts";
+import { type ConfirmationView } from "./confirmation-dialog.ts";
+import "./confirmation-dialog.ts";
 
 export interface SessionActionsView {
   ready: boolean;

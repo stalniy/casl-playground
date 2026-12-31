@@ -1,6 +1,6 @@
 import { html } from "lit";
 import { map } from "lit/directives/map.js";
-import type { HttpTrace } from "../../app/protocol";
+import type { HttpTrace } from "../../app/protocol.ts";
 
 export function requestList(
   traces: HttpTrace[],

@@ -8,8 +8,8 @@ import {
   type AuthorizationView,
   type AuthorizationRequestEvent,
   type AuthorizationAppliedEvent,
-} from "../../src/ui/playground/authorization";
-import { scenarios } from "../../src/app/scenarios";
+} from "../../src/ui/playground/authorization.ts";
+import { scenarios } from "../../src/app/scenarios.ts";
 
 const editedSource = "export const policy = 'edited';";
 const defaultSource = "export const policy = 'default from the API';";

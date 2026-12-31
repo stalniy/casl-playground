@@ -1,19 +1,19 @@
-import { resultValue } from "./result-value";
+import { resultValue } from "./result-value.ts";
 import { AbilityBuilder, createMongoAbility } from "@casl/ability";
 import { describe, expect, it } from "vitest";
-import type { Action, ResourceType, Scenario, ScenarioId } from "../src/app/domain";
-import { inspectAbility } from "../src/app/inspectAbility";
-import { EntitySchema } from "../src/api/domain/EntitySchema";
-import { accessibleBy } from "../src/api/infra/db/accessibleBy";
-import { createEntitySchemaService } from "./entity-schema-service";
-import { createPostgresDb } from "./postgres-db";
-import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
-import { EntityService } from "../src/api/app/services/EntityService";
-import { EntityAuthorizationService } from "../src/api/app/services/EntityAuthorizationService";
-import type { ExecutionTrace } from "../src/api/app/trace";
-import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
-import { compileAbilitySource } from "../src/api/app/compileAbilitySource";
-import { findScenario, scenarios } from "../src/app/scenarios";
+import type { Action, ResourceType, Scenario, ScenarioId } from "../src/app/domain.ts";
+import { inspectAbility } from "../src/app/inspectAbility.ts";
+import { EntitySchema } from "../src/api/domain/EntitySchema.ts";
+import { accessibleBy } from "../src/api/infra/db/accessibleBy.ts";
+import { createEntitySchemaService } from "./entity-schema-service.ts";
+import { createPostgresDb } from "./postgres-db.ts";
+import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema.ts";
+import { EntityService } from "../src/api/app/services/EntityService.ts";
+import { EntityAuthorizationService } from "../src/api/app/services/EntityAuthorizationService.ts";
+import type { ExecutionTrace } from "../src/api/app/trace.ts";
+import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds.ts";
+import { compileAbilitySource } from "../src/api/app/compileAbilitySource.ts";
+import { findScenario, scenarios } from "../src/app/scenarios.ts";
 
 describe("Authorization", () => {
   const projects = defaultSeeds.projects.map(project => ({

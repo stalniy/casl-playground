@@ -10,7 +10,7 @@ import "monaco-editor/editor/contrib/comment/browser/comment.js";
 import "monaco-editor/editor/contrib/codelens/browser/codeLensCache.js";
 import "monaco-editor/languages/definitions/sql/register.js";
 import "monaco-editor/languages/features/json/register.js";
-import "./monaco-environment";
+import "./monaco-environment.ts";
 import monacoCSS from "../../../node_modules/monaco-editor/min/vs/editor/editor.main.css?inline";
 
 const editorStyles = new CSSStyleSheet();
@@ -221,8 +221,8 @@ export function mountMonaco(
   let disposed = false;
   let declarations = "";
   let schema: { dispose(): void } | undefined;
-  let typescript: typeof import("./monaco-typescript") | undefined;
-  let validate: typeof import("./monaco-typescript").hasTypeScriptIssues | undefined;
+  let typescript: typeof import("./monaco-typescript.ts") | undefined;
+  let validate: typeof import("./monaco-typescript.ts").hasTypeScriptIssues | undefined;
   let validation: TypeScriptValidation = "pending";
   let validationVersion = 0;
   let validatedModelVersion = 0;
@@ -257,7 +257,7 @@ export function mountMonaco(
   if (language === "typescript") {
     requestAnimationFrame(() => {
       if (disposed) return;
-      void import("./monaco-typescript")
+      void import("./monaco-typescript.ts")
         .then(async (module) => {
           if (disposed) return;
           typescript = module;

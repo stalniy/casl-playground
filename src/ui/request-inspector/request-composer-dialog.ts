@@ -1,9 +1,9 @@
 import { html, nothing } from "lit";
 import { map } from "lit/directives/map.js";
-import type { RequestDraft, Selection } from "../services/client";
-import type { Identity } from "../../app/domain";
-import { json } from "../shared/json";
-import { modal } from "../playground/dialog";
+import type { RequestDraft, Selection } from "../services/client.ts";
+import type { Identity } from "../../app/domain.ts";
+import { json } from "../shared/json.ts";
+import { modal } from "../playground/dialog.ts";
 
 export interface ComposerDialogView {
   apiBase: string;

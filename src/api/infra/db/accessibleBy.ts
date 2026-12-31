@@ -3,10 +3,10 @@ import { rulesToCondition } from "@casl/ability/extra";
 import { buildAnd, buildOr, CompoundCondition, type Condition } from "@ucast/core";
 import type { RelationMetadata } from "@ucast/sql";
 import { allInterpreters, createSqlInterpreter, pg } from "@ucast/sql";
-import type { Action, ScenarioId, Value } from "../../../app/domain";
-import { ruleTarget } from "../../../app/inspectAbility";
-import type { EntityType } from "../../domain/EntitySchema";
-import { quote } from "./quote";
+import type { Action, ScenarioId, Value } from "../../../app/domain.ts";
+import { ruleTarget } from "../../../app/inspectAbility.ts";
+import type { EntityType } from "../../domain/EntitySchema.ts";
+import { quote } from "./quote.ts";
 
 const toSQLWhere = createSqlInterpreter({
   ...allInterpreters,

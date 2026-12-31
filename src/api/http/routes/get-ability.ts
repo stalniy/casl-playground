@@ -1,8 +1,8 @@
-import type { AbilityDefinition } from "../../../app/domain";
-import { success } from "../../domain/result";
-import type { UseAuthorizedSession } from "../bindSession";
-import type { Api } from "../context";
-import { respondWithResult } from "../responseUtils";
+import type { AbilityDefinition } from "../../../app/domain.ts";
+import { success } from "../../domain/result.ts";
+import type { UseAuthorizedSession } from "../bindSession.ts";
+import type { Api } from "../context.ts";
+import { respondWithResult } from "../responseUtils.ts";
 
 export function registerGetAbility(app: Api, use: UseAuthorizedSession) {
   app.get("/ability", respondWithResult(c => use(c, ({ effectivePolicy, entityAuthz }) => {

@@ -1,4 +1,4 @@
-import { normalizeApiBase, protocolVersion } from "../../app/protocol";
+import { normalizeApiBase, protocolVersion } from "../../app/protocol.ts";
 
 export interface RuntimeConfig {
   apiBase: string;

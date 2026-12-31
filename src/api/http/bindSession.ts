@@ -1,10 +1,10 @@
-import { AppContainer, createContainer } from "../app/createContainer";
-import { EntityAuthorizationService } from "../app/services/EntityAuthorizationService";
-import type { SessionService } from "../app/services/SessionService";
-import { ExecutionTrace } from "../app/trace";
-import { failure, success, type DomainError, type Result } from "../domain/result";
-import { UserRepository } from "../infra/repositories/UserRepository";
-import type { ApiContext } from "./context";
+import { AppContainer, createContainer } from "../app/createContainer.ts";
+import { EntityAuthorizationService } from "../app/services/EntityAuthorizationService.ts";
+import type { SessionService } from "../app/services/SessionService.ts";
+import { ExecutionTrace } from "../app/trace.ts";
+import { failure, success, type DomainError, type Result } from "../domain/result.ts";
+import { UserRepository } from "../infra/repositories/UserRepository.ts";
+import type { ApiContext } from "./context.ts";
 
 type RequestWork<T> = (services: AppContainer) =>
   Result<T, DomainError> | Promise<Result<T, DomainError>>;

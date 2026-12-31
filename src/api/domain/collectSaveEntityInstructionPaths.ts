@@ -1,4 +1,4 @@
-import type { SaveEntityInstruction } from "../../app/domain";
+import type { SaveEntityInstruction } from "../../app/domain.ts";
 
 export function collectSaveEntityInstructionPaths(draft: SaveEntityInstruction) {
   const paths = new Set<string>();

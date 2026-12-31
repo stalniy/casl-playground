@@ -1,10 +1,10 @@
-import type { ScenarioId } from "../../../app/domain";
-import { getDefaultAbilitySource } from "../../../app/scenarios";
-import { failure, success } from "../../domain/result";
-import type { PolicyRepository } from "../../infra/repositories/PolicyRepository";
-import { compileAbilitySource, CreateAppAbility } from "../compileAbilitySource";
-import type { SessionStore } from "../../infra/SessionStore";
-import type { SessionStoreValues } from "../SessionStoreValues";
+import type { ScenarioId } from "../../../app/domain.ts";
+import { getDefaultAbilitySource } from "../../../app/scenarios.ts";
+import { failure, success } from "../../domain/result.ts";
+import type { PolicyRepository } from "../../infra/repositories/PolicyRepository.ts";
+import { compileAbilitySource, CreateAppAbility } from "../compileAbilitySource.ts";
+import type { SessionStore } from "../../infra/SessionStore.ts";
+import type { SessionStoreValues } from "../SessionStoreValues.ts";
 
 export type PolicyStoreValues = Pick<SessionStoreValues, "abilityFactories">;
 

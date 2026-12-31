@@ -1,11 +1,11 @@
-import { resultValue } from "./result-value";
+import { resultValue } from "./result-value.ts";
 import { faker } from "@faker-js/faker/locale/en";
 import { describe, expect, it } from "vitest";
-import { generateSeeds } from "../src/api/domain/seeds/generateSeeds";
-import { EntitySchemaRepository } from "../src/api/infra/repositories/EntitySchemaRepository";
-import { createPostgresDb } from "./postgres-db";
-import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
-import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
+import { generateSeeds } from "../src/api/domain/seeds/generateSeeds.ts";
+import { EntitySchemaRepository } from "../src/api/infra/repositories/EntitySchemaRepository.ts";
+import { createPostgresDb } from "./postgres-db.ts";
+import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds.ts";
+import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema.ts";
 
 describe(generateSeeds.name, () => {
   it("generates unique membership pairs that reference existing seed records", async () => {

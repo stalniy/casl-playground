@@ -1,38 +1,38 @@
 import { ContextProvider } from "@lit/context";
 import { LitElement, html, type PropertyValues } from "lit";
 import { Ability, createMongoAbility, type AnyAbility } from "@casl/ability";
-import { Client, readResponse, type RequestDraft, type Selection } from "../services/client";
+import { Client, readResponse, type RequestDraft, type Selection } from "../services/client.ts";
 import type {
   AbilityDefinition,
   EntitySchema,
   EntityTypeMetadata,
   ScenarioId,
   UserDirectory,
-} from "../../app/domain";
-import { defaultApiBase, persistenceHeader, type HttpTrace } from "../../app/protocol";
-import { connectRuntime } from "../serviceWorker/register";
-import { findScenario, scenarios } from "../../app/scenarios";
-import { recordList } from "../pm-app/entity-records";
-import { type ApplicationView } from "../pm-app/dynamic-application";
-import "../pm-app/dynamic-application";
-import { type SchemaSeedsContext } from "./schema-seeds";
-import "./schema-seeds";
-import "./settings-panel";
-import "./playground-layout";
-import { type SessionActionsView } from "./session-actions";
-import "./session-actions";
-import type { Area } from "./playground-layout";
+} from "../../app/domain.ts";
+import { defaultApiBase, persistenceHeader, type HttpTrace } from "../../app/protocol.ts";
+import { connectRuntime } from "../serviceWorker/register.ts";
+import { findScenario, scenarios } from "../../app/scenarios.ts";
+import { recordList } from "../pm-app/entity-records.ts";
+import { type ApplicationView } from "../pm-app/dynamic-application.ts";
+import "../pm-app/dynamic-application.ts";
+import { type SchemaSeedsContext } from "./schema-seeds.ts";
+import "./schema-seeds.ts";
+import "./settings-panel.ts";
+import "./playground-layout.ts";
+import { type SessionActionsView } from "./session-actions.ts";
+import "./session-actions.ts";
+import type { Area } from "./playground-layout.ts";
 import {
   type InspectorRequestEvent,
   type InspectorRefreshEvent,
-} from "../request-inspector/request-inspector";
-import "../request-inspector/request-inspector";
-import { clientContext } from "../shared/client-context";
-import { json } from "../shared/json";
-import { type AuthorizationRequestEvent, type AuthorizationAppliedEvent, type AuthorizationView } from "./authorization";
-import "./authorization";
-import type { RuntimeState, Theme } from "./chrome";
-import { theme } from "./theme";
+} from "../request-inspector/request-inspector.ts";
+import "../request-inspector/request-inspector.ts";
+import { clientContext } from "../shared/client-context.ts";
+import { json } from "../shared/json.ts";
+import { type AuthorizationRequestEvent, type AuthorizationAppliedEvent, type AuthorizationView } from "./authorization.ts";
+import "./authorization.ts";
+import type { RuntimeState, Theme } from "./chrome.ts";
+import { theme } from "./theme.ts";
 
 export type CaslObserveDetail =
   | { event: "scenario-used"; scenario: ScenarioId }

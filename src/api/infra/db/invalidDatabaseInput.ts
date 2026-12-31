@@ -1,5 +1,5 @@
 import { protocol } from "@electric-sql/pglite";
-import { failure } from "../../domain/result";
+import { failure } from "../../domain/result.ts";
 
 const sqlState = {
   featureNotSupported: "0A",

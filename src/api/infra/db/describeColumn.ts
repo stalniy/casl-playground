@@ -1,5 +1,5 @@
-import type { Column, ColumnType } from "../../../app/domain";
-import type { LoadedColumn } from "../../domain/EntitySchema";
+import type { Column, ColumnType } from "../../../app/domain.ts";
+import type { LoadedColumn } from "../../domain/EntitySchema.ts";
 
 export type PostgresColumn = Omit<Column, "type"> & {
   postgresType: string;

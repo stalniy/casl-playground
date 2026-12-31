@@ -1,13 +1,13 @@
 import { PGlite, type QueryOptions, type Results, type Transaction } from "@electric-sql/pglite";
 import { pgDump } from "@electric-sql/pglite-tools/pg_dump";
-import type { ExecutionTrace, SqlTrace } from "../../app/trace";
-import type { Value } from "../../../app/domain";
-import type { DomainError, Result } from "../../domain/result";
-import { EntityRepository } from "../repositories/EntityRepository";
-import { EntitySchemaRepository } from "../repositories/EntitySchemaRepository";
-import { PolicyRepository } from "../repositories/PolicyRepository";
-import { UserRepository } from "../repositories/UserRepository";
-import { DATABASE_INPUT_ERRORS, invalidDatabaseInput } from "./invalidDatabaseInput";
+import type { ExecutionTrace, SqlTrace } from "../../app/trace.ts";
+import type { Value } from "../../../app/domain.ts";
+import type { DomainError, Result } from "../../domain/result.ts";
+import { EntityRepository } from "../repositories/EntityRepository.ts";
+import { EntitySchemaRepository } from "../repositories/EntitySchemaRepository.ts";
+import { PolicyRepository } from "../repositories/PolicyRepository.ts";
+import { UserRepository } from "../repositories/UserRepository.ts";
+import { DATABASE_INPUT_ERRORS, invalidDatabaseInput } from "./invalidDatabaseInput.ts";
 
 interface Repositories {
   Entity: EntityRepository;

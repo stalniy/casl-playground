@@ -1,7 +1,7 @@
 import { html } from "lit";
 import { describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-lit/pure";
-import { SessionActions, type SessionActionsView } from "../../src/ui/playground/session-actions";
+import { SessionActions, type SessionActionsView } from "../../src/ui/playground/session-actions.ts";
 
 describe(SessionActions.name, () => {
   it("confirms a reset, displays a failure, and refreshes the session on retry", async () => {

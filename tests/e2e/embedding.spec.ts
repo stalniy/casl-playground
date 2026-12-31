@@ -1,15 +1,15 @@
 import { Ensure, equals, includes } from "@serenity-js/assertions";
 import { Duration, Wait } from "@serenity-js/core";
 import { Page } from "@serenity-js/web";
-import { test } from "./screenplay/test";
+import { test } from "./screenplay/test.ts";
 import {
   addIndependentPlayground,
   embedWithHostWorker,
   hostHealthResponse,
   hostRouteResponse,
   moveFirstPlayground,
-} from "./screenplay/embedding";
-import { Playground, playground } from "./screenplay/playground.serenity";
+} from "./screenplay/embedding.ts";
+import { Playground, playground } from "./screenplay/playground.serenity.ts";
 
 test("embedded playgrounds keep independent sessions and themes", async ({ actor }) => {
   const first = new Playground("embed-example");

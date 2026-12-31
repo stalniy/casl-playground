@@ -1,20 +1,20 @@
 import { describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
-import { failure, success } from "../src/api/domain/result";
-import { readResponse } from "../src/ui/services/client";
-import { createApi } from "../src/api/createApi";
-import { registerEntities } from "../src/api/http/routes/entities";
-import type { Environment } from "../src/api/http/context";
-import { EntitySchema } from "../src/api/domain/EntitySchema";
-import { projectReadableEntity } from "../src/api/app/projectReadableEntity";
-import { SessionService } from "../src/api/app/services/SessionService";
-import { DEFAULT_SCHEMA_SQL, DEFAULT_READONLY_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
-import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
-import { getDefaultAbilitySource as defaultAbilitySource } from "../src/app/scenarios";
-import type { ExecutionTrace } from "../src/api/app/trace";
-import type { EmbeddedEntitySaveInstruction, EntityTypeMetadata } from "../src/app/domain";
-import { resultValue } from "./result-value";
-import { openTestDatabase } from "./postgres-db";
+import { failure, success } from "../src/api/domain/result.ts";
+import { readResponse } from "../src/ui/services/client.ts";
+import { createApi } from "../src/api/createApi.ts";
+import { registerEntities } from "../src/api/http/routes/entities.ts";
+import type { Environment } from "../src/api/http/context.ts";
+import { EntitySchema } from "../src/api/domain/EntitySchema.ts";
+import { projectReadableEntity } from "../src/api/app/projectReadableEntity.ts";
+import { SessionService } from "../src/api/app/services/SessionService.ts";
+import { DEFAULT_SCHEMA_SQL, DEFAULT_READONLY_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema.ts";
+import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds.ts";
+import { getDefaultAbilitySource as defaultAbilitySource } from "../src/app/scenarios.ts";
+import type { ExecutionTrace } from "../src/api/app/trace.ts";
+import type { EmbeddedEntitySaveInstruction, EntityTypeMetadata } from "../src/app/domain.ts";
+import { resultValue } from "./result-value.ts";
+import { openTestDatabase } from "./postgres-db.ts";
 
 describe("PostgreSQL API", () => {
   describe("schema SQL containing DROP", () => {

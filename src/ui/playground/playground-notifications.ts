@@ -1,6 +1,6 @@
 import { LitElement, html, css, nothing } from "lit";
-import { sharedStyles } from "../shared/styles";
-import type { RuntimeState } from "./chrome";
+import { sharedStyles } from "../shared/styles.ts";
+import type { RuntimeState } from "./chrome.ts";
 
 export class PlaygroundNotifications extends LitElement {
   static properties = {

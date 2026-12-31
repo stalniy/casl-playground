@@ -1,4 +1,4 @@
-import { failure, success, type DomainError, type Result } from "./result";
+import { failure, success, type DomainError, type Result } from "./result.ts";
 import { z } from "zod";
 import type {
   Column,
@@ -9,7 +9,7 @@ import type {
   Identity,
   Row,
   Value,
-} from "../../app/domain";
+} from "../../app/domain.ts";
 
 export type { EntityType };
 

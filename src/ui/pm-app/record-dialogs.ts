@@ -1,7 +1,7 @@
 import { html, nothing } from "lit";
-import type { EntityTypeMetadata, Row } from "../../app/domain";
-import { recordTitle } from "./record-title";
-import { matchesReference } from "./references";
+import type { EntityTypeMetadata, Row } from "../../app/domain.ts";
+import { recordTitle } from "./record-title.ts";
+import { matchesReference } from "./references.ts";
 
 export interface InspectedRecord {
   entity: EntityTypeMetadata;

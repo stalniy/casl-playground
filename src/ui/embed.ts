@@ -6,4 +6,4 @@ const worker = import.meta.env.DEV
 demo.setAttribute("worker-url", worker);
 demo.setAttribute("worker-scope", directory.pathname);
 demo.setAttribute("api-base", directory.pathname + "api/casl-playground");
-import("./casl-playground");
+import("./casl-playground.ts");

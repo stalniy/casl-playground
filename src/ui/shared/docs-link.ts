@@ -1,5 +1,5 @@
 import { css, html } from "lit";
-import type { ScenarioId } from "../../app/domain";
+import type { ScenarioId } from "../../app/domain.ts";
 
 export const docsLinkStyles = css`
   .docs-link {

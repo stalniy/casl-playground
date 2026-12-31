@@ -1,9 +1,9 @@
 import { readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
 import { inject } from "vitest";
-import { createDbAdapter, type DbConnection } from "../src/api/infra/db/createDbAdapter";
-import { EntitySchemaRepository, type EntitySchemaSeeds } from "../src/api/infra/repositories/EntitySchemaRepository";
-import { success } from "../src/api/domain/result";
+import { createDbAdapter, type DbConnection } from "../src/api/infra/db/createDbAdapter.ts";
+import { EntitySchemaRepository, type EntitySchemaSeeds } from "../src/api/infra/repositories/EntitySchemaRepository.ts";
+import { success } from "../src/api/domain/result.ts";
 
 let snapshot: Promise<Blob> | undefined;
 

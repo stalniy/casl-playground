@@ -1,6 +1,6 @@
-import type { EmbeddedEntitySaveInstruction, SaveEntityInstruction } from "../../app/domain";
-import type { EntityType } from "./EntitySchema";
-import { failure, success, type DomainError, type Result } from "./result";
+import type { EmbeddedEntitySaveInstruction, SaveEntityInstruction } from "../../app/domain.ts";
+import type { EntityType } from "./EntitySchema.ts";
+import { failure, success, type DomainError, type Result } from "./result.ts";
 
 export function resolveEmbeddedOperations(
   entityType: EntityType,

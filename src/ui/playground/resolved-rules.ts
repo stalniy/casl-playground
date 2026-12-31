@@ -1,8 +1,8 @@
 import { LitElement, html, css } from "lit";
-import { highlighted } from "../shared/code";
-import { docsLink, docsLinkStyles } from "../shared/docs-link";
-import { json } from "../shared/json";
-import { sharedStyles } from "../shared/styles";
+import { highlighted } from "../shared/code.ts";
+import { docsLink, docsLinkStyles } from "../shared/docs-link.ts";
+import { json } from "../shared/json.ts";
+import { sharedStyles } from "../shared/styles.ts";
 
 export class ResolvedRules extends LitElement {
   static properties = { rules: { attribute: false }, inspect: { attribute: false } };

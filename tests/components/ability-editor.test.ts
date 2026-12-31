@@ -2,10 +2,10 @@ import { html } from "lit";
 import { describe, expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { languages, Range, type editor } from "monaco-editor/editor/editor.api.js";
-import { AbilityEditor } from "../../src/ui/playground/ability-editor";
-import { setupEditor } from "./setup-editor";
+import { AbilityEditor } from "../../src/ui/playground/ability-editor.ts";
+import { setupEditor } from "./setup-editor.ts";
 import { getTypeScriptWorker } from "monaco-editor/languages/features/typescript/register.js";
-import type { ColumnType, EntityTypeMetadata } from "../../src/app/domain";
+import type { ColumnType, EntityTypeMetadata } from "../../src/app/domain.ts";
 
 const entity = (
   name: string,

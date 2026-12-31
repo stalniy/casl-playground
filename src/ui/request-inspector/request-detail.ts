@@ -1,9 +1,9 @@
 import { html } from "lit";
 import { keyed } from "lit/directives/keyed.js";
-import type { HttpTrace } from "../../app/protocol";
-import "../shared/tabs";
-import { executionTimeline, statusPill } from "./execution-timeline";
-import { headersAndBody } from "./payload";
+import type { HttpTrace } from "../../app/protocol.ts";
+import "../shared/tabs.ts";
+import { executionTimeline, statusPill } from "./execution-timeline.ts";
+import { headersAndBody } from "./payload.ts";
 
 const details = ["Trace", "Headers & body"] as const;
 type DetailTab = typeof details[number];

@@ -1,7 +1,7 @@
 import { html, nothing } from "lit";
-import type { EntityTypeMetadata, Row } from "../../app/domain";
-import { icon } from "../shared/icon";
-import { readableKey, type Can } from "./permissions";
+import type { EntityTypeMetadata, Row } from "../../app/domain.ts";
+import { icon } from "../shared/icon.ts";
+import { readableKey, type Can } from "./permissions.ts";
 
 interface Actions {
   can: Can;

@@ -1,5 +1,5 @@
-import type { Value, Identity, ScenarioId } from "../../app/domain";
-import type { AbilityDecision } from "../../app/inspectAbility";
+import type { Value, Identity, ScenarioId } from "../../app/domain.ts";
+import type { AbilityDecision } from "../../app/inspectAbility.ts";
 
 export type AbilityCheck = AbilityDecision & {
   stage: "type" | "object";

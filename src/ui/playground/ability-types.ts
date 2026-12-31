@@ -1,4 +1,4 @@
-import type { ColumnType, EntitySchema, ScenarioId } from "../../app/domain";
+import type { ColumnType, EntitySchema, ScenarioId } from "../../app/domain.ts";
 
 export function abilityTypes(
   { entities, rootEntityTypes }: EntitySchema,

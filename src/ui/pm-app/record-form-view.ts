@@ -1,11 +1,11 @@
 import { LitElement, html, css, nothing, type PropertyValues } from "lit";
 import { map } from "lit/directives/map.js";
-import { sharedStyles, dialogStyles } from "../shared/styles";
-import { readableKey } from "./permissions";
-import { formFields, type FieldView } from "./form-fields";
-import { embeddedCollection, type EmbeddedView } from "./embedded-collection";
-import type { FormNode } from "./record-form";
-import { mutationActions, mutationError } from "./record-dialogs";
+import { sharedStyles, dialogStyles } from "../shared/styles.ts";
+import { readableKey } from "./permissions.ts";
+import { formFields, type FieldView } from "./form-fields.ts";
+import { embeddedCollection, type EmbeddedView } from "./embedded-collection.ts";
+import type { FormNode } from "./record-form.ts";
+import { mutationActions, mutationError } from "./record-dialogs.ts";
 
 export interface RecordFormViewData extends FieldView {
   saving: boolean;

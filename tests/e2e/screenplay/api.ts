@@ -1,6 +1,6 @@
 import { Ability, Interaction, Question, Task, type Answerable, type AnswersQuestions, type UsesAbilities } from "@serenity-js/core";
 import { BrowseTheWeb } from "@serenity-js/web";
-import { nativePage } from "./browser";
+import { nativePage } from "./browser.ts";
 
 interface SavedChanges {
   data?: Record<string, unknown>;

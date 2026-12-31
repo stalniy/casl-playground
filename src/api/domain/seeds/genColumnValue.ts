@@ -1,5 +1,5 @@
 import type { Faker } from "@faker-js/faker";
-import type { ColumnType, EntityTypeMetadata } from "../../../app/domain";
+import type { ColumnType, EntityTypeMetadata } from "../../../app/domain.ts";
 
 type DateHint = "created" | "updated" | "published" | "start" | "end";
 interface SeedContext {

@@ -1,7 +1,7 @@
 import { LitElement, html, css } from "lit";
 import { map } from "lit/directives/map.js";
-import { sharedStyles } from "../shared/styles";
-import type { RuntimeState, Theme } from "./chrome";
+import { sharedStyles } from "../shared/styles.ts";
+import type { RuntimeState, Theme } from "./chrome.ts";
 import caslLogo from "./casl-logo.png";
 
 const SERVICE_WORKER_STATUS = {

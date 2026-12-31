@@ -1,16 +1,16 @@
 import type { AnyAbility } from "@casl/ability";
 import { LitElement, css, html, nothing } from "lit";
-import type { RequestDraft } from "../services/client";
-import type { AbilityDefinition, EntitySchema, Scenario } from "../../app/domain";
-import { panelStyles, sharedStyles } from "../shared/styles";
-import "./permission-source";
-import "./resolved-rules";
-import { type ConfirmationView } from "./confirmation-dialog";
-import "./confirmation-dialog";
-import { AuthorizationDrafts } from "./authorization-drafts";
-import type { Theme } from "./chrome";
-import type { TypeScriptValidation } from "./monaco-setup";
-import "./scenario-picker";
+import type { RequestDraft } from "../services/client.ts";
+import type { AbilityDefinition, EntitySchema, Scenario } from "../../app/domain.ts";
+import { panelStyles, sharedStyles } from "../shared/styles.ts";
+import "./permission-source.ts";
+import "./resolved-rules.ts";
+import { type ConfirmationView } from "./confirmation-dialog.ts";
+import "./confirmation-dialog.ts";
+import { AuthorizationDrafts } from "./authorization-drafts.ts";
+import type { Theme } from "./chrome.ts";
+import type { TypeScriptValidation } from "./monaco-setup.ts";
+import "./scenario-picker.ts";
 
 export interface AuthorizationEditorView extends EntitySchema {
   active: boolean;

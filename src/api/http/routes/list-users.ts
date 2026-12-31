@@ -1,7 +1,7 @@
-import type { UseSession } from "../bindSession";
-import type { Api } from "../context";
-import { success } from "../../domain/result";
-import { respondWithResult } from "../responseUtils";
+import type { UseSession } from "../bindSession.ts";
+import type { Api } from "../context.ts";
+import { success } from "../../domain/result.ts";
+import { respondWithResult } from "../responseUtils.ts";
 
 export function registerListUsers(app: Api, use: UseSession) {
   app.get("/users", respondWithResult(c => use(c, async ({ db }) => {

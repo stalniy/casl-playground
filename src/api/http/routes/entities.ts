@@ -1,10 +1,10 @@
 import { z } from "zod";
-import type { EmbeddedEntitySaveInstruction, Row, SaveEntityInstruction } from "../../../app/domain";
-import { success } from "../../domain/result";
-import type { UseAuthorizedSession } from "../bindSession";
-import type { Api, ApiContext } from "../context";
-import { errorResponse, respondWithResult } from "../responseUtils";
-import { body, validate } from "../validation";
+import type { EmbeddedEntitySaveInstruction, Row, SaveEntityInstruction } from "../../../app/domain.ts";
+import { success } from "../../domain/result.ts";
+import type { UseAuthorizedSession } from "../bindSession.ts";
+import type { Api, ApiContext } from "../context.ts";
+import { errorResponse, respondWithResult } from "../responseUtils.ts";
+import { body, validate } from "../validation.ts";
 
 const rowSchema = z.record(z.string(), z.json());
 const draftFields = {

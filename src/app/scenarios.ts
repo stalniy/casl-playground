@@ -1,4 +1,4 @@
-import type { Scenario, ScenarioId } from "./domain";
+import type { Scenario, ScenarioId } from "./domain.ts";
 
 export const scenarios: Scenario[] = [
   {

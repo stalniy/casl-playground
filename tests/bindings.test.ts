@@ -1,13 +1,13 @@
-import { resultValue } from "./result-value";
+import { resultValue } from "./result-value.ts";
 import { createMongoAbility } from "@casl/ability";
 import { describe, expect, it } from "vitest";
-import { parseTableMetadata } from "../src/api/domain/parseTableMetadata";
-import { createPostgresDb } from "./postgres-db";
-import { EntityAuthorizationService } from "../src/api/app/services/EntityAuthorizationService";
-import { EntityService } from "../src/api/app/services/EntityService";
-import { createEntitySchemaService } from "./entity-schema-service";
-import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
-import type { EntityTypeMetadata, SaveEntityInstruction } from "../src/app/domain";
+import { parseTableMetadata } from "../src/api/domain/parseTableMetadata.ts";
+import { createPostgresDb } from "./postgres-db.ts";
+import { EntityAuthorizationService } from "../src/api/app/services/EntityAuthorizationService.ts";
+import { EntityService } from "../src/api/app/services/EntityService.ts";
+import { createEntitySchemaService } from "./entity-schema-service.ts";
+import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds.ts";
+import type { EntityTypeMetadata, SaveEntityInstruction } from "../src/app/domain.ts";
 
 describe("Field bindings", () => {
   function entity(comment: string): EntityTypeMetadata {

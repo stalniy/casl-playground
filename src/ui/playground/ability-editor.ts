@@ -1,6 +1,6 @@
-import { MonacoEditor } from "./monaco-editor";
-import { abilityTypes } from "./ability-types";
-import type { EntitySchema, EntityTypeMetadata, ScenarioId } from "../../app/domain";
+import { MonacoEditor } from "./monaco-editor.ts";
+import { abilityTypes } from "./ability-types.ts";
+import type { EntitySchema, EntityTypeMetadata, ScenarioId } from "../../app/domain.ts";
 
 export class AbilityEditor extends MonacoEditor {
   static properties = {

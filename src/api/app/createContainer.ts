@@ -1,10 +1,10 @@
-import type { DbAdapter } from "../infra/db/createDbAdapter";
-import type { SessionStore } from "../infra/SessionStore";
-import { EntitySchemaService } from "./services/EntitySchemaService";
-import { EntityService } from "./services/EntityService";
-import { PolicyService } from "./services/PolicyService";
-import type { SessionStoreValues } from "./SessionStoreValues";
-import type { ExecutionTrace } from "./trace";
+import type { DbAdapter } from "../infra/db/createDbAdapter.ts";
+import type { SessionStore } from "../infra/SessionStore.ts";
+import { EntitySchemaService } from "./services/EntitySchemaService.ts";
+import { EntityService } from "./services/EntityService.ts";
+import { PolicyService } from "./services/PolicyService.ts";
+import type { SessionStoreValues } from "./SessionStoreValues.ts";
+import type { ExecutionTrace } from "./trace.ts";
 
 export function createContainer({ db, store, trace }: {
   db: DbAdapter;

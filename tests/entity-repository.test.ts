@@ -1,20 +1,20 @@
-import { resultValue } from "./result-value";
+import { resultValue } from "./result-value.ts";
 import { createMongoAbility } from "@casl/ability";
 import { describe, expect, it, vi } from "vitest";
-import { createPostgresDb } from "./postgres-db";
-import { quote } from "../src/api/infra/db/quote";
+import { createPostgresDb } from "./postgres-db.ts";
+import { quote } from "../src/api/infra/db/quote.ts";
 import {
   EntityRepository,
   type EntityPredicate,
-} from "../src/api/infra/repositories/EntityRepository";
-import { EntitySchemaRepository } from "../src/api/infra/repositories/EntitySchemaRepository";
-import type { ExecutionTrace } from "../src/api/app/trace";
-import { EntityAuthorizationService } from "../src/api/app/services/EntityAuthorizationService";
-import { EntityService } from "../src/api/app/services/EntityService";
-import { createEntitySchemaService } from "./entity-schema-service";
-import type { SaveEntityInstruction } from "../src/app/domain";
-import type { DbAdapter } from "../src/api/infra/db/createDbAdapter";
-import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
+} from "../src/api/infra/repositories/EntityRepository.ts";
+import { EntitySchemaRepository } from "../src/api/infra/repositories/EntitySchemaRepository.ts";
+import type { ExecutionTrace } from "../src/api/app/trace.ts";
+import { EntityAuthorizationService } from "../src/api/app/services/EntityAuthorizationService.ts";
+import { EntityService } from "../src/api/app/services/EntityService.ts";
+import { createEntitySchemaService } from "./entity-schema-service.ts";
+import type { SaveEntityInstruction } from "../src/app/domain.ts";
+import type { DbAdapter } from "../src/api/infra/db/createDbAdapter.ts";
+import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds.ts";
 
 const tenantIs = (tenant: string): EntityPredicate => (alias, offset) => ({
   sql: `${quote(alias)}.tenant = $${offset + 1}`,

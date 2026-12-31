@@ -1,4 +1,4 @@
-import type { Identity } from "../../../app/domain";
+import type { Identity } from "../../../app/domain.ts";
 
 const identities: Identity[] = [
   { id: "alice", name: "Alice Morgan", role: "projectAdmin", tenantId: "tenant-1" },

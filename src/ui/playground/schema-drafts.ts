@@ -1,7 +1,7 @@
-import { readResponse, type RequestDraft } from "../services/client";
-import { json } from "../shared/json";
-import type { SchemaSeedsView } from "./schema-seeds";
-import type { Theme } from "./chrome";
+import { readResponse, type RequestDraft } from "../services/client.ts";
+import { json } from "../shared/json.ts";
+import type { SchemaSeedsView } from "./schema-seeds.ts";
+import type { Theme } from "./chrome.ts";
 
 type Draft = {
   sql: string;

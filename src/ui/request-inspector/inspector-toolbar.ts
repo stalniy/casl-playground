@@ -1,5 +1,5 @@
 import { html } from "lit";
-import { docsLink } from "../shared/docs-link";
+import { docsLink } from "../shared/docs-link.ts";
 
 interface InspectorToolbarView {
   hasTraces: boolean;

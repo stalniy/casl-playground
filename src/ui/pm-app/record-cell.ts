@@ -1,9 +1,9 @@
 import { html, nothing } from "lit";
-import type { EntityTypeMetadata, ForeignKey, Row } from "../../app/domain";
-import { recordTitle } from "./record-title";
-import { matchesReference } from "./references";
-import { routeKey } from "./record-route";
-import type { Can } from "./permissions";
+import type { EntityTypeMetadata, ForeignKey, Row } from "../../app/domain.ts";
+import { recordTitle } from "./record-title.ts";
+import { matchesReference } from "./references.ts";
+import { routeKey } from "./record-route.ts";
+import type { Can } from "./permissions.ts";
 
 interface RecordCellView {
   entities: EntityTypeMetadata[];

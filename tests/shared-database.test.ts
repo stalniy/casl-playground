@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { createApi } from "../src/api/createApi";
-import { persistentSessions } from "./persistent-sessions";
-import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
-import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
-import type { ScenarioId } from "../src/app/domain";
-import { findScenario, getDefaultAbilitySource as defaultAbilitySource, scenarios } from "../src/app/scenarios";
-import { compileAbilitySource } from "../src/api/app/compileAbilitySource";
+import { createApi } from "../src/api/createApi.ts";
+import { persistentSessions } from "./persistent-sessions.ts";
+import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema.ts";
+import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds.ts";
+import type { ScenarioId } from "../src/app/domain.ts";
+import { findScenario, getDefaultAbilitySource as defaultAbilitySource, scenarios } from "../src/app/scenarios.ts";
+import { compileAbilitySource } from "../src/api/app/compileAbilitySource.ts";
 
 const policy = (rules: string) => `import { AbilityBuilder, createMongoAbility } from '@casl/ability';
 export function defineAbility(user) {

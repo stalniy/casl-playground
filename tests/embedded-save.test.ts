@@ -1,16 +1,16 @@
-import { resultValue } from "./result-value";
+import { resultValue } from "./result-value.ts";
 import { AbilityBuilder, createMongoAbility } from "@casl/ability";
 import { describe, expect, it } from "vitest";
-import { createEntitySchemaService } from "./entity-schema-service";
-import { createPostgresDb } from "./postgres-db";
-import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
-import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
-import { EntityService } from "../src/api/app/services/EntityService";
-import { EntityAuthorizationService } from "../src/api/app/services/EntityAuthorizationService";
-import type { CreateEntityInstruction, EmbeddedEntitySaveInstruction, Identity, SaveEntityInstruction } from "../src/app/domain";
-import type { ExecutionTrace } from "../src/api/app/trace";
-import { fieldName, RecordForm } from "../src/ui/pm-app/record-form";
-import type { EntitySchemaSeeds } from "../src/api/infra/repositories/EntitySchemaRepository";
+import { createEntitySchemaService } from "./entity-schema-service.ts";
+import { createPostgresDb } from "./postgres-db.ts";
+import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema.ts";
+import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds.ts";
+import { EntityService } from "../src/api/app/services/EntityService.ts";
+import { EntityAuthorizationService } from "../src/api/app/services/EntityAuthorizationService.ts";
+import type { CreateEntityInstruction, EmbeddedEntitySaveInstruction, Identity, SaveEntityInstruction } from "../src/app/domain.ts";
+import type { ExecutionTrace } from "../src/api/app/trace.ts";
+import { fieldName, RecordForm } from "../src/ui/pm-app/record-form.ts";
+import type { EntitySchemaSeeds } from "../src/api/infra/repositories/EntitySchemaRepository.ts";
 
 describe("Embedded save", () => {
   it("reads and evaluates each note relationship through its own alias", async () => {

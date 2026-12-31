@@ -1,10 +1,10 @@
-import { resultValue } from "./result-value";
+import { resultValue } from "./result-value.ts";
 import { describe, expect, it, vi } from "vitest";
-import { PolicyService, type PolicyStoreValues } from "../src/api/app/services/PolicyService";
-import { getDefaultAbilitySource as defaultAbilitySource } from "../src/app/scenarios";
-import { SessionStore } from "../src/api/infra/SessionStore";
-import type { DbAdapter } from "../src/api/infra/db/createDbAdapter";
-import { PolicyRepository } from "../src/api/infra/repositories/PolicyRepository";
+import { PolicyService, type PolicyStoreValues } from "../src/api/app/services/PolicyService.ts";
+import { getDefaultAbilitySource as defaultAbilitySource } from "../src/app/scenarios.ts";
+import { SessionStore } from "../src/api/infra/SessionStore.ts";
+import type { DbAdapter } from "../src/api/infra/db/createDbAdapter.ts";
+import { PolicyRepository } from "../src/api/infra/repositories/PolicyRepository.ts";
 
 type EmptyQuery = (...args: Parameters<DbAdapter["query"]>) => Promise<{
   rows: never[];

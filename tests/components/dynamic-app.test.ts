@@ -2,9 +2,9 @@ import { createMongoAbility } from "@casl/ability";
 import { html } from "lit";
 import { describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-lit/pure";
-import type { EntityTypeMetadata, ForeignKey, Row } from "../../src/app/domain";
-import { DynamicApp, type DynamicView } from "../../src/ui/pm-app/dynamic-app";
-import { indexAggregateRecords, loadTabRecords } from "../../src/ui/pm-app/references";
+import type { EntityTypeMetadata, ForeignKey, Row } from "../../src/app/domain.ts";
+import { DynamicApp, type DynamicView } from "../../src/ui/pm-app/dynamic-app.ts";
+import { indexAggregateRecords, loadTabRecords } from "../../src/ui/pm-app/references.ts";
 
 function entity(name: string, table: string, fields: string[], key = ["id"]): EntityTypeMetadata {
   return {

@@ -1,13 +1,13 @@
-import { resultValue } from "./result-value";
+import { resultValue } from "./result-value.ts";
 import { AbilityBuilder, createMongoAbility } from "@casl/ability";
 import { describe, expect, it } from "vitest";
-import type { EmbeddedEntitySaveInstruction, Row, ScenarioId } from "../src/app/domain";
-import { DEFAULT_READONLY_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
-import { EntityService } from "../src/api/app/services/EntityService";
-import { EntityAuthorizationService } from "../src/api/app/services/EntityAuthorizationService";
-import { createEntitySchemaService } from "./entity-schema-service";
-import type { ExecutionTrace } from "../src/api/app/trace";
-import { openTestDatabase } from "./postgres-db";
+import type { EmbeddedEntitySaveInstruction, Row, ScenarioId } from "../src/app/domain.ts";
+import { DEFAULT_READONLY_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema.ts";
+import { EntityService } from "../src/api/app/services/EntityService.ts";
+import { EntityAuthorizationService } from "../src/api/app/services/EntityAuthorizationService.ts";
+import { createEntitySchemaService } from "./entity-schema-service.ts";
+import type { ExecutionTrace } from "../src/api/app/trace.ts";
+import { openTestDatabase } from "./postgres-db.ts";
 
 describe(EntityService.name, () => {
   const permissions = (update: boolean, remove: boolean) => ({

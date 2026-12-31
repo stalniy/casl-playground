@@ -1,7 +1,7 @@
 import { includes } from "@serenity-js/assertions";
 import { Interaction, Task, Wait } from "@serenity-js/core";
 import { ExecuteScript, Navigate } from "@serenity-js/web";
-import { browserState, nativePage } from "./browser";
+import { browserState, nativePage } from "./browser.ts";
 
 export const addIndependentPlayground = () =>
   Task.where(

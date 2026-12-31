@@ -1,7 +1,7 @@
-import { resultValue } from "./result-value";
+import { resultValue } from "./result-value.ts";
 import { describe, expect, it } from "vitest";
-import { parseTableMetadata } from "../src/api/domain/parseTableMetadata";
-import type { EntityTypeMetadata } from "../src/app/domain";
+import { parseTableMetadata } from "../src/api/domain/parseTableMetadata.ts";
+import type { EntityTypeMetadata } from "../src/app/domain.ts";
 
 describe(parseTableMetadata.name, () => {
   it("resolves distinct constraints on the same table and honors SQL identifier case and escapes", () => {

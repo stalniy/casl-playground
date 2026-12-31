@@ -1,14 +1,14 @@
-import { resultValue } from "./result-value";
+import { resultValue } from "./result-value.ts";
 import { describe, expect, it } from "vitest";
-import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
-import { generateSeeds } from "../src/api/domain/seeds/generateSeeds";
-import { recordKey } from "../src/utils";
-import { SessionService } from "../src/api/app/services/SessionService";
-import { EntitySchemaRepository } from "../src/api/infra/repositories/EntitySchemaRepository";
-import { createEntitySchemaService } from "./entity-schema-service";
-import { createPostgresDb, openTestDatabase } from "./postgres-db";
-import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
-import { recordTitle } from "../src/ui/pm-app/record-title";
+import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds.ts";
+import { generateSeeds } from "../src/api/domain/seeds/generateSeeds.ts";
+import { recordKey } from "../src/utils.ts";
+import { SessionService } from "../src/api/app/services/SessionService.ts";
+import { EntitySchemaRepository } from "../src/api/infra/repositories/EntitySchemaRepository.ts";
+import { createEntitySchemaService } from "./entity-schema-service.ts";
+import { createPostgresDb, openTestDatabase } from "./postgres-db.ts";
+import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema.ts";
+import { recordTitle } from "../src/ui/pm-app/record-title.ts";
 
 describe("Dynamic entity schema", () => {
   const custom = `CREATE TABLE teams (code TEXT PRIMARY KEY, name TEXT NOT NULL);

@@ -1,12 +1,12 @@
-import { resultValue } from "./result-value";
+import { resultValue } from "./result-value.ts";
 import { describe, expect, it } from "vitest";
-import { createApi } from "../src/api/createApi";
-import { persistentSessions } from "./persistent-sessions";
-import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
-import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
-import { EntitySchemaRepository } from "../src/api/infra/repositories/EntitySchemaRepository";
-import type { EntitySchema } from "../src/app/domain";
-import { openTestDatabase } from "./postgres-db";
+import { createApi } from "../src/api/createApi.ts";
+import { persistentSessions } from "./persistent-sessions.ts";
+import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema.ts";
+import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds.ts";
+import { EntitySchemaRepository } from "../src/api/infra/repositories/EntitySchemaRepository.ts";
+import type { EntitySchema } from "../src/app/domain.ts";
+import { openTestDatabase } from "./postgres-db.ts";
 
 describe("Embedding entity schema API", () => {
   it("validates declarations without replacing data and preserves comments through reload, export, and reset", async () => {

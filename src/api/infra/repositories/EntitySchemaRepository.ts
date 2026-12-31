@@ -1,20 +1,20 @@
 import { protocol } from "@electric-sql/pglite";
-import type { DbAdapter } from "../db/createDbAdapter";
-import { describeColumn, type PostgresColumn } from "../db/describeColumn";
-import { quote } from "../db/quote";
-import { DATABASE_INPUT_ERRORS, invalidDatabaseInput } from "../db/invalidDatabaseInput";
-import { DEFAULT_READONLY_SCHEMA_SQL } from "../seeds/defaultEntitySchema";
-import type { ForeignKey } from "../../../app/domain";
-import { scenarios } from "../../../app/scenarios";
+import type { DbAdapter } from "../db/createDbAdapter.ts";
+import { describeColumn, type PostgresColumn } from "../db/describeColumn.ts";
+import { quote } from "../db/quote.ts";
+import { DATABASE_INPUT_ERRORS, invalidDatabaseInput } from "../db/invalidDatabaseInput.ts";
+import { DEFAULT_READONLY_SCHEMA_SQL } from "../seeds/defaultEntitySchema.ts";
+import type { ForeignKey } from "../../../app/domain.ts";
+import { scenarios } from "../../../app/scenarios.ts";
 
-import { parseTableMetadata } from "../../domain/parseTableMetadata";
+import { parseTableMetadata } from "../../domain/parseTableMetadata.ts";
 import {
   EntitySchema,
   type LoadedEntityTypeMetadata,
   validatePlaygroundEntityTypes,
   validateSoleIdPrimaryKeyDefault,
-} from "../../domain/EntitySchema";
-import { failure, success, type Result, type DomainError } from "../../domain/result";
+} from "../../domain/EntitySchema.ts";
+import { failure, success, type Result, type DomainError } from "../../domain/result.ts";
 
 export type EntitySchemaSeeds = Record<string, Record<string, unknown>[]>;
 

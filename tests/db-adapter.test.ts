@@ -1,9 +1,9 @@
 import { describe, expect, expectTypeOf, it, vi } from "vitest";
-import type { ExecutionTrace } from "../src/api/app/trace";
-import { failure, success } from "../src/api/domain/result";
-import { createDbAdapter } from "../src/api/infra/db/createDbAdapter";
-import * as usersModule from "../src/api/infra/repositories/UserRepository";
-import { openTestDatabase } from "./postgres-db";
+import type { ExecutionTrace } from "../src/api/app/trace.ts";
+import { failure, success } from "../src/api/domain/result.ts";
+import { createDbAdapter } from "../src/api/infra/db/createDbAdapter.ts";
+import * as usersModule from "../src/api/infra/repositories/UserRepository.ts";
+import { openTestDatabase } from "./postgres-db.ts";
 
 describe(createDbAdapter.name, () => {
   it("uses fixed repository keys and caches each repository on its adapter", async () => {

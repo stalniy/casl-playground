@@ -1,5 +1,5 @@
-import type { ScenarioId } from "../../../app/domain";
-import type { DbAdapter } from "../db/createDbAdapter";
+import type { ScenarioId } from "../../../app/domain.ts";
+import type { DbAdapter } from "../db/createDbAdapter.ts";
 
 export class PolicyRepository {
   readonly #db: Pick<DbAdapter, "query">;

@@ -1,5 +1,5 @@
-import type { ApiContext } from "./context";
-import type { DomainError, Result } from "../domain/result";
+import type { ApiContext } from "./context.ts";
+import type { DomainError, Result } from "../domain/result.ts";
 
 export function errorResponse(c: ApiContext, error: DomainError) {
   const status = { "invalid": 400, "denied": 403, "not-found": 404 } as const;

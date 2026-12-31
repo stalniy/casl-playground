@@ -2,9 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 import {
   validatePlaygroundEntityTypes,
   validateSoleIdPrimaryKeyDefault,
-} from "../src/api/domain/EntitySchema";
-import { failure, success } from "../src/api/domain/result";
-import type { EntityTypeMetadata } from "../src/app/domain";
+} from "../src/api/domain/EntitySchema.ts";
+import { failure, success } from "../src/api/domain/result.ts";
+import type { EntityTypeMetadata } from "../src/app/domain.ts";
 
 describe(validatePlaygroundEntityTypes.name, () => {
   it("rejects tables with the same resolved entity name", () => {

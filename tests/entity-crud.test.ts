@@ -1,12 +1,12 @@
-import { resultValue } from "./result-value";
+import { resultValue } from "./result-value.ts";
 import { AbilityBuilder, createMongoAbility } from "@casl/ability";
 import { describe, expect, it } from "vitest";
-import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
-import { createEntitySchemaService } from "./entity-schema-service";
-import { createPostgresDb } from "./postgres-db";
-import { EntityService } from "../src/api/app/services/EntityService";
-import { EntityAuthorizationService } from "../src/api/app/services/EntityAuthorizationService";
-import type { ExecutionTrace } from "../src/api/app/trace";
+import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds.ts";
+import { createEntitySchemaService } from "./entity-schema-service.ts";
+import { createPostgresDb } from "./postgres-db.ts";
+import { EntityService } from "../src/api/app/services/EntityService.ts";
+import { EntityAuthorizationService } from "../src/api/app/services/EntityAuthorizationService.ts";
+import type { ExecutionTrace } from "../src/api/app/trace.ts";
 
 describe("Entity CRUD", () => {
   const schema = `CREATE TABLE parents (id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text, name TEXT);

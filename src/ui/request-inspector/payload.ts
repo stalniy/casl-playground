@@ -1,7 +1,7 @@
 import { html } from "lit";
-import type { HttpTrace } from "../../app/protocol";
-import { highlighted } from "../shared/code";
-import { json } from "../shared/json";
+import type { HttpTrace } from "../../app/protocol.ts";
+import { highlighted } from "../shared/code.ts";
+import { json } from "../shared/json.ts";
 
 export function payload(value: string | null) {
   if (value === null || value === "") return "—";

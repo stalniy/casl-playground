@@ -1,5 +1,5 @@
 import { type RawRuleOf, subject, type AnyAbility } from "@casl/ability";
-import type { Action, ResourceType, ScenarioId } from "./domain";
+import type { Action, ResourceType, ScenarioId } from "./domain.ts";
 
 export function ruleTarget(scenario: ScenarioId, action: Action, type: ResourceType) {
   if (scenario !== "claims") return { action, type };

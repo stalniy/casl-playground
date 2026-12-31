@@ -19,6 +19,20 @@ const htmlAttributeLayout = ['error', {
 export default defineConfig(
   { ignores: ['dist', 'test-results', 'playwright-report', '.agents', "node_modules", "coverage"] },
   {
+    files: ['**/*.{js,mjs,cjs,ts}'],
+    plugins: { 'import-x': importX },
+    settings: {
+      "import-x/resolver": {
+        node: {
+          extensions: [".mjs", ".js", ".cjs", ".ts", ".d.ts", ".json"],
+        },
+      },
+    },
+    rules: {
+      'import-x/extensions': ['error', 'ignorePackages', { checkTypeImports: true, fix: true }],
+    },
+  },
+  {
     files: ['**/*.ts'],
     extends: [
       js.configs.recommended,
@@ -33,17 +47,11 @@ export default defineConfig(
     ],
     plugins: {
       'no-comments': noComments,
-      'import-x': importX,
       '@stylistic': stylistic,
     },
     settings: {
       "import-x/parsers": {
         "@typescript-eslint/parser": [".ts", ".tsx", ".d.ts"],
-      },
-      "import-x/resolver": {
-        node: {
-          extensions: [".mjs", ".js", ".ts", ".d.ts", ".json"],
-        },
       },
       "import-x/extensions": [".js", ".mjs", ".jsx", ".ts", ".tsx", ".d.ts"],
       "import-x/ignore": ["node_modules/@electric-sql/"],

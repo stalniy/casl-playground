@@ -1,9 +1,9 @@
 import { expect } from "@playwright/test";
 import { Ensure, equals, includes } from "@serenity-js/assertions";
-import { test } from "./screenplay/test";
-import { apiRequest } from "./screenplay/api";
-import { stopServiceWorker } from "./screenplay/browser";
-import { playground } from "./screenplay/playground.serenity";
+import { test } from "./screenplay/test.ts";
+import { apiRequest } from "./screenplay/api.ts";
+import { stopServiceWorker } from "./screenplay/browser.ts";
+import { playground } from "./screenplay/playground.serenity.ts";
 
 test("downloads the active PostgreSQL dump from the worker", async ({ actor }) => {
   await actor.attemptsTo(playground.open());

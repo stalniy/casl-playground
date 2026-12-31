@@ -1,7 +1,7 @@
 import { LitElement, html, css, nothing } from "lit";
 import { map } from "lit/directives/map.js";
-import type { Identity } from "../../app/domain";
-import { sharedStyles } from "../shared/styles";
+import type { Identity } from "../../app/domain.ts";
+import { sharedStyles } from "../shared/styles.ts";
 
 export class IdentitySelector extends LitElement {
   static styles = [sharedStyles, css`

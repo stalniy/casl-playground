@@ -1,15 +1,15 @@
-import "../../src/ui/serviceWorker/lockdown";
+import "../../src/ui/serviceWorker/lockdown.ts";
 import { IdbFs } from "@electric-sql/pglite";
 import { describe, expect, it, vi } from "vitest";
-import { openDatabase } from "../../src/api/infra/db/createDbAdapter";
-import { SessionService } from "../../src/api/app/services/SessionService";
-import { createApi } from "../../src/api/createApi";
-import { defaultSeeds } from "../../src/api/infra/seeds/defaultSeeds";
-import { DEFAULT_SCHEMA_SQL } from "../../src/api/infra/seeds/defaultEntitySchema";
-import { resultValue } from "../result-value";
-import { createEntitySchemaService } from "../entity-schema-service";
-import { persistenceHeader } from "../../src/app/protocol";
-import { success } from "../../src/api/domain/result";
+import { openDatabase } from "../../src/api/infra/db/createDbAdapter.ts";
+import { SessionService } from "../../src/api/app/services/SessionService.ts";
+import { createApi } from "../../src/api/createApi.ts";
+import { defaultSeeds } from "../../src/api/infra/seeds/defaultSeeds.ts";
+import { DEFAULT_SCHEMA_SQL } from "../../src/api/infra/seeds/defaultEntitySchema.ts";
+import { resultValue } from "../result-value.ts";
+import { createEntitySchemaService } from "../entity-schema-service.ts";
+import { persistenceHeader } from "../../src/app/protocol.ts";
+import { success } from "../../src/api/domain/result.ts";
 
 async function name(sessions: SessionService, session: string) {
   const { rows } = resultValue(await sessions.useResult(session, async ({ db }) =>

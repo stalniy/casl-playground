@@ -12,8 +12,8 @@ import {
   Text,
   isVisible,
 } from "@serenity-js/web";
-import { browserState, elementState, nativePage } from "./browser";
-import * as scripts from "./editor-scripts";
+import { browserState, elementState, nativePage } from "./browser.ts";
+import * as scripts from "./editor-scripts.ts";
 
 type EditorElement = HTMLElement & { value: string };
 

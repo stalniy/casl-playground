@@ -1,9 +1,9 @@
 import { LitElement, html, css, nothing } from "lit";
 import { map } from "lit/directives/map.js";
-import { sharedStyles } from "../shared/styles";
-import type { ScenarioId, Scenario } from "../../app/domain";
-import { scenarios } from "../../app/scenarios";
-import { docsLinkStyles, scenarioDocsLink } from "../shared/docs-link";
+import { sharedStyles } from "../shared/styles.ts";
+import type { ScenarioId, Scenario } from "../../app/domain.ts";
+import { scenarios } from "../../app/scenarios.ts";
+import { docsLinkStyles, scenarioDocsLink } from "../shared/docs-link.ts";
 
 export class ScenarioPicker extends LitElement {
   static properties = {
