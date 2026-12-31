@@ -73,7 +73,7 @@ export class SessionActions extends LitElement {
 
   async #reset() {
     const view = this.view!;
-    if (!view.ready || this.busy || view.blocked) return;
+    if (this.busy || view.blocked) return;
     const op = Symbol();
     this.#operation = op;
     this._error = "";
@@ -121,7 +121,6 @@ export class SessionActions extends LitElement {
         <button
           class="btn"
           aria-haspopup="dialog"
-          ?disabled=${!ready}
           @click=${this.#openReset}
         >Reset session</button>
         <button
@@ -135,7 +134,7 @@ export class SessionActions extends LitElement {
         title: "Reset session?",
         description: "Restore the default schema, seed data, and policies for this session.",
         label: "Confirm reset",
-        ready,
+        ready: true,
         busy: this.busy,
         error: this._error,
         confirm: () => this.#reset(),
