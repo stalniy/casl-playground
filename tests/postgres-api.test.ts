@@ -83,6 +83,36 @@ describe("PostgreSQL API", () => {
     });
   });
 
+  it("returns normalized column types without server-only column details", async () => {
+    await using fixture = setup(new SessionService(openTestDatabase));
+    const request = schemaRequests(fixture.sessions);
+    const sql = `
+      CREATE TYPE priority AS ENUM ('normal', 'urgent');
+      CREATE TABLE samples (
+        code integer PRIMARY KEY,
+        level priority,
+        history priority[],
+        label text CHECK (label IN ('one', 'two'))
+      );
+    `;
+    const applied = await request("/entity-schema", "PUT", { sql, seeds: { users: defaultSeeds.users } });
+    expect(applied.status, await applied.clone().text()).toBe(200);
+
+    const schema = await (await request("/entity-schema")).json() as { entities: EntityTypeMetadata[] };
+    const columns = schema.entities.find(entity => entity.table === "samples")!.columns;
+    expect(columns.map(column => [column.name, column.type])).toEqual([
+      ["code", { kind: "integer", bits: 32 }],
+      ["level", { kind: "enum", values: ["normal", "urgent"] }],
+      ["history", { kind: "array", element: { kind: "enum", values: ["normal", "urgent"] } }],
+      ["label", { kind: "text" }],
+    ]);
+    for (const column of columns) {
+      expect(column).not.toHaveProperty("postgresType");
+      expect(column).not.toHaveProperty("seedChoices");
+      expect(column).not.toHaveProperty("enumValues");
+    }
+  });
+
   it.each([
     ["POST", "/entity-schema/validate", `CREATE SCHEMA "casl-playground";`],
     ["PUT", "/entity-schema", `CREATE SCHEMA IF NOT EXISTS "casl-playground";`],
@@ -448,11 +478,11 @@ describe("PostgreSQL API", () => {
   it("filters single embedded records and preserves readable null embeddings", async () => {
     const column = (name: string) => ({
       name,
-      type: "text",
+      type: { kind: "text" as const },
+      postgresType: "text",
       notNull: false,
       primaryKey: 0,
       defaultValue: null,
-      enumValues: null,
     });
     const projectId = column("id");
     const userId = column("id");
@@ -473,7 +503,7 @@ describe("PostgreSQL API", () => {
         columns: [userId, userName],
         foreignKeys: [{ id: 1, name: "users_project_fkey", columns: ["id"], target: "projects", targetSchema: "public", targetColumns: ["id"], unique: true }],
       },
-    ], new Map([projectId, userId, userName].map(field => [field, { type: { kind: "text" } }])));
+    ]);
     const permissions = (ownerReadable: boolean) => ({
       read: {
         allowed: true,

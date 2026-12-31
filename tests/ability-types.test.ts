@@ -9,7 +9,7 @@ import { createPostgresDb } from "./postgres-db";
 import { DEFAULT_SCHEMA_SQL } from "../src/api/infra/seeds/defaultEntitySchema";
 import { defaultSeeds } from "../src/api/infra/seeds/defaultSeeds";
 import { EntitySchemaRepository } from "../src/api/infra/repositories/EntitySchemaRepository";
-import type { EntitySchema } from "../src/app/domain";
+import type { ColumnType, EntitySchema } from "../src/app/domain";
 import { scenarios } from "../src/app/scenarios";
 
 function check(source: string, declarations: string) {
@@ -88,29 +88,36 @@ type ShortName = Project['memberships'];`;
 
   it("represents nullable fields, enums, numbers, booleans and quoted field names", () => {
     const project = schema.entities.find(entity => entity.name === "Project")!;
-    const extra = (name: string, type: string, notNull: boolean) => ({
+    const extra = (name: string, type: ColumnType, notNull: boolean) => ({
       name,
       type,
       notNull,
       primaryKey: 0,
       defaultValue: null,
-      enumValues: null,
     });
     const updated = schema.entities.map(entity => entity === project
       ? {
           ...entity,
-          columns: [...entity.columns, extra("budget", "numeric(10,2)", true), extra("is-public", "boolean", false)],
+          columns: [
+            ...entity.columns,
+            extra("budget", { kind: "decimal", precision: 10, scale: 2 }, true),
+            extra("is-public", { kind: "boolean" }, false),
+            extra("scores", { kind: "array", element: { kind: "integer", bits: 32 } }, true),
+          ],
         }
       : entity);
     const source = `import type { Project } from './schema';
 const budget: Project['budget'] = 10;
 const publicFlag: Project['is-public'] = null;
 const active: Project['is-public'] = true;
+const scores: Project['scores'] = [1, 2];
 const status: Project['status'] = 'active';`;
     expect(check(source, abilityTypes({ ...schema, entities: updated }, "abac"))).toEqual([]);
     expect(check(source.replace("= 10", "= 'ten'"), abilityTypes({ ...schema, entities: updated }, "abac")))
       .not.toEqual([]);
     expect(check(source.replace("'active'", "'unknown'"), abilityTypes({ ...schema, entities: updated }, "abac")))
+      .not.toEqual([]);
+    expect(check(source.replace("[1, 2]", "['one']"), abilityTypes({ ...schema, entities: updated }, "abac")))
       .not.toEqual([]);
   });
 });

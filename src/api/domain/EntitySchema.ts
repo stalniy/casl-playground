@@ -1,8 +1,8 @@
-import type { ColumnDetails, ColumnType } from "./ColumnType";
 import { failure, success, type DomainError, type Result } from "./result";
 import { z } from "zod";
 import type {
   Column,
+  ColumnType,
   EmbeddedEntitySaveInstruction,
   EntityTypeMetadata,
   ForeignKey,
@@ -12,6 +12,9 @@ import type {
 } from "../../app/domain";
 
 export type { EntityType };
+
+export type LoadedColumn = Column & { postgresType: string; seedChoices?: string[] };
+export type LoadedEntityTypeMetadata = Omit<EntityTypeMetadata, "columns"> & { columns: LoadedColumn[] };
 
 export interface Entity<T extends Row = Row> {
   type: EntityType;
@@ -27,29 +30,17 @@ type EmbeddedType = {
 };
 
 export class EntitySchema {
-  readonly #metadata: EntityTypeMetadata[];
+  readonly #metadata: LoadedEntityTypeMetadata[];
   readonly #embeddedEntityTypes: Set<string>;
-  readonly #entityTypes = new WeakMap<EntityTypeMetadata, EntityType>();
+  readonly #entityTypes = new WeakMap<LoadedEntityTypeMetadata, EntityType>();
   #incomingForeignKeysByTable?: Map<string, IncomingForeignKey[]>;
 
-  readonly #columnDetailsByColumn: ReadonlyMap<Column, ColumnDetails>;
-
-  constructor(
-    metadata: EntityTypeMetadata[],
-    columnDetailsByColumn: ReadonlyMap<Column, ColumnDetails> = new Map(),
-  ) {
+  constructor(metadata: LoadedEntityTypeMetadata[]) {
     this.#metadata = metadata;
-    this.#columnDetailsByColumn = columnDetailsByColumn;
     this.#embeddedEntityTypes = new Set(metadata.flatMap((entityType) => {
       if (!entityType.embeddings) return [];
       return entityType.embeddings.map(type => type.entityTypeName);
     }));
-  }
-
-  columnDetails(column: Column): ColumnDetails {
-    const details = this.#columnDetailsByColumn.get(column);
-    if (!details) throw new Error(`Missing type information for column "${column.name}".`);
-    return details;
   }
 
   getEntityType(name: string): EntityType | null {
@@ -58,7 +49,7 @@ export class EntitySchema {
     return metadata ? this.#getOrCreateType(metadata) : null;
   }
 
-  #getOrCreateType(metadata: EntityTypeMetadata): EntityType {
+  #getOrCreateType(metadata: LoadedEntityTypeMetadata): EntityType {
     let entityType = this.#entityTypes.get(metadata);
     if (!entityType) {
       entityType = new EntityType(metadata, this);
@@ -98,26 +89,31 @@ export class EntitySchema {
   }
 
   toJSON() {
+    const entities = this.#metadata.map(entity => ({
+      ...entity,
+      columns: entity.columns.map(({ name, type, notNull, primaryKey, defaultValue }) =>
+        ({ name, type, notNull, primaryKey, defaultValue })),
+    }));
     return {
-      entities: this.#metadata,
-      rootEntityTypes: this.#metadata.filter(type => !this.isEmbeddedEntity(type.name)),
+      entities,
+      rootEntityTypes: entities.filter(type => !this.isEmbeddedEntity(type.name)),
     };
   }
 
-  listEntityTypeMetadata(): readonly Readonly<EntityTypeMetadata>[] {
+  listEntityTypeMetadata(): readonly Readonly<LoadedEntityTypeMetadata>[] {
     return this.#metadata;
   }
 }
 
 class EntityType {
-  readonly metadata: Readonly<EntityTypeMetadata>;
+  readonly metadata: Readonly<LoadedEntityTypeMetadata>;
   readonly name: string;
   readonly #schema: EntitySchema;
   readonly #fieldPaths = new Map<boolean, string[]>();
   readonly #updateSchemas = new Map<boolean, z.ZodObject>();
   #validationSchema?: z.ZodObject;
 
-  constructor(metadata: EntityTypeMetadata, schema: EntitySchema) {
+  constructor(metadata: LoadedEntityTypeMetadata, schema: EntitySchema) {
     this.metadata = metadata;
     this.name = metadata.name;
     this.#schema = schema;
@@ -180,7 +176,7 @@ class EntityType {
     if (this.#validationSchema) return this.#validationSchema;
 
     const fields = Object.fromEntries(this.metadata.columns.map((column) => {
-      const schema = columnSchema(this.#schema.columnDetails(column).type);
+      const schema = columnSchema(column.type);
       return [column.name, (column.notNull ? schema : schema.nullable()).optional()];
     }));
     this.#validationSchema = z.strictObject(fields);

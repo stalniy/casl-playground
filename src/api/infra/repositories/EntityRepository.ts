@@ -108,7 +108,7 @@ export class EntityRepository {
         const name = quote(column.name);
         return fields.includes(column.name)
           ? `"__supplied".${name}`
-          : `(${column.defaultValue ?? "NULL"})::${column.type} AS ${name}`;
+          : `(${column.defaultValue ?? "NULL"})::${column.postgresType} AS ${name}`;
       });
       const { rows } = await this.#db.query<Row>(
         `INSERT INTO ${quote(metadata.table)} (${columns.join(", ")}) `
@@ -440,12 +440,11 @@ function keyWhere(entity: EntityTypeMetadata, key: Row, alias = entity.table, of
   };
 }
 
-const JSON_TYPES = new Set(["json", "jsonb"]);
 function recordJson(metadata: EntityTypeMetadata, data: Row) {
   const values = { ...data };
   for (const column of metadata.columns) {
     const value = values[column.name];
-    if (JSON_TYPES.has(column.type) && typeof value === "string")
+    if (column.type.kind === "json" && typeof value === "string")
       values[column.name] = JSON.parse(value);
   }
   return JSON.stringify(values, (_, value: unknown) => {

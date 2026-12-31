@@ -25,11 +25,10 @@ describe(CaslPlayground.name + " record refresh", () => {
       foreignKeys: [],
       columns: [{
         name: "id",
-        type: "text",
+        type: { kind: "text" },
         notNull: true,
         primaryKey: 1,
         defaultValue: null,
-        enumValues: null,
       }],
     };
     const source = "export function defineAbility() { throw new Error('Evaluation failed'); }";
@@ -109,11 +108,10 @@ describe(CaslPlayground.name + " record refresh", () => {
       foreignKeys: [],
       columns: ["id", "name"].map(name => ({
         name,
-        type: "text",
+        type: { kind: "text" },
         notNull: true,
         primaryKey: name === "id" ? 1 : 0,
         defaultValue: null,
-        enumValues: null,
       })),
     };
     const users = [

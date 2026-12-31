@@ -59,7 +59,7 @@ describe(parseTableMetadata.name, () => {
 
 function entities(comment: string): EntityTypeMetadata[] {
   return [
-    { name: "Parent", table: "parents", comment, key: ["id"], columns: [{ name: "id", type: "text", notNull: true, primaryKey: 1, defaultValue: null, enumValues: null }], foreignKeys: [] },
+    { name: "Parent", table: "parents", comment, key: ["id"], columns: [{ name: "id", type: { kind: "text" }, notNull: true, primaryKey: 1, defaultValue: null }], foreignKeys: [] },
     { name: "Child", table: "children", key: ["id"], columns: [], foreignKeys: [
       { id: 1, name: "first_fk", columns: ["parent"], target: "parents", targetSchema: "public", targetColumns: ["id"], unique: false },
       { id: 2, name: "second_fk", columns: ["tenant", "otherParent"], target: "parents", targetSchema: "public", targetColumns: ["tenant", "id"], unique: false },

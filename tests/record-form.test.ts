@@ -1,15 +1,14 @@
 import { describe, expect, it } from "vitest";
-import type { Column, EntityTypeMetadata } from "../src/app/domain";
+import type { Column, ColumnType, EntityTypeMetadata } from "../src/app/domain";
 import { RecordForm, fieldName } from "../src/ui/pm-app/record-form";
 
 describe(RecordForm.name, () => {
-  const column = (name: string, type = "text"): Column => ({
+  const column = (name: string, type: ColumnType = { kind: "text" }): Column => ({
     name,
     type,
     notNull: false,
     primaryKey: 0,
     defaultValue: null,
-    enumValues: null,
   });
   const parent: EntityTypeMetadata = {
     name: "Team",
@@ -23,7 +22,7 @@ describe(RecordForm.name, () => {
     name: "Member",
     table: "members",
     key: ["id"],
-    columns: [column("id"), column("tenant"), column("team"), column("score", "integer")],
+    columns: [column("id"), column("tenant"), column("team"), column("score", { kind: "integer", bits: 32 })],
     foreignKeys: [{ id: 1, name: "members_team_fkey", targetSchema: "public", columns: ["tenant", "team"], target: "teams", targetColumns: ["tenant", "code"], unique: false }],
     embeddings: [{ field: "team", entityTypeName: "Team", table: "teams", foreignKeys: [2] }],
   };
@@ -106,7 +105,7 @@ describe(RecordForm.name, () => {
   it("serializes array fields and preserves invalid numeric input for validation", () => {
     const entity: EntityTypeMetadata = {
       ...parent,
-      columns: [...parent.columns, column("scores", "integer[]"), column("ratio", "double precision"), column("payload", "jsonb")],
+      columns: [...parent.columns, column("scores", { kind: "array", element: { kind: "integer", bits: 32 } }), column("ratio", { kind: "float" }), column("payload", { kind: "json" })],
       embeddings: [],
     };
     const form = new RecordForm([entity], entity, {

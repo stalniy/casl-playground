@@ -1,6 +1,6 @@
 import { faker } from "@faker-js/faker/locale/en";
-import type { EntityTypeMetadata, Identity } from "../../../app/domain";
-import type { EntitySchema } from "../EntitySchema";
+import type { Identity } from "../../../app/domain";
+import type { EntitySchema, LoadedEntityTypeMetadata } from "../EntitySchema";
 import { dateHint, genColumnValue } from "./genColumnValue";
 import { failure, success } from "../result";
 
@@ -20,14 +20,14 @@ export async function generateSeeds(schema: EntitySchema, identities: readonly I
     if (next === "users") {
       const rows = [];
       for (const { id, name, role, tenantId } of identities) {
-        const row = sample(schema, entity, seeds, byTable, { id, role, tenantId, name });
+        const row = sample(entity, seeds, byTable, { id, role, tenantId, name });
         if (!row.ok) return row;
         rows.push(row.value);
       }
       seeds[next] = rows;
     }
     else {
-      const rows = sampleRows(schema, entity, seeds, byTable);
+      const rows = sampleRows(entity, seeds, byTable);
       if (!rows.ok) return rows;
       seeds[next] = rows.value;
     }
@@ -37,16 +37,15 @@ export async function generateSeeds(schema: EntitySchema, identities: readonly I
 }
 
 function sampleRows(
-  schema: EntitySchema,
-  entity: EntityTypeMetadata,
+  entity: LoadedEntityTypeMetadata,
   seeds: Record<string, Record<string, unknown>[]>,
-  byTable: Map<string, EntityTypeMetadata>,
+  byTable: Map<string, LoadedEntityTypeMetadata>,
 ) {
   const count = faker.number.int({ min: 3, max: 15 });
   const rows: Record<string, unknown>[] = [];
   const constraints = [entity.key, ...entity.unique ?? []];
   for (let attempt = 0; rows.length < count && attempt < count * 20; attempt++) {
-    const sampled = sample(schema, entity, seeds, byTable);
+    const sampled = sample(entity, seeds, byTable);
     if (!sampled.ok) return sampled;
     const row = sampled.value;
     const duplicate = rows.some(previous => constraints.some(fields =>
@@ -58,17 +57,16 @@ function sampleRows(
 }
 
 function sample(
-  schema: EntitySchema,
-  entity: EntityTypeMetadata,
+  entity: LoadedEntityTypeMetadata,
   seeds: Record<string, Record<string, unknown>[]>,
-  byTable: Map<string, EntityTypeMetadata>,
+  byTable: Map<string, LoadedEntityTypeMetadata>,
   defaults: Record<string, unknown> = {},
 ) {
   const row: Record<string, unknown> = { ...defaults };
   const context = {};
   for (const column of entity.columns) {
     if (entity.foreignKeys.some(fk => fk.columns.includes(column.name))) continue;
-    const { type, seedChoices } = schema.columnDetails(column);
+    const { type, seedChoices } = column;
     if (type.kind === "enum" && type.values.length) {
       row[column.name] = faker.helpers.arrayElement(type.values);
       continue;

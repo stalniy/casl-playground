@@ -1,15 +1,14 @@
 import { protocol } from "@electric-sql/pglite";
 import type { DbAdapter } from "../db/createDbAdapter";
-import { describeColumn } from "../db/describeColumn";
-import type { ColumnDetails } from "../../domain/ColumnType";
+import { describeColumn, type PostgresColumn } from "../db/describeColumn";
 import { quote } from "../db/quote";
 import { DATABASE_INPUT_ERRORS, invalidDatabaseInput } from "../db/invalidDatabaseInput";
 import { DEFAULT_READONLY_SCHEMA_SQL } from "../seeds/defaultEntitySchema";
-import type { Column, EntityTypeMetadata, ForeignKey, Identity } from "../../../app/domain";
+import type { EntityTypeMetadata, ForeignKey, Identity } from "../../../app/domain";
 import { scenarios } from "../../../app/scenarios";
 
 import { parseTableMetadata } from "../../domain/parseTableMetadata";
-import { EntitySchema } from "../../domain/EntitySchema";
+import { EntitySchema, type LoadedEntityTypeMetadata } from "../../domain/EntitySchema";
 import { failure, success, type Result, type DomainError } from "../../domain/result";
 
 export type EntitySchemaSeeds = Record<string, Record<string, unknown>[]>;
@@ -101,22 +100,22 @@ export class EntitySchemaRepository {
         ORDER BY c.relname
       `.trim());
 
-      const columnDetails = new Map<Column, ColumnDetails>();
-      const entityTypes: EntityTypeMetadata[] = [];
+      const entityTypes: LoadedEntityTypeMetadata[] = [];
       for (const { name, comment } of tables.rows) {
-        const result = await tx.query<Column>(
+        const result = await tx.query<PostgresColumn>(
           `SELECT
           a.attname AS name,
-          format_type(a.atttypid, a.atttypmod) AS type,
+          format_type(a.atttypid, a.atttypmod) AS "postgresType",
           a.attnotnull AS "notNull",
           COALESCE(array_position(pk.conkey, a.attnum), 0)::int AS "primaryKey",
           pg_get_expr(d.adbin, d.adrelid) AS "defaultValue",
           (
             SELECT array_agg(e.enumlabel ORDER BY e.enumsortorder)
             FROM pg_enum e
-            WHERE e.enumtypid = a.atttypid
+            WHERE e.enumtypid = COALESCE(NULLIF(t.typelem, 0), a.atttypid)
           ) AS "enumValues"
         FROM pg_attribute a
+          JOIN pg_type t ON t.oid = a.atttypid
           JOIN pg_class c ON c.oid = a.attrelid
           JOIN pg_namespace n ON n.oid = c.relnamespace
           LEFT JOIN pg_attrdef d ON d.adrelid = c.oid AND d.adnum = a.attnum
@@ -195,15 +194,12 @@ export class EntitySchemaRepository {
         if (!key.length) return failure("invalid", `Table ${name} requires a primary key.`);
 
         const checks = constraints.rows.filter(item => item.kind === "c").map(item => item.definition);
-        for (const column of columns) {
-          columnDetails.set(column, describeColumn(column, checks));
-        }
 
         entityTypes.push({
           name: entityName(name),
           comment,
           table: name,
-          columns,
+          columns: columns.map(column => describeColumn(column, checks)),
           key,
           unique: constraints.rows.filter(item => item.kind !== "c").map(item => item.columns),
           checks,
@@ -220,7 +216,7 @@ export class EntitySchemaRepository {
       const metadata = parseTableMetadata(entityTypes);
       if (!metadata.ok) return metadata;
 
-      return success(new EntitySchema(entityTypes, columnDetails));
+      return success(new EntitySchema(entityTypes));
     });
   }
 }

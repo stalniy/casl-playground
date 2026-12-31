@@ -144,7 +144,7 @@ describe(generateSeeds.name, () => {
     const schema = resultValue(await repository.findEntitySchema());
     const sample = schema.getEntityTypeOrThrow("samples");
     const types = Object.fromEntries(sample.metadata.columns.map(column =>
-      [column.name, schema.columnDetails(column).type]));
+      [column.name, column.type]));
     expect(types).toMatchObject({
       age: { kind: "integer", bits: 32 },
       price: { kind: "decimal", precision: 6, scale: 2 },
@@ -152,7 +152,7 @@ describe(generateSeeds.name, () => {
       code: { kind: "text", length: 3 },
       priority: { kind: "enum", values: ["normal", "urgent"] },
     });
-    expect(sample.metadata.columns.find(column => column.name === "code")?.type)
+    expect(sample.metadata.columns.find(column => column.name === "code")?.postgresType)
       .toBe("character varying(3)");
     const seeds = resultValue(await generateSeeds(schema, defaultSeeds.users));
     const row = seeds.samples[0];

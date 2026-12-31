@@ -40,8 +40,8 @@ describe("PostgreSQL schema", () => {
       ]));
       expect(
         entitySchema.listEntityTypeMetadata().find(entity => entity.table === "users")?.columns
-          .find(column => column.name === "role")?.enumValues,
-      ).toEqual(["reader", "editor"]);
+          .find(column => column.name === "role")?.type,
+      ).toEqual({ kind: "enum", values: ["reader", "editor"] });
     }
     finally {
       await db.close();
@@ -55,21 +55,21 @@ describe("PostgreSQL schema", () => {
       expect(
         entitySchema.listEntityTypeMetadata()
           .find(entity => entity.table === "users")
-          ?.columns.find(column => column.name === "role")?.enumValues,
-      ).toEqual(["viewer", "projectAdmin", "workspaceAdmin"]);
+          ?.columns.find(column => column.name === "role")?.type,
+      ).toEqual({ kind: "enum", values: ["viewer", "projectAdmin", "workspaceAdmin"] });
       expect(
         entitySchema.listEntityTypeMetadata()
           .find(entity => entity.table === "project_memberships")
-          ?.columns.find(column => column.name === "role")?.enumValues,
-      ).toEqual(["viewer", "projectAdmin", "workspaceAdmin"]);
+          ?.columns.find(column => column.name === "role")?.type,
+      ).toEqual({ kind: "enum", values: ["viewer", "projectAdmin", "workspaceAdmin"] });
       expect(
         entitySchema.listEntityTypeMetadata()
           .find(entity => entity.table === "users")
-          ?.columns.find(column => column.name === "tenantId")?.enumValues,
-      ).toEqual(["tenant-1", "tenant-2"]);
+          ?.columns.find(column => column.name === "tenantId")?.type,
+      ).toEqual({ kind: "enum", values: ["tenant-1", "tenant-2"] });
       expect(entitySchema.listEntityTypeMetadata().find(entity => entity.table === "project_memberships")?.columns
-        .find(column => column.name === "tenantId")?.enumValues)
-        .toEqual(["tenant-1", "tenant-2"]);
+        .find(column => column.name === "tenantId")?.type)
+        .toEqual({ kind: "enum", values: ["tenant-1", "tenant-2"] });
       expect((await db.query(`
         SELECT m.* FROM project_memberships m JOIN projects p ON p.id = m."projectId"
         WHERE m."tenantId" IS DISTINCT FROM p."tenantId"
@@ -102,7 +102,7 @@ describe("PostgreSQL schema", () => {
     }));
     for (const field of ["role", "tenantId"]) {
       expect(entitySchema.listEntityTypeMetadata().find(entity => entity.table === "users")?.columns
-        .find(column => column.name === field)).toMatchObject({ type: "text" });
+        .find(column => column.name === field)).toMatchObject({ type: { kind: "text" } });
     }
     const seeds = resultValue(await service.generateSeeds(sql));
     expect(seeds.users).toEqual(defaultSeeds.users.map(({ id, role, tenantId }) => ({
@@ -141,7 +141,7 @@ describe("PostgreSQL schema", () => {
       const entitySchema = resultValue(await new EntitySchemaRepository(db).findEntitySchema());
       for (const field of ["role", "tenantId"]) {
         expect(entitySchema.listEntityTypeMetadata().find(entity => entity.table === "users")?.columns
-          .find(column => column.name === field)).toMatchObject({ type: "text" });
+          .find(column => column.name === field)).toMatchObject({ type: { kind: "text" } });
       }
     }
     finally {
@@ -188,8 +188,8 @@ describe("PostgreSQL schema", () => {
       expect(
         entitySchema.listEntityTypeMetadata()
           .find(entity => entity.table === "users")
-          ?.columns.find(column => column.name === "role")?.enumValues,
-      ).toEqual(["reader's ) value", "editor's"]);
+          ?.columns.find(column => column.name === "role")?.type,
+      ).toEqual({ kind: "enum", values: ["reader's ) value", "editor's"] });
     }
     finally {
       await db.close();

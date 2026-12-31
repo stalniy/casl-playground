@@ -14,11 +14,10 @@ function entity(name: string, table: string, fields: string[], key = ["id"]): En
     foreignKeys: [],
     columns: fields.map(name => ({
       name,
-      type: "text",
+      type: { kind: "text" },
       notNull: false,
       primaryKey: key.includes(name) ? 1 : 0,
       defaultValue: null,
-      enumValues: null,
     })),
   };
 }
@@ -402,7 +401,7 @@ function setup(extraMembershipFields: EntityTypeMetadata["columns"] = []) {
 function membershipDetails() {
   const { columns } = entity("ProjectMembership", "project_memberships", ["notes", "role", "status"]);
   columns[0].notNull = true;
-  columns[1].enumValues = ["viewer", "projectAdmin"];
-  columns[2].enumValues = ["active", "inactive"];
+  columns[1].type = { kind: "enum", values: ["viewer", "projectAdmin"] };
+  columns[2].type = { kind: "enum", values: ["active", "inactive"] };
   return columns;
 }
