@@ -34,7 +34,7 @@ export const requestInspectorStyles = css`
     text-overflow: ellipsis
   }
   .request-row[aria-pressed=true] {
-    background: var(--raised);
+    background: var(--accent-bg);
     box-shadow: inset 3px 0 var(--accent)
   }
   .request-row:hover {
@@ -57,6 +57,12 @@ export const requestInspectorStyles = css`
   }
   .request-detail h3 {
     overflow-wrap: anywhere
+  }
+  .request-method {
+    padding: .12em .35em;
+    border-radius: .25rem;
+    background: var(--accent-bg);
+    color: var(--accent)
   }
   .request-detail pre {
     max-height: 17rem

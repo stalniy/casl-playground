@@ -40,14 +40,22 @@ export const playgroundStyle = css`
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, .93fr);
     gap: .85rem;
-    align-items: start;
+    align-content: start;
     min-height: 490px;
   }
   .area {
+    display: grid;
     min-width: 0
   }
   .area:has(> slot[name=inspector]) {
     grid-column: 1 / -1
+  }
+  @container playground (width > 760px) {
+    :host([mode=full]) .layout {
+      --inspector-heading-space: 3rem;
+      --workspace-height: max(400px, 100dvh - var(--workspace-offset, 0px) - .85rem - var(--inspector-heading-space));
+      grid-template-rows: var(--workspace-height) auto;
+    }
   }
   .session-note {
     margin-block-start: .85rem

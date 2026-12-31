@@ -35,6 +35,30 @@ export class PlaygroundLayout extends LitElement {
   persistenceWarning = false;
   retry?: () => void;
   private _area: Area = "Application";
+  readonly #chromeObserver = new ResizeObserver(() => this.#measureWorkspaceOffset());
+
+  connectedCallback() {
+    super.connectedCallback();
+    void this.updateComplete.then(() => {
+      if (!this.isConnected) return;
+      for (const element of this.renderRoot.querySelectorAll(
+        "casl-playground-header, .intro, casl-playground-notifications",
+      )) this.#chromeObserver.observe(element);
+      this.#measureWorkspaceOffset();
+    });
+  }
+
+  disconnectedCallback() {
+    this.#chromeObserver.disconnect();
+    super.disconnectedCallback();
+  }
+
+  #measureWorkspaceOffset() {
+    const shell = this.renderRoot.querySelector<HTMLElement>(".shell")!;
+    const layout = this.renderRoot.querySelector<HTMLElement>(".layout")!;
+    const offset = layout.getBoundingClientRect().top - shell.getBoundingClientRect().top;
+    layout.style.setProperty("--workspace-offset", `${offset}px`);
+  }
 
   #keepFocusVisible(event: FocusEvent) {
     const target = event.target;

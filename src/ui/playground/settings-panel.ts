@@ -8,8 +8,12 @@ export class SettingsPanel extends LitElement {
   static properties = { _tab: { state: true } };
   static styles = [sharedStyles, panelStyles, css`
     :host {
-      display: block;
+      display: grid;
       min-width: 0
+    }
+    .panel {
+      max-block-size: var(--workspace-height, none);
+      overflow: auto
     }
     [data-active=false] {
       display: none
