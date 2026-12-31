@@ -17,11 +17,10 @@ describe("Field bindings", () => {
       foreignKeys: [],
       columns: ["id", "tenantId", "owner", "@embed"].map(name => ({
         name,
-        type: "text",
+        type: { kind: "text" },
         primaryKey: name === "id" ? 1 : 0,
         notNull: true,
         defaultValue: null,
-        enumValues: null,
       })),
     };
   }

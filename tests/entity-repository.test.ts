@@ -84,6 +84,26 @@ describe(EntityRepository.name, () => {
     expect(await repository.find(entity, { id: "denied" })).toBeUndefined();
   });
 
+  it("casts defaults to the exact PostgreSQL types before evaluating create predicates", async () => {
+    await using db = resultValue(await createPostgresDb(`
+      CREATE TYPE "Review State" AS ENUM ('new', 'ready');
+      CREATE TABLE reviews (
+        id text PRIMARY KEY DEFAULT gen_random_uuid()::text,
+        state "Review State" DEFAULT 'new',
+        history "Review State"[] DEFAULT '{new}',
+        score numeric(5, 2) DEFAULT 1.239
+      );
+    `, {}));
+    const schema = resultValue(await db.getRepository("EntitySchema").findEntitySchema());
+    const repository = db.getRepository("Entity");
+    const review = schema.getEntityTypeOrThrow("reviews");
+    const created = await repository.create(review, { id: "one" }, () => ({
+      sql: `state = 'new' AND history = '{new}' AND score = 1.24`,
+      params: [],
+    }));
+    expect(created?.props).toMatchObject({ id: "one", state: "new", score: "1.24" });
+  });
+
   it("returns the deleted entity only when a row is removed", async () => {
     await using fixture = await setup();
     const { entity, repository } = fixture;

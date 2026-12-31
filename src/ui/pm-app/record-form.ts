@@ -16,7 +16,7 @@ export const fieldName = (node: FormNode, field: string) => node.bound ? `${node
 export function inputValue(column: Column, row?: Row) {
   const value = row?.[column.name];
   if (value == null) return "";
-  if (column.type.endsWith("[]") || /^jsonb?$/.test(column.type)) return JSON.stringify(value);
+  if (column.type.kind === "array" || column.type.kind === "json") return JSON.stringify(value);
   return String(value);
 }
 
@@ -90,7 +90,7 @@ export class RecordForm {
       if (row && raw === inputValue(column, row)) continue;
       if (!raw && column.defaultValue !== null && !row) continue;
       if (!raw && !column.notNull) values[column.name] = null;
-      else if (column.type.endsWith("[]") && raw.startsWith("[")) {
+      else if (column.type.kind === "array" && raw.startsWith("[")) {
         try {
           values[column.name] = JSON.parse(raw);
         }
@@ -98,8 +98,8 @@ export class RecordForm {
           values[column.name] = raw;
         }
       }
-      else if (raw && /^(smallint|integer|bigint|numeric|decimal|real|double precision|float)/i
-        .test(column.type) && !column.type.endsWith("[]")) {
+      else if (raw && (column.type.kind === "integer"
+        || column.type.kind === "decimal" || column.type.kind === "float")) {
         const number = Number(raw);
         values[column.name] = Number.isFinite(number) && raw.trim() ? number : raw;
       }

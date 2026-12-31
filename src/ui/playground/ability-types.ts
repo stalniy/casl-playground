@@ -1,11 +1,14 @@
-import type { Column, EntitySchema, ScenarioId } from "../../app/domain";
+import type { ColumnType, EntitySchema, ScenarioId } from "../../app/domain";
 
 export function abilityTypes(
   { entities, rootEntityTypes }: EntitySchema,
   scenario: ScenarioId,
 ): string {
   const definitions = entities.map((entity) => {
-    const fields = new Map(entity.columns.map(column => [column.name, columnType(column)]));
+    const fields = new Map(entity.columns.map((column) => {
+      const type = columnType(column.type);
+      return [column.name, column.notNull ? type : `${type} | null`];
+    }));
     for (const embedding of entity.embeddings ?? []) {
       fields.set(embedding.field, `RecordTypes[${JSON.stringify(embedding.entityTypeName)}][]`);
     }
@@ -44,28 +47,15 @@ export type AppAbility = ${ability};
 `;
 }
 
-function columnType(column: Column): string {
-  const type = column.type.toLowerCase();
-
-  let value: string;
-  if (column.enumValues) {
-    value = column.enumValues.map(item => JSON.stringify(item)).join(" | ");
+function columnType(type: ColumnType): string {
+  switch (type.kind) {
+    case "enum": return type.values.map(item => JSON.stringify(item)).join(" | ");
+    case "array": return `(${columnType(type.element)})[]`;
+    case "integer":
+    case "decimal":
+    case "float": return "number";
+    case "boolean": return "boolean";
+    case "json": return "unknown";
+    default: return "string";
   }
-  else if (type.endsWith("[]")) {
-    value = `(${columnType({ ...column, type: type.slice(0, -2), notNull: true })})[]`;
-  }
-  else if (/^(smallint|integer|bigint|numeric|decimal|real|double precision|float)/.test(type)) {
-    value = "number";
-  }
-  else if (type === "boolean") {
-    value = "boolean";
-  }
-  else if (/^jsonb?$/.test(type)) {
-    value = "unknown";
-  }
-  else {
-    value = "string";
-  }
-
-  return column.notNull ? value : `${value} | null`;
 }

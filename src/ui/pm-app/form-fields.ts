@@ -56,16 +56,18 @@ function scalarField(
   const immutable = !!row && (entity.key.includes(column.name)
     || (entity.table === "users" && column.name === "id"));
   const locked = immutable || denied || !!readOnlyReason;
+  const { kind } = column.type;
+  const numeric = kind === "integer" || kind === "decimal" || kind === "float";
   const title = readOnlyReason ?? (denied
     ? "Read-only: Update permission denied."
     : immutable ? "Read-only: Primary keys cannot be changed." : nothing);
   return {
     editable: !locked,
-    enum: !!column.enumValues,
+    enum: column.type.kind === "enum",
     content: html`
       <label title=${title}
       >${embedded && column.name === "role" ? "Role" : column.name}
-        ${column.enumValues
+        ${column.type.kind === "enum"
           ? html`
             <select
               name=${fieldName(node, column.name)}
@@ -75,7 +77,7 @@ function scalarField(
               ?required=${column.notNull}
             >
                 ${!column.notNull ? html`<option value="">None</option>` : nothing}
-              ${map(column.enumValues, value => html`
+              ${map(column.type.values, value => html`
                 <option
                   value=${value}
                   ?selected=${(row?.[column.name]
@@ -90,7 +92,7 @@ function scalarField(
               ?required=${column.notNull && column.defaultValue === null && !column.primaryKey}
               ?disabled=${locked}
               title=${title}
-              inputmode=${/INT|REAL|NUM|DEC/i.test(column.type) ? "decimal" : "text"}
+              inputmode=${numeric ? "decimal" : "text"}
             />
               `}
       </label>`,

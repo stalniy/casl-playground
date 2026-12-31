@@ -5,29 +5,28 @@ import { languages, Range, type editor } from "monaco-editor/editor/editor.api.j
 import { AbilityEditor } from "../../src/ui/playground/ability-editor";
 import { setupEditor } from "./setup-editor";
 import { getTypeScriptWorker } from "monaco-editor/languages/features/typescript/register.js";
-import type { EntityTypeMetadata } from "../../src/app/domain";
+import type { ColumnType, EntityTypeMetadata } from "../../src/app/domain";
 
 const entity = (
   name: string,
   table: string,
-  columns: [string, string, string[]?][],
+  columns: [string, ColumnType][],
 ): EntityTypeMetadata => ({
   name,
   table,
   key: ["id"],
   foreignKeys: [],
-  columns: columns.map(([name, type, enumValues]) => ({
+  columns: columns.map(([name, type]) => ({
     name,
     type,
-    enumValues: enumValues ?? null,
     notNull: true,
     primaryKey: 0,
     defaultValue: null,
   })),
 });
 const entities = [
-  entity("User", "users", [["id", "text"], ["role", "role", ["viewer", "admin"]]]),
-  entity("Project", "projects", [["id", "text"], ["title", "text"], ["budget", "integer"]]),
+  entity("User", "users", [["id", { kind: "text" }], ["role", { kind: "enum", values: ["viewer", "admin"] }]]),
+  entity("Project", "projects", [["id", { kind: "text" }], ["title", { kind: "text" }], ["budget", { kind: "integer", bits: 32 }]]),
 ];
 
 async function diagnostics(model: editor.ITextModel) {
@@ -96,7 +95,7 @@ can('read', 'Project', { title: 'Hello' });`;
     await expect.poll(() => diagnostics(second.model)).toEqual([]);
     firstEditor.entities = [
       entities[0],
-      entity("Project", "projects", [["id", "text"], ["name", "text"]]),
+      entity("Project", "projects", [["id", { kind: "text" }], ["name", { kind: "text" }]]),
     ];
     firstEditor.rootEntityTypes = firstEditor.entities;
     await first.element.updateComplete;

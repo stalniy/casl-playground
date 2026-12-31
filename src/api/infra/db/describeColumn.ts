@@ -1,13 +1,22 @@
-import type { Column } from "../../../app/domain";
-import type { ColumnDetails, ColumnType } from "../../domain/ColumnType";
+import type { Column, ColumnType } from "../../../app/domain";
+import type { LoadedColumn } from "../../domain/EntitySchema";
 
-export function describeColumn(column: Column, checks: string[]): ColumnDetails {
+export type PostgresColumn = Omit<Column, "type"> & {
+  postgresType: string;
+  enumValues: string[] | null;
+};
+
+export function describeColumn(
+  { enumValues, ...column }: PostgresColumn,
+  checks: string[],
+): LoadedColumn {
   const field = column.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const pattern = new RegExp(`(?:\\b${field}\\b|"${field}")\\s*=\\s*ANY\\s*\\(ARRAY\\[`, "i");
   const check = checks.find(check => pattern.test(check));
   const choices = check?.match(/ARRAY\[(.*?)\]/i)?.[1].matchAll(/'((?:[^']|'')*)'/g);
   return {
-    type: resolveColumnType(column.type.toLowerCase(), column.enumValues),
+    ...column,
+    type: resolveColumnType(column.postgresType.toLowerCase(), enumValues),
     seedChoices: choices && [...choices].map(match => match[1].replaceAll("''", "'")),
   };
 }

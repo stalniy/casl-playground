@@ -319,11 +319,11 @@ describe("Session entity schema caching", () => {
   it("resolves embedded types in the owning snapshot even when root metadata is shared", () => {
     const column = (name: string) => ({
       name,
-      type: "text",
+      type: { kind: "text" as const },
+      postgresType: "text",
       notNull: true,
       primaryKey: name === "id" ? 1 : 0,
       defaultValue: null,
-      enumValues: null,
     });
     const embedding: Embedding = {
       field: "tasks",
