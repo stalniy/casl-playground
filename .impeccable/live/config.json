@@ -1,0 +1,6 @@
+{
+  "files": ["index.html", "embed.html"],
+  "insertBefore": "</body>",
+  "commentSyntax": "html",
+  "cspChecked": true
+}
