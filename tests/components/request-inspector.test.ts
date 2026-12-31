@@ -93,6 +93,42 @@ describe(RequestInspectorElement.name, () => {
       .toHaveAttribute("aria-pressed", "true");
   });
 
+  it("separates row filters and field permissions in the execution trace", async () => {
+    using state = await setup();
+    const base = {
+      stage: "sql-filter" as const,
+      scenario: "rebac" as const,
+      subject: "Workspace",
+      action: "read",
+      predicate: "0 = 1",
+      params: [],
+      relevantRules: [],
+    };
+    capture(state.element, "predicates", "test", { steps: [
+      { kind: "predicate", filter: { ...base, use: { clause: "WHERE" } } },
+      { kind: "predicate", filter: {
+        ...base,
+        use: { clause: "WHERE", row: "proposed" },
+        action: "update",
+        fields: ["name"],
+      } },
+      { kind: "predicate", filter: {
+        ...base,
+        use: { clause: "SELECT", permission: "fields" },
+        fields: ["name", "description"],
+      } },
+    ] });
+
+    await expect.element(state.screen.getByRole("heading", { name: "Record predicate · read Workspace" }))
+      .toBeVisible();
+    await expect.element(state.screen.getByText("Requires permission for name on the proposed row."))
+      .toBeVisible();
+    const projectedFields = state.screen.getByText("Sets $permissions.read.fields for name, description.");
+    await expect.element(projectedFields).not.toBeVisible();
+    await state.screen.getByText("Response permissions · 1 SQL predicate", { exact: true }).click();
+    await expect.element(projectedFields).toBeVisible();
+  });
+
   it("releases its client subscription on disconnect and restores it on reconnect", async () => {
     using state = await setup();
     const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(

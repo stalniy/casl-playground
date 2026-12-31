@@ -83,11 +83,38 @@ function traceStep(step: ExecutionStep, trace: HttpTrace) {
     }
     case "predicate": {
       const { filter } = step;
+      const { use, fields, defaultFieldOnly } = filter;
+      const fieldLevel = Boolean(fields || defaultFieldOnly);
+      const scope = fields?.join(", ") ?? (defaultFieldOnly ? "fields without an override" : "");
+      const title = fieldLevel
+        ? "Field predicate"
+        : use?.clause === "SELECT" ? "Action permission predicate" : "Record predicate";
+      const options = fields
+        ? `, { fields: ${JSON.stringify(fields)} }`
+        : defaultFieldOnly ? ", { nonRestrictedFields: true }" : "";
+      const source = `accessibleBy(ability, ${JSON.stringify(filter.action)}).ofType(${JSON.stringify(filter.subject)}${options})`;
+      let purpose: typeof nothing | ReturnType<typeof html> | string = nothing;
+      if (use?.clause === "SELECT") {
+        const path = `$permissions.${filter.action}`;
+        const permission = use.permission === "action" ? path : `${path}.${use.permission}`;
+        purpose = html`Sets ${use.permission === "allowed-and-default"
+          ? html`<code>${path}.allowed</code> and <code>${path}.defaultFieldAllowed</code>`
+          : html`<code>${permission}</code>`}${scope ? html` for ${scope}` : nothing}.`;
+      }
+      else if (use?.clause === "WHERE") {
+        const row = use.row ? ` on the ${use.row} row` : "";
+        purpose = fieldLevel
+          ? `Requires permission for ${scope}${row}.`
+          : use.row ? `Checks record permission${row}.` : "Filters records for this action.";
+      }
       return html`
-        <div class="trace-step-head"><h3>Authorization predicate</h3><span class="pill">UCAST</span>
-          ${docsLink("advanced/ability-to-database-query/", "Filter records with CASL")}
+        <div class="trace-step-head">
+          <h3>${title} · ${filter.action} ${filter.subject}</h3>
+          ${use ? html`<span class="pill">${use.clause}</span>` : nothing}
+          ${docsLink("advanced/ability-to-database-query/", "CASL to SQL")}
         </div>
-        <pre><code>${highlighted(`accessibleBy(ability, '${filter.action}').ofType('${filter.subject}')`, "typescript")}</code></pre>
+        ${purpose === nothing ? nothing : html`<p class="trace-note meta">${purpose}</p>`}
+        <pre><code>${highlighted(source, "typescript")}</code></pre>
         <pre><code>${highlighted(formatInspectorSql(filter.predicate), "sql")}</code></pre>
         ${bindings(filter.params)}`;
     }
@@ -103,28 +130,44 @@ function traceStep(step: ExecutionStep, trace: HttpTrace) {
   }
 }
 
+function permissionGroup(step: ExecutionStep) {
+  if (step.kind === "check" && step.decision.purpose === "ui-permission") return "ui-permission";
+  if (step.kind === "predicate" && step.filter.use?.clause === "SELECT") {
+    return "response-permissions";
+  }
+}
+
 export function executionTimeline(trace: HttpTrace) {
   const groups: ExecutionStep[][] = [];
   for (const step of trace.steps) {
     const previous = groups.at(-1);
-    const uiPermission = step.kind === "check" && step.decision.purpose === "ui-permission";
-    const previousIsUi = previous?.[0]?.kind === "check" && previous[0].decision.purpose === "ui-permission";
-    if (previousIsUi && (uiPermission || step.kind === "sql")) previous.push(step);
+    const purpose = permissionGroup(step);
+    const previousPurpose = previous && permissionGroup(previous[0]);
+    if (previous && previousPurpose
+      && (purpose === previousPurpose || (previousPurpose === "ui-permission" && step.kind === "sql"))) {
+      previous.push(step);
+    }
     else groups.push([step]);
   }
   return html`
     <ol class="execution-trace" aria-label="Request execution trace">
       ${map(groups, (steps) => {
         const step = steps[0];
-        const uiPermission = step.kind === "check" && step.decision.purpose === "ui-permission";
+        const purpose = permissionGroup(step);
+        const summary = purpose === "response-permissions"
+          ? `Response permissions · ${steps.length} SQL predicate${steps.length === 1 ? "" : "s"}`
+          : `UI permissions · ${steps.filter(item => item.kind === "check").length} checks`;
         return html`
           <li
             data-step=${step.kind}
-            data-purpose=${uiPermission ? "ui-permission" : nothing}
-          >${uiPermission
+            data-purpose=${purpose ?? nothing}
+          >${purpose
             ? html`
               <details class="ui-permissions">
-                <summary>UI permissions · ${steps.filter(item => item.kind === "check").length} checks</summary>
+                <summary>${summary}</summary>
+                ${purpose === "response-permissions"
+                  ? html`<p class="trace-note meta">These predicates compute <code>$permissions</code> for the UI. They do not filter rows.</p>`
+                  : nothing}
                 ${map(steps, item => html`<div class="ui-permission-step">${traceStep(item, trace)}</div>`)}
               </details>`
             : traceStep(step, trace)}

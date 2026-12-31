@@ -48,7 +48,7 @@ export class EntityService {
       fieldAllowanceByDefault: predicate.ofType(entityType, { nonRestrictedFields: true }),
       fieldGroups: groups.map(fields => ({
         fields,
-        allowed: predicate.ofType(entityType, { field: fields[0] }),
+        allowed: predicate.ofType(entityType, { fields }),
       })),
     };
   }

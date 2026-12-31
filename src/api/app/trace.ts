@@ -7,11 +7,21 @@ export type AbilityCheck = AbilityDecision & {
   purpose?: "ui-permission";
 };
 
+export type PredicateUse =
+  | { clause: "WHERE"; row?: "current" | "proposed" }
+  | {
+    clause: "SELECT";
+    permission: "action" | "allowed" | "allowed-and-default" | "defaultFieldAllowed" | "fields";
+  };
+
 export interface PredicateTrace {
   stage: "sql-filter";
   scenario: ScenarioId;
   action: string;
   subject: string;
+  use: PredicateUse;
+  fields?: string[];
+  defaultFieldOnly?: boolean;
   relevantRules: unknown[];
   predicate: string;
   params: Value[];

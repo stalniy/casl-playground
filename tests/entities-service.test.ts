@@ -146,10 +146,15 @@ describe(EntityService.name, () => {
         grants: { $elemMatch: { grant_tags: { $elemMatch: { tag: "edit" } } } },
       });
     });
-    const { db, service, actor } = fixture;
+    const { db, service, actor, trace } = fixture;
     const data = { title: "Changed", payload: { changed: true }, tenant: "b", state: "published" };
     await expect(service.save("Document", { action: "update", key: { id: "blocked" }, data }, actor))
       .resolves.toMatchObject({ ok: false, error: { kind: "denied" } });
+    expect(trace.authorization.filter(item => item.stage === "sql-filter")).toMatchObject([
+      { use: { clause: "WHERE" } },
+      { use: { clause: "WHERE" }, fields: ["title", "payload"] },
+      { use: { clause: "WHERE" }, defaultFieldOnly: true },
+    ]);
     await expect(service.save("Document", { action: "update", key: { id: "allowed" }, data }, actor))
       .resolves.toMatchObject({ ok: false, error: { kind: "denied" } });
     expect((await db.query("SELECT title, payload, tenant, state FROM documents WHERE id = 'allowed'")).rows)
@@ -562,6 +567,16 @@ describe(EntityService.name, () => {
     expect(trace.sql).toHaveLength(1);
     expect(trace.sql[0].params.filter(Array.isArray)).toEqual([["title"], ["state", "payload"]]);
     expect(trace.sql[0].params.filter(value => value === "edit")).toHaveLength(3);
+    expect(trace.authorization.filter(item => item.stage === "sql-filter")).toMatchObject([
+      { action: "read", use: { clause: "WHERE" } },
+      { action: "read", use: { clause: "SELECT", permission: "allowed" } },
+      { action: "read", use: { clause: "SELECT", permission: "defaultFieldAllowed" }, defaultFieldOnly: true },
+      { action: "update", use: { clause: "SELECT", permission: "allowed" } },
+      { action: "update", use: { clause: "SELECT", permission: "defaultFieldAllowed" }, defaultFieldOnly: true },
+      { action: "update", use: { clause: "SELECT", permission: "fields" }, fields: ["title"] },
+      { action: "update", use: { clause: "SELECT", permission: "fields" }, fields: ["state", "payload"] },
+      { action: "delete", use: { clause: "SELECT", permission: "action" } },
+    ]);
     expect(resultValue(await service.get("Document", { id: "allowed" }, actor)).props).toEqual(rows[0]);
     expect(trace.sql[1].params.filter(Array.isArray)).toEqual([["title"], ["state", "payload"]]);
   });
