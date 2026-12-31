@@ -360,8 +360,8 @@ describe("Session entity schema caching", () => {
     const later = after.getEntityTypeOrThrow("Project");
 
     expect(earlier.metadata).toBe(later.metadata);
-    expect(earlier.resolveEmbeddedType(embedding)).toBe(before.getEntityType("Task"));
-    expect(later.resolveEmbeddedType(embedding)).toBe(after.getEntityType("Task"));
+    expect([...earlier.getEmbeddedTypes()][0].type).toBe(before.getEntityType("Task"));
+    expect([...later.getEmbeddedTypes()][0].type).toBe(after.getEntityType("Task"));
     expect(earlier.fieldPaths()).toEqual(["id", "tasks.id", "tasks.project_id", "tasks.title"]);
     expect(later.fieldPaths()).toEqual(["id", "tasks.id", "tasks.project_id", "tasks.summary"]);
   });
