@@ -276,7 +276,6 @@ function selectFields(
   alias = entityType.metadata.table,
   path: string[] = [],
 ): string {
-  const metadata = entityType.metadata;
   const fields = [`${quote(alias)}.*`];
   if (permissions) {
     const entries = Object.entries(permissions).map(([action, permission]) => {
@@ -314,13 +313,11 @@ function selectFields(
     fields.push(`jsonb_build_object(${entries.join(", ")}) AS "$permissions"`);
   }
 
-  const nextPath = [...path, metadata.table];
-  for (const embedding of metadata.embeddings ?? []) {
-    const child = entityType.resolveEmbeddedType(embedding);
+  const nextPath = [...path, entityType.metadata.table];
+  for (const { field, type: child, foreignKey: fk } of entityType.getEmbeddedTypes()) {
     const childMetadata = child.metadata;
     if (nextPath.includes(childMetadata.table)) continue;
     const childAlias = alias === "__embedded" ? "__child" : "__embedded";
-    const fk = childMetadata.foreignKeys.find(item => item.id === embedding.foreignKeys[0])!;
     const link = fk.columns.map((column, i) =>
       `${quote(childAlias)}.${quote(column)} = ${quote(alias)}.${quote(fk.targetColumns[i])}`).join(" AND ");
     const childFields = selectFields(
@@ -337,7 +334,7 @@ function selectFields(
           FROM ${quote(childMetadata.table)} AS ${quote(childAlias)}
           WHERE ${link}
           ORDER BY ${order}
-        ) AS "__embedded_row") AS ${quote(embedding.field)}`);
+        ) AS "__embedded_row") AS ${quote(field)}`);
   }
   return fields.join(", ");
 }
@@ -367,19 +364,16 @@ function resolveEmbeddedOperations(
   entityType: EntityType,
   draft: SaveEntityInstruction,
 ) {
-  const metadata = entityType.metadata;
   const operations = [];
-  for (const childDraft of draft.children ?? []) {
-    const embedding = metadata.embeddings?.find(item =>
-      item.field === childDraft.field && item.foreignKeys[0] === childDraft.foreignKey);
-    const child = embedding
-      ? entityType.resolveEmbeddedType(embedding)
-      : undefined;
-    const fk = child?.metadata.foreignKeys.find(item =>
-      item.id === childDraft.foreignKey && item.target === metadata.table);
-    if (!child || !fk) {
-      return failure("invalid", `Invalid embedding for field ${childDraft.field} with foreign key ${childDraft.foreignKey} on ${metadata.name}.`);
+  const children = draft.children ?? [];
+  const embeddings = children.length ? [...entityType.getEmbeddedTypes()] : [];
+  for (const childDraft of children) {
+    const embeddedType = embeddings.find(({ field, foreignKey }) =>
+      field === childDraft.field && foreignKey.id === childDraft.foreignKey);
+    if (!embeddedType) {
+      return failure("invalid", `Invalid embedding for field ${childDraft.field} with foreign key ${childDraft.foreignKey} on ${entityType.name}.`);
     }
+    const { type: child, foreignKey: fk } = embeddedType;
     operations.push({ child, fk, operations: childDraft.operations });
   }
   return success(operations);

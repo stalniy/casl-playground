@@ -2,7 +2,6 @@ import { failure, success, type DomainError, type Result } from "./result";
 import { z } from "zod";
 import type {
   Column,
-  Embedding,
   EntityTypeMetadata,
   ForeignKey,
   Identity,
@@ -104,8 +103,14 @@ class EntityType {
     this.#schema = schema;
   }
 
-  resolveEmbeddedType(embedding: Embedding): EntityType {
-    return this.#schema.getEntityTypeOrThrow(embedding.entityTypeName);
+  * getEmbeddedTypes(): Generator<{ field: string; type: EntityType; foreignKey: ForeignKey }> {
+    for (const { field, entityTypeName, foreignKeys } of this.metadata.embeddings ?? []) {
+      const type = this.#schema.getEntityTypeOrThrow(entityTypeName);
+      const foreignKey = type.metadata.foreignKeys.find(key =>
+        key.id === foreignKeys[0] && key.target === this.metadata.table);
+      if (!foreignKey) throw new Error(`Invalid embedding for field ${field} on ${this.name}.`);
+      yield { field, type, foreignKey };
+    }
   }
 
   incomingForeignKeys() {
@@ -125,13 +130,12 @@ class EntityType {
     const entityType = this.metadata;
     const path = [...ancestors, entityType.table];
     const fields = entityType.columns.map(column => column.name);
-    for (const embedding of entityType.embeddings ?? []) {
-      const child = this.resolveEmbeddedType(embedding);
+    for (const { field, type: child } of this.getEmbeddedTypes()) {
       if (path.includes(child.metadata.table)) continue;
 
-      if (includeEmbeddedRootField) fields.push(embedding.field);
+      if (includeEmbeddedRootField) fields.push(field);
       for (const nestedField of child.#collectFieldPaths(includeEmbeddedRootField, path)) {
-        fields.push(`${embedding.field}.${nestedField}`);
+        fields.push(`${field}.${nestedField}`);
       }
     }
     return fields;

@@ -100,12 +100,11 @@ function readableRecord({ type: entityType, props }: Entity<RowWithPermissions>)
       .filter(field => canReadField(`${prefix}${field}`))
       .map(field => [field, record[field]]);
     const result: Row = Object.fromEntries(fields);
-    for (const embedding of entityType.metadata.embeddings ?? []) {
-      const nestedPrefix = `${prefix}${embedding.field}.`;
-      const value = record[embedding.field];
+    for (const { field, type: childType } of entityType.getEmbeddedTypes()) {
+      const nestedPrefix = `${prefix}${field}.`;
+      const value = record[field];
       if (typeof value !== "object" || !paths.some(path => path.startsWith(nestedPrefix))) continue;
-      const childType = entityType.resolveEmbeddedType(embedding);
-      result[embedding.field] = Array.isArray(value)
+      result[field] = Array.isArray(value)
         ? (value as Row[]).map(child => project(child, childType, nestedPrefix))
         : value && project(value, childType, nestedPrefix);
     }

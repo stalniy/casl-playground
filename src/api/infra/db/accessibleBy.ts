@@ -59,7 +59,11 @@ function relationsFor(entityType: EntityType): Record<string, RelationMetadata> 
   let relations = RELATIONS_PER_TYPE.get(entityType);
   if (relations) return relations;
 
-  const { table, embeddings } = entityType.metadata;
+  const { table } = entityType.metadata;
+  const embeddedFields = new Map(Array.from(
+    entityType.getEmbeddedTypes(),
+    ({ field, foreignKey }) => [foreignKey, field] as const,
+  ));
   relations = {};
   const embeddedRelations: Record<string, RelationMetadata> = {};
   for (const { source, foreignKey } of entityType.incomingForeignKeys()) {
@@ -75,9 +79,8 @@ function relationsFor(entityType: EntityType): Record<string, RelationMetadata> 
       ? childTable.slice(table.replace(/s$/, "").length + 1)
       : "";
     if (short) relations[short] = relation;
-    const embedding = embeddings?.find(item =>
-      item.table === childTable && item.foreignKeys[0] === foreignKey.id);
-    if (embedding) embeddedRelations[embedding.field] = relation;
+    const field = embeddedFields.get(foreignKey);
+    if (field !== undefined) embeddedRelations[field] = relation;
   }
 
   Object.assign(relations, embeddedRelations);
