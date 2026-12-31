@@ -128,6 +128,42 @@ describe(SchemaDrafts.name, () => {
     expect(state.observe).not.toHaveBeenCalled();
   });
 
+  it("keeps the existing seed draft when sample generation is declined", async () => {
+    using state = setup();
+    vi.stubGlobal("window", { confirm: vi.fn(() => false) });
+    const seeds = "{\"notes\":[{\"id\":\"keep\"}]}";
+    state.view().updateSeeds(seeds);
+    await state.view().generate();
+    expect(state.request).not.toHaveBeenCalled();
+    expect(state.view().seeds).toBe(seeds);
+  });
+
+  it("does not overwrite seed edits made while samples are generating", async () => {
+    using state = setup();
+    const seeds = "{\"notes\":[{\"id\":\"keep\"}]}";
+    state.request.mockImplementationOnce(async () => {
+      state.view().updateSeeds(seeds);
+      return Response.json({ notes: [{ id: "sample" }] });
+    });
+    await state.view().generate();
+    expect(state.view().seeds).toBe(seeds);
+  });
+
+  it("names tables without seed records in the apply confirmation", async () => {
+    using state = setup();
+    const confirm = vi.fn(() => true);
+    vi.stubGlobal("window", { confirm });
+    state.view().updateSeeds("{\"users\":[{\"id\":\"alice\"}],\"projects\":[]}");
+    state.request.mockResolvedValueOnce(Response.json({
+      entities: [{ table: "users" }, { table: "notes" }, { table: "projects" }],
+    }));
+    await state.view().apply();
+    expect(confirm).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining("No seed records supplied for: notes, projects."),
+    );
+    expect(state.applied).toHaveBeenCalledOnce();
+  });
+
   function setup() {
     let scope = "first";
     const request = vi.fn<(draft: RequestDraft, operation: string) => Promise<Response>>(

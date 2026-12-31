@@ -15,9 +15,11 @@ export abstract class MonacoEditor extends LitElement {
       min-width: 0
     }
     .mount {
+      box-sizing: border-box;
+      height: clamp(14rem, calc(100dvh - 19rem), 48rem);
+      overflow: hidden;
       border: 1px solid var(--border);
       border-radius: 6px;
-      resize: vertical;
     }
     .feedback {
       margin: .4rem 0 0;

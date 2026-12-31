@@ -115,17 +115,38 @@ export class AbilityEditor {
 export class SchemaEditor {
   mountedCount = () => PageElements.located(By.css("casl-schema-editor .monaco-editor")).count();
 
+  reviewSeeds = () => Click.on(
+    PageElement.located(By.css("casl-schema-seeds .editor-tools"))
+      .element(By.role("button", { name: "Review seeds", exact: true })),
+  );
+
+  backToSchema = () => Click.on(PageElement.located(By.role("button", { name: "Back to schema", exact: true })));
+
+  private document = (language: "sql" | "json") => PageElement.located(
+    By.css(`casl-schema-editor[language=${language}]`),
+  );
+
+  source = (language: "sql" | "json") => elementState(
+    `${language} draft`,
+    this.document(language),
+    element => (element as EditorElement).value,
+  );
+
+  visibleEditor = (language: "sql" | "json") => this.document(language).element(By.css(".monaco-editor"));
+
   setSchemaAndSeeds = (sql: string, seeds: unknown) => Task.where(
     "#actor edits SQL and seeds",
-    ExecuteScript.sync((schema: string, records: unknown) => {
-      const root = document.querySelector("casl-playground")!.shadowRoot!;
-      const panel = root.querySelector("casl-schema-seeds")!.shadowRoot!;
-      for (const [language, value] of [["sql", schema], ["json", JSON.stringify(records, null, 2)]]) {
-        panel.querySelector(`casl-schema-editor[language=${language}]`)!
-          .dispatchEvent(new CustomEvent("schema-input", { detail: value, bubbles: true }));
-      }
-    }).withArguments(sql, seeds),
+    this.setSource("sql", sql),
+    Click.on(PageElement.located(By.css("casl-schema-seeds .schema-actions"))
+      .element(By.role("button", { name: "Review seeds", exact: true }))),
+    this.setSource("json", JSON.stringify(seeds, null, 2)),
   );
+
+  private setSource = (language: "sql" | "json", source: string) => ExecuteScript.sync(
+    (element: EditorElement, value: string) => {
+      element.dispatchEvent(new CustomEvent("schema-input", { detail: value, bubbles: true }));
+    },
+  ).withArguments(this.document(language), source);
 
   apply = (entity: string) => Task.where(
     "#actor applies the schema and seeds",

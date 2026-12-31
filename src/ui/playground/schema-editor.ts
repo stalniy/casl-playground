@@ -1,4 +1,3 @@
-import { css } from "lit";
 import { MonacoEditor } from "./monaco-editor";
 
 export class SchemaEditor extends MonacoEditor {
@@ -7,13 +6,6 @@ export class SchemaEditor extends MonacoEditor {
     language: { type: String },
     readonlySql: { type: String },
   };
-
-  static styles = [...MonacoEditor.styles, css`
-    .mount {
-      height: 16rem;
-      overflow: hidden
-    }
-  `];
 
   language = "sql";
   readonlySql = "";

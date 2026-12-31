@@ -49,6 +49,7 @@ export class SchemaDrafts {
       if (!draft) return;
       draft[field] = value;
       draft.error = "";
+      draft.status = "";
       this.host.update();
     };
     return {
@@ -71,33 +72,42 @@ export class SchemaDrafts {
     const draft = this.#drafts.get(scope);
     if (!draft || draft.busy || this.host.scope() !== scope) return;
     const current = () => this.host.scope() === scope && this.#drafts.get(scope) === draft;
+    const { sql, seeds: seedSource } = draft;
+    if (!apply && seedSource.trim() && !/^\{\s*\}$/.test(seedSource.trim())
+      && !window.confirm("Replace the current seed draft with sample records generated from the SQL draft?")) return;
     draft.busy = true;
     draft.error = "";
     draft.status = "";
     this.host.update();
     let saved = false;
     try {
-      const sql = draft.sql;
       if (!apply) {
         const response = await this.host.request(
           { method: "POST", path: "/entity-schema/generate-seeds", body: json({ sql }) },
           "generate-seeds",
         );
-        draft.seeds = json(await readResponse(response));
+        const generated = await readResponse(response);
+        if (draft.sql !== sql || draft.seeds !== seedSource) {
+          draft.status = "Draft changed during generation. Generate again to use the latest SQL and seeds.";
+          return;
+        }
+        draft.seeds = json(generated);
         draft.status = "Sample seeds generated. Review and apply to activate.";
         return;
       }
-      const seeds: unknown = JSON.parse(draft.seeds);
-      if (!seeds || typeof seeds !== "object" || Array.isArray(seeds))
-        throw new Error("Seeds must be JSON collections by table.");
+      const seeds = parseSeeds(seedSource);
       const body = json({ sql, seeds });
-      await readResponse(await this.host.request(
+      const validation = await this.host.request(
         { method: "POST", path: "/entity-schema/validate", body },
         "validate-entity-schema",
-      ));
-      if (!current() || !window.confirm(
-        "Replace the shared schema and records for all scenarios in this session with the current SQL and seeds?",
-      )) return;
+      );
+      const validated = await readResponse<{ entities?: { table: string }[] }>(validation);
+      const unseeded = validated.entities?.map(entity => entity.table)
+        .filter(table => !Object.hasOwn(seeds, table) || !seeds[table].length) ?? [];
+      const confirmation = "Replace the shared schema and records for all scenarios in this session "
+        + "with the current SQL and seeds?";
+      const seedNote = unseeded.length ? `\n\nNo seed records supplied for: ${unseeded.join(", ")}.` : "";
+      if (!current() || !window.confirm(confirmation + seedNote)) return;
       const response = await this.host.request(
         { method: "PUT", path: "/entity-schema", body },
         "apply-entity-schema",
@@ -118,4 +128,24 @@ export class SchemaDrafts {
       this.host.update();
     }
   }
+}
+
+function parseSeeds(source: string): Record<string, unknown[]> {
+  let seeds: unknown;
+  try {
+    seeds = JSON.parse(source);
+  }
+  catch (error) {
+    throw new Error(`Invalid seeds JSON: ${(error as SyntaxError).message}`, { cause: error });
+  }
+  if (!seeds || typeof seeds !== "object" || Array.isArray(seeds))
+    throw new Error("Seeds must be JSON collections by table.");
+  for (const [table, records] of Object.entries(seeds)) {
+    if (!Array.isArray(records))
+      throw new Error(`Seed collection "${table}" must be an array of records.`);
+    const invalid = records.findIndex(record => !record || typeof record !== "object" || Array.isArray(record));
+    if (invalid !== -1)
+      throw new Error(`Record ${invalid + 1} in seed collection "${table}" must be an object.`);
+  }
+  return seeds as Record<string, unknown[]>;
 }
