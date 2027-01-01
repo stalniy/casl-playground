@@ -122,6 +122,45 @@ describe(DynamicApp.name, () => {
     await expect.element(dialog.getByRole("button", { name: "Add member" })).toBeDisabled();
   });
 
+  it("requires a user-supplied id when the column has no default", async () => {
+    using fixture = setup();
+    const app = fixture.screen.container.querySelector<DynamicApp>("casl-dynamic-app")!;
+    const project = app.view!.rootEntityTypes[0];
+    project.columns[0].notNull = true;
+
+    await fixture.screen.getByRole("button", { name: "New Project" }).click();
+    const dialog = fixture.screen.getByRole("dialog");
+    const id = dialog.getByRole("textbox", { name: "id", exact: true });
+    const save = dialog.getByRole("button", { name: "Save" });
+    await expect.element(id).toHaveAttribute("required");
+    await save.click();
+    expect(fixture.request).not.toHaveBeenCalled();
+    await id.fill("custom");
+    await save.click();
+    expect(JSON.parse(fixture.request.mock.calls[0][0].body!).data).toMatchObject({ id: "custom" });
+  });
+
+  it("omits a primary key with a database default even when it is not named id", async () => {
+    using fixture = setup();
+    const app = fixture.screen.container.querySelector<DynamicApp>("casl-dynamic-app")!;
+    const project = app.view!.rootEntityTypes[0];
+    project.key = ["number"];
+    project.columns[0] = {
+      name: "number",
+      type: { kind: "integer", bits: 32 },
+      primaryKey: 1,
+      notNull: true,
+      defaultValue: "nextval('project_number_seq'::regclass)",
+    };
+
+    await fixture.screen.getByRole("button", { name: "New Project" }).click();
+    const dialog = fixture.screen.getByRole("dialog");
+    await expect.element(dialog.getByRole("textbox", { name: "number" })).not.toBeInTheDocument();
+    await dialog.getByRole("textbox", { name: "name", exact: true }).fill("Generated key");
+    await dialog.getByRole("button", { name: "Save" }).click();
+    expect(JSON.parse(fixture.request.mock.calls[0][0].body!).data).toEqual({ name: "Generated key" });
+  });
+
   it.each<{
     fields: Record<string, boolean>;
     disabled: { collection: boolean; role: boolean; nested: boolean };

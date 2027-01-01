@@ -2,8 +2,9 @@ import type { Column, ColumnType } from "../../../app/domain.ts";
 import type { LoadedColumn } from "../../domain/EntitySchema.ts";
 
 export type PostgresColumn = Omit<Column, "type"> & {
-  postgresType: string;
+  storageDataType: string;
   enumValues: string[] | null;
+  isGenAsisGenAsIdentityAlways: boolean;
 };
 
 export function describeColumn(
@@ -16,7 +17,7 @@ export function describeColumn(
   const choices = check?.match(/ARRAY\[(.*?)\]/i)?.[1].matchAll(/'((?:[^']|'')*)'/g);
   return {
     ...column,
-    type: resolveColumnType(column.postgresType.toLowerCase(), enumValues),
+    type: resolveColumnType(column.storageDataType.toLowerCase(), enumValues),
     seedChoices: choices && [...choices].map(match => match[1].replaceAll("''", "'")),
   };
 }

@@ -48,7 +48,7 @@ COMMENT ON TABLE projects IS '@embed(project_memberships via "project_membership
 
 Use one comma-separated declaration per directive per table. You can embed the same child table through different constraints with a distinct alias for each. Quote mixed-case constraint names and aliases as SQL identifiers. An older `@embed(child_table as alias)` must be updated to name its foreign key explicitly, even if only one matches. If it previously covered multiple foreign keys, choose one for the existing alias or use separate aliases and update any policies that reference them.
 
-The built-in `users` definition is read-only, but editable SQL can constrain its roles and tenants with enums. Seed at least one usable User. Each entity table needs a primary key; a single-column `id` key must be `text` or `varchar` with a UUID-generating default. Schema drafts must not contain `DROP`: applying the draft replaces the old schema automatically.
+The built-in `users` definition is read-only, but editable SQL can constrain its roles and tenants with enums. Seed at least one usable User. Each entity table needs a primary key. For key fields without a database default, provide a value when creating a record. Schema drafts must not contain `DROP`: applying the draft replaces the old schema automatically.
 
 ## Architecture
 

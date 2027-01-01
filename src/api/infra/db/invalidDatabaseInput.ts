@@ -36,13 +36,6 @@ const DATABASE_INPUT_ERRORS = {
     sqlState.raiseException,
     sqlState.withCheckOptionViolationClass,
   ],
-  id_default_evaluation_rejected: [
-    sqlState.featureNotSupported,
-    sqlState.dataException,
-    sqlState.integrityConstraintViolation,
-    sqlState.syntaxOrAccessRuleViolation,
-    sqlState.raiseException,
-  ],
   schema_metadata_save_rejected: [
     sqlState.syntaxOrAccessRuleViolation,
     sqlState.integrityConstraintViolation,

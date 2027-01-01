@@ -13,7 +13,6 @@ import {
   EntitySchema,
   type LoadedEntityTypeMetadata,
   validatePlaygroundEntityTypes,
-  validateSoleIdPrimaryKeyDefault,
 } from "../../domain/EntitySchema.ts";
 import { failure, success } from "../../domain/result.ts";
 
@@ -111,10 +110,15 @@ export class EntitySchemaRepository {
         const result = await tx.query<PostgresColumn>(
           `SELECT
           a.attname AS name,
-          format_type(a.atttypid, a.atttypmod) AS "postgresType",
+          format_type(a.atttypid, a.atttypmod) AS "storageDataType",
           a.attnotnull AS "notNull",
           COALESCE(array_position(pk.conkey, a.attnum), 0)::int AS "primaryKey",
-          pg_get_expr(d.adbin, d.adrelid) AS "defaultValue",
+          CASE WHEN a.attidentity = '' THEN pg_get_expr(d.adbin, d.adrelid)
+            ELSE format('nextval(%L::regclass)', pg_get_serial_sequence(
+              COALESCE(pg_partition_root(c.oid), c.oid::regclass)::text, a.attname
+            ))
+          END AS "defaultValue",
+          a.attidentity = 'a' AS "isGenAsIdentityAlways",
           (
             SELECT array_agg(e.enumlabel ORDER BY e.enumsortorder)
             FROM pg_enum e
@@ -254,36 +258,6 @@ async function initializeSchema(
   }
   if (reservedSchemaAttempt) return failure(invalidInput({ code: "reserved_schema_name", message: RESERVED_SCHEMA_ERROR }));
 
-  const ids = await tx.query<{
-    table: string;
-    postgresType: string;
-    defaultValue: string | null;
-  }>(`
-    SELECT c.table_name AS "table", c.data_type AS "postgresType", c.column_default AS "defaultValue"
-    FROM information_schema.columns c
-    JOIN information_schema.table_constraints t ON t.table_schema = c.table_schema
-      AND t.table_name = c.table_name AND t.constraint_type = 'PRIMARY KEY'
-    JOIN information_schema.key_column_usage k ON k.constraint_schema = t.constraint_schema
-      AND k.constraint_name = t.constraint_name AND k.table_name = t.table_name
-      AND k.column_name = c.column_name
-    WHERE c.table_schema = 'public' AND c.column_name = 'id'
-      AND (SELECT count(*) FROM information_schema.key_column_usage p
-          WHERE p.constraint_schema = t.constraint_schema AND p.constraint_name = t.constraint_name
-            AND p.table_name = t.table_name) = 1`);
-  for (const id of ids.rows) {
-    const validated = await validateSoleIdPrimaryKeyDefault(id, async (expression) => {
-      try {
-        const { rows } = await tx.query<{ first: string | null; second: string | null }>(
-          `SELECT (${expression})::text AS first, (${expression})::text AS second`,
-        );
-        return success(rows[0]);
-      }
-      catch (error) {
-        return invalidDatabaseInput(error, { code: "id_default_evaluation_rejected", table: id.table });
-      }
-    });
-    if (!validated.ok) return validated;
-  }
   try {
     await tx.query(`
       INSERT INTO "casl-playground".playground_entity_schema (id, sql, seeds) VALUES (1, $1, '{}')

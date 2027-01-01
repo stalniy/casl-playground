@@ -152,7 +152,7 @@ describe(generateSeeds.name, () => {
       code: { kind: "text", length: 3 },
       priority: { kind: "enum", values: ["normal", "urgent"] },
     });
-    expect(sample.metadata.columns.find(column => column.name === "code")?.postgresType)
+    expect(sample.metadata.columns.find(column => column.name === "code")?.storageDataType)
       .toBe("character varying(3)");
     const seeds = resultValue(await generateSeeds(schema, defaultSeeds.users));
     const row = seeds.samples[0];

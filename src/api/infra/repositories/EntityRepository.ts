@@ -96,10 +96,14 @@ export class EntityRepository {
         const name = quote(column.name);
         return fields.includes(column.name)
           ? `"__supplied".${name}`
-          : `(${column.defaultValue ?? "NULL"})::${column.postgresType} AS ${name}`;
+          : `(${column.defaultValue ?? "NULL"})::${column.storageDataType} AS ${name}`;
       });
+      const alwaysIdentityColumns = metadata.columns.filter(column => column.isGenAsIdentityAlways);
+      const overrideIdentity = alwaysIdentityColumns.length > 0
+        && alwaysIdentityColumns.every(column => !fields.includes(column.name));
       const { rows } = await this.#db.query<Row>(
         `INSERT INTO ${quote(metadata.table)} (${columns.join(", ")}) `
+        + (overrideIdentity ? "OVERRIDING SYSTEM VALUE " : "")
         + `SELECT ${columns.map(column => `${quote(metadata.table)}.${column}`).join(", ")} `
         + `FROM (SELECT ${proposed.join(", ")} `
         + `FROM jsonb_populate_record(NULL::${quote(metadata.table)}, $1::jsonb) AS "__supplied") AS ${quote(metadata.table)} `

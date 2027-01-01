@@ -37,8 +37,7 @@ export function formFields(
   const columns = entity.columns
     .filter(column => !managed.has(column.name) && !grouped.has(column.name)
       && (root.row ? can("read", column.name) : can("create", column.name))
-      && !(!row && entity.key.length === 1 && entity.key[0] === "id"
-        && column.name === "id" && column.defaultValue !== null))
+      && (row || !column.primaryKey || column.defaultValue === null))
     .map(column => scalarField(node, column, !!root.row && !can("update", column.name), readOnlyReason));
   const relations = entity.foreignKeys.flatMap(fk =>
     referenceField(view, node, fk, path, readOnlyReason));
@@ -89,7 +88,7 @@ function scalarField(
               name=${fieldName(node, column.name)}
               aria-label=${column.name}
               .value=${inputValue(column, row)}
-              ?required=${column.notNull && column.defaultValue === null && !column.primaryKey}
+              ?required=${column.notNull && column.defaultValue === null}
               ?disabled=${locked}
               title=${title}
               inputmode=${numeric ? "decimal" : "text"}
