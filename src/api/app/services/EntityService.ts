@@ -262,7 +262,10 @@ export class EntityService {
     if (!saveResult.ok) return saveResult;
 
     const { root, expectedBindings } = saveResult.value;
-    const validateBindingsResult = entityType.validateUnchangedBindings(expectedBindings, root.props);
+    const validateBindingsResult = entityType.validateUnchangedBindings(
+      expectedBindings,
+      root.props,
+    );
     if (!validateBindingsResult.ok) return validateBindingsResult;
 
     const saveChildrenResult = await saveChildren(entityRepository, root, instruction, identity);
@@ -275,7 +278,10 @@ export class EntityService {
       message: `${entityType.name}: aggregate root is unavailable after save.`,
     }));
 
-    const finalBindings = entityType.validateUnchangedBindings(expectedBindings, readBackResult.props);
+    const finalBindings = entityType.validateUnchangedBindings(
+      expectedBindings,
+      readBackResult.props,
+    );
     if (!finalBindings.ok) return finalBindings;
 
     return success(readBackResult);
@@ -302,7 +308,9 @@ async function createRoot(
   if (!supplied.ok) return supplied;
 
   const created = await entityRepository.create(entityType, supplied.value, writeWhere);
-  const root = created ? await entityRepository.find(created.type, created.props, where) : undefined;
+  const root = created
+    ? await entityRepository.find(created.type, created.props, where)
+    : undefined;
   if (!root) return saveEntityDenied("create", entityType);
 
   return success({ root, expectedBindings: supplied.value });
@@ -434,7 +442,10 @@ async function saveChildren(
   return success(undefined);
 }
 
-function embeddedEntityUnvailable(embeddedEntityType: EntityType, reason: EmbeddedRecordUnavailableReason) {
+function embeddedEntityUnvailable(
+  embeddedEntityType: EntityType,
+  reason: EmbeddedRecordUnavailableReason,
+) {
   return failure(invalidInput({
     code: "embedded_record_unavailable",
     entity: embeddedEntityType.name,

@@ -229,7 +229,7 @@ describe(EntityService.name + ".save", () => {
         children: [{ field: "children", foreignKey, operations: [
           { action: "delete", key: { id: "other" } },
         ] }],
-      })).resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("Record unavailable") } });
+      })).resolves.toMatchObject({ ok: false, error: { code: "embedded_record_unavailable", message: "Child: entity unavailable." } });
       expect((await repository.find(child, { id: "other" }))?.props).toMatchObject({ tenant: "b" });
 
       const updated = resultValue(await save({
@@ -271,7 +271,7 @@ describe(EntityService.name + ".save", () => {
     ]);
     expect(failed).toMatchObject({
       ok: false,
-      error: { code: "save_entity", message: "Create denied." },
+      error: { code: "save_entity", message: "Creating Document denied." },
     });
     expect(resultValue(saved).props).toMatchObject({ id: "concurrent" });
     expect(await repository.find(entity, { id: "duplicate" })).toBeUndefined();

@@ -133,7 +133,7 @@ describe(EntityService.name, () => {
     await expect(service.get("Document", { id: "blocked" }, actor))
       .resolves.toMatchObject({ ok: false, error: { code: "read_entity" } });
     await expect(service.save("Document", { action: "update", key: { id: "blocked" }, data: { title: "Denied" } }, actor))
-      .resolves.toMatchObject({ ok: false, error: { code: "save_entity", message: "Update denied." } });
+      .resolves.toMatchObject({ ok: false, error: { code: "save_entity", message: "Updating Document denied." } });
     expect(resultValue(await service.save("Document", { action: "update", key: { id: "allowed" }, data: { title: "Updated" } }, actor)).props)
       .toMatchObject({ title: "Updated" });
     expect(trace.authorization.some(item => item.stage === "object")).toBe(false);
@@ -769,12 +769,12 @@ describe(EntityService.name, () => {
       data: { state: "published" },
     }, actor);
     expect(result).toMatchObject({
-      ok: false,read_entity
+      ok: false,
       error: {
         category: "access_denied",
-        code: "record_read_denied",
+        code: "read_entity",
         details: { phase: "after_save" },
-        message: "Read denied.",
+        message: "Reading Document denied.",
       },
     });
     expect((await db.query("SELECT state FROM documents WHERE id = 'allowed'")).rows)
@@ -802,7 +802,7 @@ describe(EntityService.name, () => {
     for (const extra of [{ tenant: "b" }, { state: "draft" }] as Row[]) {
       const data = { id: "created", title: "Created", ...extra };
       await expect(service.save("Document", { action: "create", data }, actor))
-        .resolves.toMatchObject({ ok: false, error: { code: "save_entity", message: "Create denied." } });
+        .resolves.toMatchObject({ ok: false, error: { code: "save_entity", message: "Creating Document denied." } });
     }
     expect((await db.query("SELECT id FROM documents ORDER BY id")).rows)
       .toEqual([{ id: "allowed" }, { id: "blocked" }]);
@@ -829,7 +829,7 @@ describe(EntityService.name, () => {
       await expect(service.save("Document", {
         action: "create",
         data: { id: "created", title: "Created", ...extra },
-      }, actor)).resolves.toMatchObject({ ok: false, error: { code: "save_entity", message: "Create denied." } });
+      }, actor)).resolves.toMatchObject({ ok: false, error: { code: "save_entity", message: "Creating Document denied." } });
     }
     expect((await db.query("SELECT id FROM documents ORDER BY id")).rows)
       .toEqual([{ id: "allowed" }, { id: "blocked" }]);
@@ -847,7 +847,7 @@ describe(EntityService.name, () => {
     });
     const { service, actor, db } = fixture;
     await expect(service.save("Document", { action: "create", data: { title: "Denied", state: "published" } }, actor))
-      .resolves.toMatchObject({ ok: false, error: { code: "save_entity", message: "Create denied." } });
+      .resolves.toMatchObject({ ok: false, error: { code: "save_entity", message: "Creating Document denied." } });
     expect((await db.query("SELECT id FROM documents ORDER BY id")).rows)
       .toEqual([{ id: "allowed" }, { id: "blocked" }]);
     expect(resultValue(await service.save("Document", { action: "create", data: { title: "Granted" } }, actor)).props)
@@ -866,7 +866,7 @@ describe(EntityService.name, () => {
     `);
     const { db, service, actor } = fixture;
     await expect(service.save("Document", { action: "create", data: { id: "missing", title: "Denied" } }, actor))
-      .resolves.toMatchObject({ ok: false, error: { code: "save_entity", message: "Create denied." } });
+      .resolves.toMatchObject({ ok: false, error: { code: "save_entity", message: "Creating Document denied." } });
     expect((await db.query("SELECT id FROM documents ORDER BY id")).rows)
       .toEqual([{ id: "allowed" }, { id: "blocked" }]);
     expect(resultValue(await service.save("Document", { action: "create", data: { id: "new", title: "Granted" } }, actor)).props)
@@ -897,7 +897,7 @@ describe(EntityService.name, () => {
     await expect(service.save("Document", {
       action: "create",
       data: { id: "created", title: "Created" },
-    }, actor)).resolves.toMatchObject({ ok: false, error: { code: "save_entity", message: "Create denied." } });
+    }, actor)).resolves.toMatchObject({ ok: false, error: { code: "save_entity", message: "Creating Document denied." } });
     expect((await db.query("SELECT id FROM documents ORDER BY id")).rows)
       .toEqual([{ id: "allowed" }, { id: "blocked" }]);
   });
@@ -909,7 +909,7 @@ describe(EntityService.name, () => {
     });
     const { db, service, actor } = fixture;
     await expect(service.save("Document", { action: "create", data: { tenant: "b" } }, actor))
-      .resolves.toMatchObject({ ok: false, error: { code: "save_entity", message: "Create denied." } });
+      .resolves.toMatchObject({ ok: false, error: { code: "save_entity", message: "Creating Document denied." } });
     expect((await db.query("SELECT id FROM documents ORDER BY id")).rows)
       .toEqual([{ id: "allowed" }, { id: "blocked" }]);
     expect(resultValue(await service.save("Document", { action: "create", data: {} }, actor)).props)
@@ -920,7 +920,7 @@ describe(EntityService.name, () => {
     await using fixture = await setup(({ can }) => can("create", "Document", ["title"]));
     const { db, service, actor } = fixture;
     await expect(service.save("Document", { action: "create", data: { id: "allowed", title: "Created" } }, actor))
-      .resolves.toMatchObject({ ok: false, error: { code: "save_entity", message: "Create denied." } });
+      .resolves.toMatchObject({ ok: false, error: { code: "save_entity", message: "Creating Document denied." } });
     expect((await db.query("SELECT id, title FROM documents ORDER BY id")).rows)
       .toEqual([{ id: "allowed", title: "Allowed" }, { id: "blocked", title: "Blocked" }]);
   });
@@ -975,7 +975,7 @@ describe(EntityService.name, () => {
           { action: "create", data: { id: "first", title: "Allowed" } },
           { action: "create", data: note },
         ] }],
-      }, actor)).resolves.toMatchObject({ ok: false, error: { code: "save_entity", message: "Create denied." } });
+      }, actor)).resolves.toMatchObject({ ok: false, error: { code: "save_entity", message: "Creating Document denied." } });
       expect((await db.query("SELECT id FROM documents ORDER BY id")).rows)
         .toEqual([{ id: "allowed" }, { id: "blocked" }]);
       expect((await db.query("SELECT * FROM notes")).rows).toEqual([]);
@@ -1007,7 +1007,7 @@ describe(EntityService.name, () => {
         action: "create",
         data: { id: "note", title: "Allowed" },
       }] }],
-    }, actor)).resolves.toMatchObject({ ok: false, error: { code: "save_entity", message: "Create denied." } });
+    }, actor)).resolves.toMatchObject({ ok: false, error: { code: "save_entity", message: "Creating Document denied." } });
     expect((await db.query("SELECT id FROM documents ORDER BY id")).rows)
       .toEqual([{ id: "allowed" }, { id: "blocked" }]);
     expect((await db.query("SELECT * FROM notes")).rows).toEqual([]);
@@ -1075,15 +1075,15 @@ describe(EntityService.name, () => {
     expect((await db.query("SELECT * FROM document_grants")).rows).toHaveLength(2);
   });
 
-  it("short-circuits record operations without a type grantread_entity in SQL", async () => {
+  it("short-circuits record operations without a type grant in SQL", async () => {
     await using fixture = await setup(() => {});
     const { db, service, actor, trace } = fixture;
     await expect(service.save("Document", { action: "update", key: { id: "allowed" }, data: { title: "Denied" } }, actor))
-      .resolves.toMatchObject({ ok: false, error: { code: "save_entity", message: "Update denied." } });
+      .resolves.toMatchObject({ ok: false, error: { code: "save_entity", message: "Updating Document denied." } });
     await expect(service.get("Document", { id: "allowed" }, actor))
-      .resolves.toMatchObject({ ok: false, error: { code: "record_read_denied", message: "Read denied." } });
+      .resolves.toMatchObject({ ok: false, error: { code: "read_entity", message: "Reading Document denied." } });
     await expect(service.save("Document", { action: "create", data: { title: "Denied" } }, actor))
-      .resolves.toMatchObject({ ok: false, error: { code: "save_entity", message: "Create denied." } });
+      .resolves.toMatchObject({ ok: false, error: { code: "save_entity", message: "Creating Document denied." } });
     expect(trace.authorization).toEqual(["update", "read", "create"].map(action =>
       expect.objectContaining({ stage: "type", action, subject: "Document", allowed: false })));
     expect(trace.sql.map(item => item.sql)).toEqual(["BEGIN", "ROLLBACK", "BEGIN", "ROLLBACK"]);

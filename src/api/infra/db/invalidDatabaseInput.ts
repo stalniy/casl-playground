@@ -74,7 +74,6 @@ export function invalidDatabaseInput<const Case extends { code: ErrorCodes }>(
   throw error;
 }
 
-export interface DatabaseInputError<Case extends { code: ErrorCodes }> extends CategorizedError<"invalid_input", Case & { message: string }> {
-}
+export type DatabaseInputError<Case extends { code: ErrorCodes }> = CategorizedError<"invalid_input", Case & { message: string }>;
 
 export type CommitConstraintViolation = DatabaseInputError<{ code: "commit_constraint_violation" }>;
