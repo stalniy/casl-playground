@@ -20,7 +20,7 @@ export async function openTestDatabase(
 export async function createPostgresDb(sql: string, seeds: EntitySchemaSeeds) {
   const db = await openTestDatabase();
   try {
-    const result = await new EntitySchemaRepository(db).initializeEntitySchema(sql, seeds);
+    const result = await new EntitySchemaRepository(db).initializeAndFindEntitySchema(sql, seeds);
     if (result.ok) return success(db);
     await db.close();
     return result;

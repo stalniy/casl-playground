@@ -38,7 +38,7 @@ export class SessionService {
           await tx.getRepository("Policy").initializeRows(scenarios.map(({ id }) => id));
           return success(undefined);
         }
-        return repository.initializeEntitySchema(DEFAULT_SCHEMA_SQL, defaultSeeds);
+        return repository.initializeAndFindEntitySchema(DEFAULT_SCHEMA_SQL, defaultSeeds);
       });
       if (!initialized.ok) throw new Error(initialized.error.message);
       return db;

@@ -76,20 +76,26 @@ export class EntitySchemaRepository {
     await this.#db.exec("CREATE SCHEMA public AUTHORIZATION pg_database_owner; GRANT USAGE ON SCHEMA public TO PUBLIC; SET LOCAL search_path TO public;");
   }
 
-  initializeEntitySchema(sql: string, seeds: EntitySchemaSeeds) {
-    return this.#db.transaction(tx => initializeSchema(tx, sql, seeds));
-  }
-
   initializeAndFindEntitySchema(sql: string, seeds: EntitySchemaSeeds) {
     return this.#db.transaction(async (tx) => {
       const initialized = await initializeSchema(tx, sql, seeds);
       if (!initialized.ok) return initialized;
-      return tx.getRepository("EntitySchema").findEntitySchema();
+      const schema = await tx.getRepository("EntitySchema").findEntitySchema();
+      if (!schema.ok) return schema;
+      const inserted = await insertSeeds(tx, seeds, schema.value);
+      return inserted.ok ? schema : inserted;
     });
   }
 
   applySeeds(seeds: EntitySchemaSeeds) {
-    return this.#db.transaction(tx => insertSeeds(tx, seeds));
+    return this.#db.transaction(async (tx) => {
+      const schema = await tx.getRepository("EntitySchema").findEntitySchema();
+      if (!schema.ok) return schema;
+      await tx.query(`UPDATE "casl-playground".playground_entity_schema SET seeds = $1 WHERE id = 1`, [
+        JSON.stringify(seeds),
+      ]);
+      return insertSeeds(tx, seeds, schema.value);
+    });
   }
 
   findEntitySchema() {
@@ -224,11 +230,7 @@ export class EntitySchemaRepository {
   }
 }
 
-async function initializeSchema(
-  tx: DbAdapter,
-  sql: string,
-  seeds: EntitySchemaSeeds,
-) {
+async function initializeSchema(tx: DbAdapter, sql: string, seeds: EntitySchemaSeeds) {
   const isSchemaExist = await tx.getRepository("EntitySchema").schemaExists();
   if (!isSchemaExist) {
     await tx.exec(`
@@ -260,14 +262,14 @@ async function initializeSchema(
 
   try {
     await tx.query(`
-      INSERT INTO "casl-playground".playground_entity_schema (id, sql, seeds) VALUES (1, $1, '{}')
-      ON CONFLICT (id) DO UPDATE SET sql = EXCLUDED.sql
-    `, [sql]);
+      INSERT INTO "casl-playground".playground_entity_schema (id, sql, seeds) VALUES (1, $1, $2)
+      ON CONFLICT (id) DO UPDATE SET sql = EXCLUDED.sql, seeds = EXCLUDED.seeds
+    `, [sql, JSON.stringify(seeds)]);
   }
   catch (error) {
     return invalidDatabaseInput(error, { code: "schema_metadata_save_rejected" });
   }
-  return insertSeeds(tx, seeds);
+  return success(undefined);
 }
 
 function isReservedSchemaCollision({ code, message }: { code?: string; message?: string }) {
@@ -277,42 +279,49 @@ function isReservedSchemaCollision({ code, message }: { code?: string; message?:
 async function insertSeeds(
   db: DbAdapter,
   seeds: EntitySchemaSeeds,
+  schema: EntitySchema,
 ) {
-  await db.query(`UPDATE "casl-playground".playground_entity_schema SET seeds = $1 WHERE id = 1`, [
-    JSON.stringify(seeds),
-  ]);
+  const params: unknown[] = [];
+  const inserts: string[] = [];
+  const tables = new Map(schema.listEntityTypeMetadata().map(entity => [entity.table, entity]));
   for (const [table, records] of Object.entries(seeds)) {
-    const columns = await db.query<{ column_name: string; data_type: string }>(
-      "SELECT column_name, data_type FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1",
-      [table],
-    );
+    if (!records.length) continue;
+    const columns = tables.get(table)?.columns ?? [];
+    const batches = new Map<string, string[]>();
     for (const record of records) {
-      const fields = Object.keys(record);
-      const names = fields.map(
-        field =>
-          columns.rows.find(column => column.column_name === field)
-            ?.column_name
-            ?? columns.rows.find(
-              column =>
-                column.column_name.toLowerCase() === field.toLowerCase(),
-            )?.column_name
-            ?? field,
-      );
-      const placeholders = names.map((name, index) =>
-        columns.rows.find(column => column.column_name === name)?.data_type === "bytea"
-        && typeof record[fields[index]] === "string"
-          ? `$${index + 1}::text::bytea`
-          : `$${index + 1}`);
-      try {
-        await db.query(
-          `INSERT INTO ${quote(table)} (${names.map(quote).join(", ")}) VALUES (${placeholders.join(", ")})`,
-          Object.values(record),
-        );
+      const names = [];
+      const placeholders = [];
+      for (const field of Object.keys(record).sort()) {
+        const column = columns.find(column => column.name === field)
+          ?? columns.find(column => column.name.toLowerCase() === field.toLowerCase());
+        const value = record[field];
+        names.push(quote(column?.name ?? field));
+        params.push(value);
+        const parameter = `$${params.length}`;
+        placeholders.push(column?.storageDataType === "bytea" && typeof value === "string"
+          ? `${parameter}::text::bytea`
+          : parameter);
       }
-      catch (error) {
-        return invalidDatabaseInput(error, { code: "seed_rejected", table }, `Seed collection "${table}": `);
-      }
+      const fields = names.join(", ");
+      const values = `(${placeholders.join(", ")})`;
+      const batch = batches.get(fields);
+      if (batch) batch.push(values);
+      else batches.set(fields, [values]);
     }
+    for (const [fields, values] of batches) {
+      const insert = `INSERT INTO ${quote(table)} (${fields}) VALUES ${values.join(", ")}`;
+      inserts.push(`seed_${inserts.length} AS (${insert})`);
+    }
+  }
+  if (!inserts.length) return success(undefined);
+
+  try {
+    await db.query(`WITH ${inserts.join(", ")} SELECT 1`, params);
+  }
+  catch (error) {
+    const table = error instanceof protocol.messages.DatabaseError ? error.table : undefined;
+    const context = table ? `Seed collection "${table}": ` : "Seeds: ";
+    return invalidDatabaseInput(error, { code: "seed_rejected", table }, context);
   }
   return success(undefined);
 }
