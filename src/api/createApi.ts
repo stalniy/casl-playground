@@ -1,3 +1,4 @@
+import { invalidInput } from "./domain/errors.ts";
 import { Hono } from "hono";
 import { errorResponse, unexpectedErrorResponse } from "./http/responseUtils.ts";
 import type { SessionService } from "./app/services/SessionService.ts";
@@ -29,15 +30,22 @@ export function createApi(basePath: string, sessions: SessionService) {
   registerGetHealth(app);
 
   app.use("*", async (c, next) => {
-    const session = validate(identifier, c.req.header("x-playground-session"));
+    const sessionHeader = "x-playground-session";
+    const session = validate(identifier, c.req.header(sessionHeader), { code: "invalid_header", header: sessionHeader });
     if (!session.ok) return errorResponse(c, session.error);
+
     const scenario = findScenario(c.req.header("x-playground-scenario") ?? "");
-    if (!scenario) return errorResponse(c, { kind: "invalid", message: "Unknown scenario." });
+    if (!scenario) return errorResponse(c, invalidInput({ code: "unknown_scenario", message: "Unknown scenario." }));
+
     c.set("session", session.value);
     c.set("scenario", scenario);
-    const identity = validate(identifier, c.req.header("x-playground-identity"));
+
+    const identityHeader = "x-playground-identity";
+    const identity = validate(identifier, c.req.header(identityHeader), { code: "invalid_header", header: identityHeader });
     if (!identity.ok) return errorResponse(c, identity.error);
+
     c.set("identity", identity.value);
+
     await next();
     c.header(persistenceHeader, sessions.persistenceFailed(session.value) ? "failed" : "ok");
   });

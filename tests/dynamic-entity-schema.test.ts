@@ -68,20 +68,20 @@ CREATE TABLE notes (code TEXT PRIMARY KEY, body TEXT NOT NULL);`;
   it("keeps the active database when schema or seeds fail to apply", async () => {
     await using fixture = setup(new SessionService(openTestDatabase));
     const { sessions } = fixture;
-    const before = resultValue(await sessions.useResult("dynamic", ({ db }) =>
+    const before = resultValue(await sessions.use("dynamic", ({ db }) =>
       db.getRepository("EntitySchema").findEntitySchema()));
     await expect(
-      sessions.useResult("dynamic", ({ db, store }) =>
+      sessions.use("dynamic", ({ db, store }) =>
         createEntitySchemaService(db, store).applySchema("CREATE TABLE bad (", { users: defaultSeeds.users })),
     ).resolves.toMatchObject({ ok: false });
     await expect(
-      sessions.useResult("dynamic", ({ db, store }) =>
+      sessions.use("dynamic", ({ db, store }) =>
         createEntitySchemaService(db, store).applySchema(custom, {
           users: defaultSeeds.users,
           assignments: [{ teamCode: "missing", userId: "alice" }],
         })),
     ).resolves.toMatchObject({ ok: false });
-    await expect(sessions.useResult("dynamic", ({ db, store }) =>
+    await expect(sessions.use("dynamic", ({ db, store }) =>
       createEntitySchemaService(db, store).validateSchema(custom.replace(
         "REFERENCES teams(code)",
         "REFERENCES teams(code) DEFERRABLE INITIALLY DEFERRED",
@@ -90,21 +90,21 @@ CREATE TABLE notes (code TEXT PRIMARY KEY, body TEXT NOT NULL);`;
         assignments: [{ teamCode: "missing", userId: "alice" }],
       }))).resolves.toMatchObject({
       ok: false,
-      error: { kind: "invalid", message: expect.stringContaining("foreign key constraint") },
+      error: { code: "commit_constraint_violation", details: { sqlState: "23503" }, message: expect.stringContaining("foreign key constraint") },
     });
     await expect(
-      sessions.useResult("dynamic", ({ db, store }) =>
+      sessions.use("dynamic", ({ db, store }) =>
         createEntitySchemaService(db, store).applySchema(custom, {
           users: [{ id: "invalid id", name: "Alice", role: "viewer", tenantId: "one" }],
         })),
     ).resolves.toMatchObject({
       ok: false,
-      error: { kind: "invalid", message: expect.stringContaining("usable id") },
+      error: { code: "no_valid_user", message: expect.stringContaining("non-empty id") },
     });
-    const after = resultValue(await sessions.useResult("dynamic", ({ db }) =>
+    const after = resultValue(await sessions.use("dynamic", ({ db }) =>
       db.getRepository("EntitySchema").findEntitySchema()));
     expect(after.toJSON()).toEqual(before.toJSON());
-    const entitySchema = resultValue(await sessions.useResult("dynamic", ({ db, store }) =>
+    const entitySchema = resultValue(await sessions.use("dynamic", ({ db, store }) =>
       createEntitySchemaService(db, store).applySchema(custom, {
         users: defaultSeeds.users,
         teams: [{ code: "a", name: "A" }],
@@ -113,14 +113,17 @@ CREATE TABLE notes (code TEXT PRIMARY KEY, body TEXT NOT NULL);`;
     expect(entitySchema.listEntityTypeMetadata().some(entity => entity.table === "assignments")).toBe(true);
   }, 30000);
 
-  it("rejects a draft with no usable identity", async () => {
+  it.each([
+    { id: "invalid id", name: "Alice", role: "viewer", tenantId: "one" },
+    { id: "alice", name: "\t\u00a0\n", role: "viewer", tenantId: "one" },
+  ])("rejects a draft with no usable identity ($id, $name)", async (user) => {
     await using fixture = setup(new SessionService(openTestDatabase));
-    await expect(fixture.sessions.useResult("dynamic", ({ db, store }) =>
+    await expect(fixture.sessions.use("dynamic", ({ db, store }) =>
       createEntitySchemaService(db, store).validateSchema(custom, {
-        users: [{ id: "invalid id", name: "Alice", role: "viewer", tenantId: "one" }],
+        users: [user],
       }))).resolves.toMatchObject({
       ok: false,
-      error: { kind: "invalid", message: expect.stringContaining("usable id") },
+      error: { code: "no_valid_user", message: expect.stringContaining("non-empty id") },
     });
   });
 

@@ -42,7 +42,7 @@ describe(createDbAdapter.name, () => {
         expect(await tracedPolicies.findSource("abac")).toBe("uncommitted source");
         return success(undefined);
       });
-      return failure("invalid", "Discard changes");
+      return failure({ code: "discard_changes", message: "Discard changes" });
     });
 
     expect(result.ok).toBe(false);

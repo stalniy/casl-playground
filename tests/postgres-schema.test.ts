@@ -200,15 +200,15 @@ describe("PostgreSQL schema", () => {
     const { SessionService } = await import("../src/api/app/services/SessionService.ts");
     await using fixture = setup(new SessionService(openTestDatabase));
     const { sessions } = fixture;
-    const before = resultValue(await sessions.useResult("enum-test", ({ db }) =>
+    const before = resultValue(await sessions.use("enum-test", ({ db }) =>
       db.getRepository("EntitySchema").findEntitySchema()));
     await expect(
-      sessions.useResult("enum-test", ({ db, store }) =>
+      sessions.use("enum-test", ({ db, store }) =>
         createEntitySchemaService(db, store).applySchema("CREATE TYPE role AS ENUM ('viewer', );", {
           users: defaultSeeds.users,
         })),
     ).resolves.toMatchObject({ ok: false });
-    const after = resultValue(await sessions.useResult("enum-test", ({ db }) =>
+    const after = resultValue(await sessions.use("enum-test", ({ db }) =>
       db.getRepository("EntitySchema").findEntitySchema()));
     expect(after.toJSON()).toEqual(before.toJSON());
   }, 30000);
@@ -217,24 +217,24 @@ describe("PostgreSQL schema", () => {
     const { SessionService } = await import("../src/api/app/services/SessionService.ts");
     await using fixture = setup(new SessionService(openTestDatabase));
     const { sessions } = fixture;
-    const initial = resultValue(await sessions.useResult("test", async ({ db }) =>
+    const initial = resultValue(await sessions.use("test", async ({ db }) =>
       success(await db.query<{ name: string }>("SELECT name FROM users WHERE id = 'alice'"))));
     expect(initial.rows[0].name).toBe("Alice Morgan");
-    const snapshot = resultValue(await sessions.useResult("test", ({ db }) =>
+    const snapshot = resultValue(await sessions.use("test", ({ db }) =>
       db.getRepository("EntitySchema").findEntitySchema()));
     await expect(
-      sessions.useResult("test", ({ db, store }) =>
+      sessions.use("test", ({ db, store }) =>
         createEntitySchemaService(db, store).applySchema("CREATE TABLE bad (id TEXT PRIMARY KEY);", {
           users: defaultSeeds.users,
         })),
     ).resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("UUID-generating default") } });
     await expect(
-      sessions.useResult("test", ({ db, store }) =>
+      sessions.use("test", ({ db, store }) =>
         createEntitySchemaService(db, store).applySchema("CREATE TYPE role AS ENUM ('viewer', );", {
           users: defaultSeeds.users,
         })),
     ).resolves.toMatchObject({ ok: false });
-    const after = resultValue(await sessions.useResult("test", ({ db }) =>
+    const after = resultValue(await sessions.use("test", ({ db }) =>
       db.getRepository("EntitySchema").findEntitySchema()));
     expect(after.toJSON()).toEqual(snapshot.toJSON());
   }, 30000);
@@ -243,9 +243,9 @@ describe("PostgreSQL schema", () => {
     await using db = await openTestDatabase();
     const service = createEntitySchemaService(db);
     const sql = `CREATE TABLE notes (id text PRIMARY KEY DEFAULT '00000000-0000-0000-0000-000000000001');`;
-    await expect(service.applySchema(sql, { users: defaultSeeds.users })).resolves.toEqual({
+    await expect(service.applySchema(sql, { users: defaultSeeds.users })).resolves.toMatchObject({
       ok: false,
-      error: { kind: "invalid", message: "notes.id must be text with a UUID-generating default." },
+      error: { code: "invalid_id_default", details: { table: "notes" }, message: "notes.id must be text with a UUID-generating default." },
     });
   });
 
@@ -260,9 +260,9 @@ describe("PostgreSQL schema", () => {
       $$;
       CREATE TABLE notes (id text PRIMARY KEY DEFAULT fail_note_key());
     `;
-    await expect(service.applySchema(sql, { users: defaultSeeds.users })).resolves.toEqual({
+    await expect(service.applySchema(sql, { users: defaultSeeds.users })).resolves.toMatchObject({
       ok: false,
-      error: { kind: "invalid", message: "Cannot generate a note key" },
+      error: { code: "id_default_evaluation_rejected", details: { table: "notes", sqlState: "P0001" }, message: "Cannot generate a note key" },
     });
   });
 
@@ -297,23 +297,26 @@ describe("PostgreSQL schema", () => {
   it.each([
     {
       sql: "CREATE TABLE note (code text PRIMARY KEY); CREATE TABLE notes (code text PRIMARY KEY);",
+      code: "entity_name_collision",
       message: "Entity table names must resolve to distinct entity names.",
     },
     {
       sql: "DROP TABLE users;",
+      code: "incompatible_users_table_structure",
       message: "The built-in users table must retain its identity fields and primary key.",
     },
     {
       sql: "ALTER TABLE users DROP COLUMN \"tenantId\";",
+      code: "incompatible_users_table_structure",
       message: "The built-in users table must retain its identity fields and primary key.",
     },
-  ])("rejects invalid metadata on load: $sql", async ({ sql, message }) => {
+  ])("rejects invalid metadata on load: $sql", async ({ sql, code, message }) => {
     const db = resultValue(await createPostgresDb("", {}));
     try {
       await db.exec(sql);
-      await expect(db.getRepository("EntitySchema").findEntitySchema()).resolves.toEqual({
+      await expect(db.getRepository("EntitySchema").findEntitySchema()).resolves.toMatchObject({
         ok: false,
-        error: { kind: "invalid", message },
+        error: { code, message },
       });
     }
     finally {

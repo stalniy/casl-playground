@@ -1,4 +1,4 @@
-import { success, type DomainError, type Result } from "../../domain/result.ts";
+import { success, type Result } from "../../domain/result.ts";
 import { openDatabase, type DbAdapter, type DbConnection } from "../../infra/db/createDbAdapter.ts";
 import { DEFAULT_SCHEMA_SQL } from "../../infra/seeds/defaultEntitySchema.ts";
 import { defaultSeeds } from "../../infra/seeds/defaultSeeds.ts";
@@ -11,7 +11,6 @@ interface SessionScope {
   store: SessionStore<SessionStoreValues>;
 }
 
-type SessionWork<T> = (scope: SessionScope) => Promise<Result<T, DomainError>>;
 type OpenSession = SessionScope & { db: DbConnection };
 
 const CACHE_RETENTION_CONFIG = {
@@ -92,10 +91,10 @@ export class SessionService {
     await this.#get(session);
   }
 
-  async useResult<T>(
+  async use<R extends Result<unknown, unknown>>(
     session: string,
-    work: SessionWork<T>,
-  ): Promise<Result<T, DomainError>> {
+    work: (scope: SessionScope) => Promise<R>,
+  ): Promise<R> {
     const { db, store } = await this.#get(session);
     try {
       return await work({ db, store });

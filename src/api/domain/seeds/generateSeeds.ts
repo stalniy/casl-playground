@@ -1,3 +1,4 @@
+import { invalidInput } from "../errors.ts";
 import { faker } from "@faker-js/faker/locale/en";
 import type { Identity } from "../../../app/domain.ts";
 import type { EntitySchema, LoadedEntityTypeMetadata } from "../EntitySchema.ts";
@@ -14,8 +15,14 @@ export async function generateSeeds(schema: EntitySchema, identities: readonly I
       byTable
         .get(table)!
         .foreignKeys.every(fk => fk.target === table || !remaining.has(fk.target)));
-    if (!next)
-      return failure("invalid", `Cannot generate seeds: cyclic required foreign keys among ${[...remaining].join(", ")}.`);
+    if (!next) {
+      const tables = [...remaining];
+      return failure(invalidInput({
+        code: "seed_dependency_cycle",
+        tables,
+        message: `Cannot generate seeds: cyclic required foreign keys among ${tables.join(", ")}.`,
+      }));
+    }
     const entity = byTable.get(next)!;
     if (next === "users") {
       const rows = [];
@@ -90,11 +97,22 @@ function sample(
       ? row
       : targets?.length ? faker.helpers.arrayElement(targets) : undefined;
     if (!target || !targetRow)
-      return failure("invalid", `Cannot generate seeds for ${entity.table}: ${fk.target} has no referenced record.`);
+      return failure(invalidInput({
+        code: "seed_reference_unavailable",
+        table: entity.table,
+        target: fk.target,
+        message: `Cannot generate seeds for ${entity.table}: ${fk.target} has no referenced record.`,
+      }));
     for (let i = 0; i < fk.columns.length; i++) {
       const targetField = fk.targetColumns[i] || target.key[i];
       if (!(targetField in targetRow))
-        return failure("invalid", `Cannot generate seeds for ${entity.table}: ${fk.target}.${targetField} is unavailable.`);
+        return failure(invalidInput({
+          code: "seed_reference_field_unavailable",
+          table: entity.table,
+          target: fk.target,
+          field: targetField,
+          message: `Cannot generate seeds for ${entity.table}: ${fk.target}.${targetField} is unavailable.`,
+        }));
       row[fk.columns[i]] = targetRow[targetField];
     }
   }

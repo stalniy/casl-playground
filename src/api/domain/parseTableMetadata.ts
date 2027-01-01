@@ -1,5 +1,6 @@
+import { invalidInput } from "./errors.ts";
 import type { Embedding, EntityTypeMetadata, FieldBinding, Identity } from "../../app/domain.ts";
-import { failure, success, type DomainError, type Result } from "./result.ts";
+import { failure, success } from "./result.ts";
 
 const IDENTIFIER_PATTERN = String.raw`(?:"(?:[^"]|"")+"|[A-Za-z_\u0080-\uFFFF][\w$\u0080-\uFFFF]*)`;
 const BINDING_ENTRY_PATTERN = new RegExp(
@@ -13,7 +14,7 @@ const EMBEDDING_ENTRY_PATTERN = new RegExp(
 );
 const FORBIDDEN_FIELD_NAMES = new Set(["__proto__", "prototype", "constructor"]);
 
-export function parseTableMetadata(entities: EntityTypeMetadata[]): Result<void, DomainError> {
+export function parseTableMetadata(entities: EntityTypeMetadata[]) {
   for (const entity of entities) {
     const bindings = parseBindings(entity);
     if (!bindings.ok) return bindings;
@@ -25,14 +26,18 @@ export function parseTableMetadata(entities: EntityTypeMetadata[]): Result<void,
   return success(undefined);
 }
 
-function parseBindings(entity: EntityTypeMetadata): Result<FieldBinding[], DomainError> {
+function parseBindings(entity: EntityTypeMetadata) {
   const bindings: FieldBinding[] = [];
   if (!entity.comment) return success(bindings);
 
   const markers = declarationMarkers(entity.comment, "bind");
   const marker = markers[0];
   if (!marker) return success(bindings);
-  const invalid = (message: string) => failure("invalid", `Invalid @bind on ${entity.table}: ${message}`);
+  const invalid = (message: string) => failure(invalidInput({
+    code: "invalid_binding_declaration",
+    table: entity.table,
+    message: `Invalid @bind on ${entity.table}: ${message}`,
+  }));
   if (markers.length > 1) return invalid("Use one comma-separated declaration.");
 
   let rest = entity.comment.slice(marker.index! + 5).trimStart();
@@ -63,7 +68,7 @@ function parseBindings(entity: EntityTypeMetadata): Result<FieldBinding[], Domai
 function parseEmbeddings(
   parent: EntityTypeMetadata,
   entities: EntityTypeMetadata[],
-): Result<Embedding[], DomainError> {
+) {
   const embeddings: Embedding[] = [];
   if (!parent.comment) return success(embeddings);
 
@@ -71,7 +76,11 @@ function parseEmbeddings(
   const marker = markers[0];
   if (!marker) return success(embeddings);
 
-  const invalid = (message: string) => failure("invalid", `Invalid @embed on ${parent.table}: ${message}`);
+  const invalid = (message: string) => failure(invalidInput({
+    code: "invalid_embedding_declaration",
+    table: parent.table,
+    message: `Invalid @embed on ${parent.table}: ${message}`,
+  }));
   if (markers.length > 1) return invalid("Use one comma-separated declaration.");
 
   let rest = parent.comment.slice(marker.index! + 6).trimStart();

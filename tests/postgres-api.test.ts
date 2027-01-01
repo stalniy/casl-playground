@@ -1,9 +1,11 @@
+import { accessDenied } from "../src/api/domain/errors.ts";
 import { describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import { failure, success } from "../src/api/domain/result.ts";
 import { readResponse } from "../src/ui/services/client.ts";
 import { createApi } from "../src/api/createApi.ts";
 import { registerEntities } from "../src/api/http/routes/entities.ts";
+import type { UseAuthorizedSession } from "../src/api/http/bindSession.ts";
 import type { Environment } from "../src/api/http/context.ts";
 import { EntitySchema } from "../src/api/domain/EntitySchema.ts";
 import { projectReadableEntity } from "../src/api/app/projectReadableEntity.ts";
@@ -135,6 +137,7 @@ describe("PostgreSQL API", () => {
     expect(await response.json()).toEqual({
       error: `"casl-playground" is a reserved schema name.`,
       kind: "invalid",
+      code: "reserved_schema_name",
     });
   });
 
@@ -175,7 +178,7 @@ describe("PostgreSQL API", () => {
 
     const unknown = await request("/entities/Project", "GET", "unknown");
     expect(unknown.response.status).toBe(400);
-    expect(await unknown.response.json()).toEqual({ error: "Unknown simulated identity.", kind: "invalid" });
+    expect(await unknown.response.json()).toEqual({ error: "Unknown simulated identity.", kind: "invalid", code: "unknown_identity" });
     expect(unknown.trace.steps).toEqual([
       { kind: "sql", statement: expect.objectContaining({ sql: identityLookup, params: ["unknown"] }) },
       { kind: "identity", requested: "unknown", user: null },
@@ -243,7 +246,7 @@ describe("PostgreSQL API", () => {
     await using fixture = setup(new SessionService(openTestDatabase));
     const { sessions } = fixture;
     const api = createApi("/api", sessions);
-    resultValue(await sessions.useResult("invalid-persisted-ability", async ({ db }) =>
+    resultValue(await sessions.use("invalid-persisted-ability", async ({ db }) =>
       success(await db.query(`UPDATE "casl-playground".playground_policy SET source = $2 WHERE scenario_id = $1`, [
         "abac",
         "export function rulesFor() {}",
@@ -269,11 +272,11 @@ describe("PostgreSQL API", () => {
     });
     const invalidUpload = await request("PUT", { source: "export function defineAbility( {" });
     expect(invalidUpload.status).toBe(400);
-    expect(await invalidUpload.json()).toEqual({ error: "Invalid ability source", kind: "invalid" });
+    expect(await invalidUpload.json()).toEqual({ error: "Invalid ability source", kind: "invalid", code: "invalid_ability_source" });
     expect((await request("PUT")).status).toBe(400);
     expect((await request("DELETE")).status).toBe(404);
     expect((await request("PUT", { source: null })).status).toBe(204);
-    const { rows } = resultValue(await sessions.useResult("invalid-persisted-ability", async ({ db }) =>
+    const { rows } = resultValue(await sessions.use("invalid-persisted-ability", async ({ db }) =>
       success(await db.query(`SELECT source FROM "casl-playground".playground_policy WHERE scenario_id = 'abac'`))));
     expect(rows).toEqual([{ source: null }]);
     const restored = await request();
@@ -376,29 +379,29 @@ describe("PostgreSQL API", () => {
     try {
       const unknown = await request("/entities/Unknown");
       expect(unknown.status).toBe(400);
-      expect(await unknown.json()).toEqual({ error: "Unknown entity.", kind: "invalid" });
+      expect(await unknown.json()).toEqual({ error: "Unknown entity type.", kind: "invalid", code: "unknown_entity_type" });
       for (const method of ["GET", "DELETE"]) {
         const missing = await request(`/entities/Workspace/${encodeURIComponent("{}")}`, method);
         expect(missing.status).toBe(400);
-        expect(await missing.json()).toEqual({ error: "Missing record key.", kind: "invalid" });
+        expect(await missing.json()).toEqual({ error: "Missing record key.", kind: "invalid", code: "incomplete_entity_key" });
       }
       const missingUpdate = await request("/entities/Workspace", "PUT", { action: "update", key: {} });
       expect(missingUpdate.status).toBe(400);
-      expect(await missingUpdate.json()).toEqual({ error: "Missing record key.", kind: "invalid" });
+      expect(await missingUpdate.json()).toEqual({ error: "Missing record key.", kind: "invalid", code: "incomplete_entity_key" });
       const absent = await request(`/entities/Workspace/${encodeURIComponent(JSON.stringify({ id: "absent" }))}`, "DELETE");
       expect(absent.status).toBe(404);
-      expect(await absent.json()).toEqual({ error: "Record not found.", kind: "not-found" });
+      expect(await absent.json()).toEqual({ error: "Entity Workspace has not been found.", kind: "not-found", code: "entity" });
       const path = `/entities/Workspace/${encodeURIComponent(JSON.stringify({ id: "platform" }))}`;
       const before = await (await request(path)).json();
       const blocked = await request(path, "DELETE");
       expect(blocked.status).toBe(400);
-      expect(await blocked.json()).toEqual({ error: expect.stringContaining("foreign key constraint"), kind: "invalid" });
+      expect(await blocked.json()).toEqual({ error: expect.stringContaining("foreign key constraint"), kind: "invalid", code: "delete_blocked_by_reference" });
       expect(await (await request(path)).json()).toEqual(before);
-      resultValue(await sessions.useResult("invalid-key", async ({ db }) =>
+      resultValue(await sessions.use("invalid-key", async ({ db }) =>
         success(await db.exec(`ALTER TABLE projects ALTER CONSTRAINT "projects_workspaceId_fkey" DEFERRABLE INITIALLY DEFERRED`))));
       const deferred = await request(path, "DELETE");
       expect(deferred.status).toBe(400);
-      expect(await deferred.json()).toEqual({ error: expect.stringContaining("foreign key constraint"), kind: "invalid" });
+      expect(await deferred.json()).toEqual({ error: expect.stringContaining("foreign key constraint"), kind: "invalid", code: "delete_blocked_by_reference" });
       expect(await (await request(path)).json()).toEqual(before);
     }
     finally {
@@ -423,7 +426,7 @@ describe("PostgreSQL API", () => {
       { trace: { sql: [], steps: [], authorization: [] } },
     );
     try {
-      resultValue(await sessions.useResult("unexpected-save", async ({ db }) => {
+      resultValue(await sessions.use("unexpected-save", async ({ db }) => {
         await db.exec(`
           CREATE FUNCTION fail_membership() RETURNS trigger LANGUAGE plpgsql AS $$
           BEGIN
@@ -538,7 +541,16 @@ describe("PostgreSQL API", () => {
 
   it("validates action-specific keys for root and embedded save operations", async () => {
     const api = new Hono<Environment>();
-    const useAuthorized = vi.fn(async () => failure("denied", "Forbidden"));
+    const sessionEntered = vi.fn();
+    const useAuthorized: UseAuthorizedSession = async (_, work) => {
+      sessionEntered();
+      return work({
+        entitiesService: {
+          get: async () => failure(accessDenied({ code: "read_entity", phase: "lookup", message: "Reading Project denied." })),
+          save: async () => failure(accessDenied({ code: "save_entity", action: "create", message: "Creating Project denied." })),
+        },
+      } as unknown as Parameters<typeof work>[0]);
+    };
     registerEntities(api, useAuthorized);
     const save = (draft: unknown) => api.request("/entities/Project", {
       method: "PUT",
@@ -551,7 +563,7 @@ describe("PostgreSQL API", () => {
       body: "{",
     });
     expect(malformed.status).toBe(400);
-    expect(await malformed.json()).toEqual({ error: "Expected a JSON body.", kind: "invalid" });
+    expect(await malformed.json()).toEqual({ error: "Expected a JSON body.", kind: "invalid", code: "invalid_json" });
     const deletion = { action: "delete", key: { id: "atlas" } };
     expect((await save(deletion)).status).toBe(400);
     for (const invalid of [{ action: "create", key: { id: "atlas" } }, { action: "update" }]) {
@@ -562,7 +574,7 @@ describe("PostgreSQL API", () => {
         children: [{ field: "members", foreignKey: 1, operations: [invalid] }],
       })).status).toBe(400);
     }
-    expect(useAuthorized).not.toHaveBeenCalled();
+    expect(sessionEntered).not.toHaveBeenCalled();
     expect((await save({ action: "create", data: { id: "atlas" } })).status).toBe(403);
     const update = {
       action: "update",
@@ -570,7 +582,7 @@ describe("PostgreSQL API", () => {
       children: [{ field: "members", foreignKey: 1, operations: [deletion] }],
     };
     expect((await save(update)).status).toBe(403);
-    expect(useAuthorized).toHaveBeenCalledTimes(2);
+    expect(sessionEntered).toHaveBeenCalledTimes(2);
   });
 
   it("runs PostgreSQL requests and restores the exported SQL", async () => {
@@ -603,7 +615,7 @@ describe("PostgreSQL API", () => {
     const actingUserPath = `/entities/users/${encodeURIComponent(JSON.stringify({ id: "eli" }))}`;
     const protectedUser = await request(actingUserPath, "DELETE");
     expect(protectedUser.status).toBe(403);
-    expect(await protectedUser.json()).toEqual({ error: "Delete denied.", kind: "denied" });
+    expect(await protectedUser.json()).toEqual({ error: "Deleting User denied.", kind: "denied", code: "delete_entity" });
     expect((await request(actingUserPath)).status).toBe(200);
     expect(await (await request("/entities/users")).json()).toEqual(users);
     const directory = await request("/users", "GET", undefined, "unknown");
@@ -629,7 +641,7 @@ describe("PostgreSQL API", () => {
 
     const unknownIdentity = await request("/entities/Project", "GET", undefined, "unknown");
     expect(unknownIdentity.status).toBe(400);
-    expect(await unknownIdentity.json()).toEqual({ error: "Unknown simulated identity.", kind: "invalid" });
+    expect(await unknownIdentity.json()).toEqual({ error: "Unknown simulated identity.", kind: "invalid", code: "unknown_identity" });
     const created = await request("/entities/Workspace", "PUT", {
       action: "create",
       data: {
@@ -676,12 +688,12 @@ describe("PostgreSQL API", () => {
     expect(
       await (await request(`/entities/Workspace/${key}`)).json(),
     ).toMatchObject({ name: "New" });
-    resultValue(await sessions.useResult("test", async ({ db }) =>
+    resultValue(await sessions.use("test", async ({ db }) =>
       success(await db.query("SET application_name = 'playground-test'"))));
     const dump = await request("/database", "GET", undefined, "unknown");
     expect(dump.status).toBe(200);
     expect(dump.headers.get("content-type")).toContain("application/sql");
-    resultValue(await sessions.useResult("test", async ({ db }) => {
+    resultValue(await sessions.use("test", async ({ db }) => {
       expect((await db.query("SHOW application_name")).rows)
         .toEqual([{ application_name: "playground-test" }]);
       expect((await db.query("SHOW row_security")).rows).toEqual([{ row_security: "on" }]);
@@ -698,7 +710,7 @@ describe("PostgreSQL API", () => {
     expect(afterExport.status, await afterExport.clone().text()).toBe(200);
     const deniedDelete = await request(`/entities/Workspace/${key}`, "DELETE", undefined, "maya");
     expect(deniedDelete.status).toBe(403);
-    expect(await deniedDelete.json()).toEqual({ error: "Delete denied.", kind: "denied" });
+    expect(await deniedDelete.json()).toEqual({ error: "Deleting Workspace denied.", kind: "denied", code: "delete_entity" });
     const deleted = await request(`/entities/Workspace/${key}`, "DELETE");
     expect(deleted.status).toBe(204);
     expect(await deleted.clone().text()).toBe("");
@@ -888,7 +900,8 @@ describe("PostgreSQL API", () => {
       data: { name: "Hidden" },
     });
     expect(hiddenUpdate.status, await hiddenUpdate.clone().text()).toBe(403);
-    resultValue(await sessions.useResult("field-permissions", async ({ db }) =>
+    expect(await hiddenUpdate.json()).toEqual({ error: "Reading Project denied.", kind: "denied", code: "read_entity" });
+    resultValue(await sessions.use("field-permissions", async ({ db }) =>
       success(await db.query("UPDATE projects SET name = 'Hidden' WHERE id = 'beacon'"))));
     const unreadableUpdate = await request("/entities/Project", "PUT", {
       action: "update",
@@ -896,7 +909,7 @@ describe("PostgreSQL API", () => {
       data: { name: "Visible" },
     });
     expect(unreadableUpdate.status, await unreadableUpdate.clone().text()).toBe(403);
-    const { rows: savedProjects } = resultValue(await sessions.useResult("field-permissions", async ({ db }) =>
+    const { rows: savedProjects } = resultValue(await sessions.use("field-permissions", async ({ db }) =>
       success(await db.query("SELECT id, name FROM projects WHERE id IN ('atlas', 'beacon', 'hidden') ORDER BY id"))));
     expect(savedProjects).toEqual([{ id: "atlas", name: "Changed" }, { id: "beacon", name: "Hidden" }]);
   });

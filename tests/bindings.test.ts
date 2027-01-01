@@ -47,7 +47,7 @@ describe("Field bindings", () => {
     "@bind(owner = actor.id, OWNER = actor.name)",
     "@bind(owner = actor.id) @bind(id = actor.id)",
   ])("rejects invalid declarations: %s", (comment: string) => {
-    expect(parseTableMetadata([entity(comment)])).toMatchObject({ ok: false, error: { kind: "invalid", message: expect.stringMatching(/Invalid @bind on documents:/) } });
+    expect(parseTableMetadata([entity(comment)])).toMatchObject({ ok: false, error: { code: "invalid_binding_declaration", details: { table: "documents" }, message: expect.stringMatching(/Invalid @bind on documents:/) } });
   });
 
   it("assigns all configured fields and prevents changes even with unrestricted writes", async () => {

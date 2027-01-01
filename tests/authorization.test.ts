@@ -115,7 +115,7 @@ describe("Authorization", () => {
                 delete: grants.manage.includes(project.id),
               },
             }))));
-          await expect(service.list("ProjectMembership", authz)).resolves.toMatchObject({ ok: false, error: { kind: "invalid" } });
+          await expect(service.list("ProjectMembership", authz)).resolves.toMatchObject({ ok: false, error: { code: "direct_embedded_type_access" } });
           expect(trace.authorization).toHaveLength(6);
           expect(trace.authorization.every(check => check.subject === "Project")).toBe(true);
         }
@@ -164,11 +164,11 @@ describe("Authorization", () => {
     const key = { id: "orbit-launch" };
 
     await expect(service.get("Project", key, abac))
-      .resolves.toMatchObject({ ok: false, error: { kind: "denied" } });
+      .resolves.toMatchObject({ ok: false, error: { code: "read_entity" } });
     await expect(service.get("Project", key, claims))
       .resolves.toMatchObject({ ok: true, value: { props: key } });
     await expect(service.get("Project", key, abac))
-      .resolves.toMatchObject({ ok: false, error: { kind: "denied" } });
+      .resolves.toMatchObject({ ok: false, error: { code: "read_entity" } });
   });
 
   it("preserves ordered allow and deny rules, including a higher-priority exception", async () => {

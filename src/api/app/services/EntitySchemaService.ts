@@ -1,3 +1,4 @@
+import { invalidInput } from "../../domain/errors.ts";
 import { failure, success } from "../../domain/result.ts";
 import type { DbAdapter } from "../../infra/db/createDbAdapter.ts";
 import type { EntitySchemaSeeds } from "../../infra/repositories/EntitySchemaRepository.ts";
@@ -84,11 +85,11 @@ export class EntitySchemaService {
 async function initializeSchema(db: DbAdapter, sql: string, seeds: EntitySchemaSeeds) {
   const schema = await db.getRepository("EntitySchema").initializeAndFindEntitySchema(sql, seeds);
   if (!schema.ok) return schema;
-  const identities = await db.getRepository("User").list();
-  const hasValidUsers = identities.some(user => /^[a-zA-Z0-9_-]{1,80}$/.test(user.id)
-    && [user.name, user.role, user.tenantId].every(value => typeof value === "string" && value.trim()));
+
+  const hasValidUsers = await db.getRepository("User").hasValidUsers();
+
   if (!hasValidUsers) {
-    return failure("invalid", "Provide at least one User with usable id, name, role, and tenantId.");
+    return failure(invalidInput({ code: "no_valid_user", message: "Provide at least one User with non-empty id, name, role, and tenantId." }));
   }
   return schema;
 }
