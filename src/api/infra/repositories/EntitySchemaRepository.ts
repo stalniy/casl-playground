@@ -1,8 +1,9 @@
+import { invalidInput } from "../../domain/errors.ts";
 import { protocol } from "@electric-sql/pglite";
 import type { DbAdapter } from "../db/createDbAdapter.ts";
 import { describeColumn, type PostgresColumn } from "../db/describeColumn.ts";
 import { quote } from "../db/quote.ts";
-import { DATABASE_INPUT_ERRORS, invalidDatabaseInput } from "../db/invalidDatabaseInput.ts";
+import { invalidDatabaseInput } from "../db/invalidDatabaseInput.ts";
 import { DEFAULT_READONLY_SCHEMA_SQL } from "../seeds/defaultEntitySchema.ts";
 import type { ForeignKey } from "../../../app/domain.ts";
 import { scenarios } from "../../../app/scenarios.ts";
@@ -14,7 +15,7 @@ import {
   validatePlaygroundEntityTypes,
   validateSoleIdPrimaryKeyDefault,
 } from "../../domain/EntitySchema.ts";
-import { failure, success, type Result, type DomainError } from "../../domain/result.ts";
+import { failure, success } from "../../domain/result.ts";
 
 export type EntitySchemaSeeds = Record<string, Record<string, unknown>[]>;
 
@@ -92,7 +93,7 @@ export class EntitySchemaRepository {
     return this.#db.transaction(tx => insertSeeds(tx, seeds));
   }
 
-  async findEntitySchema(): Promise<Result<EntitySchema, DomainError>> {
+  findEntitySchema() {
     return this.#db.transaction(async (tx) => {
       const tables = await tx.query<TableRow>(`
         SELECT
@@ -196,8 +197,6 @@ export class EntitySchemaRepository {
           AND u.contype IN ('u', 'p', 'c')`,
           [name],
         );
-        if (!key.length) return failure("invalid", `Table ${name} requires a primary key.`);
-
         const checks = constraints.rows.filter(item => item.kind === "c").map(item => item.definition);
 
         entityTypes.push({
@@ -226,7 +225,8 @@ async function initializeSchema(
   sql: string,
   seeds: EntitySchemaSeeds,
 ) {
-  if (!await tx.getRepository("EntitySchema").schemaExists()) {
+  const isSchemaExist = await tx.getRepository("EntitySchema").schemaExists();
+  if (!isSchemaExist) {
     await tx.exec(`
       CREATE SCHEMA "casl-playground";
       CREATE TABLE "casl-playground".playground_entity_schema (
@@ -248,11 +248,11 @@ async function initializeSchema(
   catch (error) {
     if (reservedSchemaAttempt
       || (error instanceof protocol.messages.DatabaseError && isReservedSchemaCollision(error))) {
-      return failure("invalid", RESERVED_SCHEMA_ERROR);
+      return failure(invalidInput({ code: "reserved_schema_name", message: RESERVED_SCHEMA_ERROR }));
     }
-    return invalidDatabaseInput(error, DATABASE_INPUT_ERRORS.entitySchemaSql);
+    return invalidDatabaseInput(error, { code: "schema_sql_rejected" });
   }
-  if (reservedSchemaAttempt) return failure("invalid", RESERVED_SCHEMA_ERROR);
+  if (reservedSchemaAttempt) return failure(invalidInput({ code: "reserved_schema_name", message: RESERVED_SCHEMA_ERROR }));
 
   const ids = await tx.query<{
     table: string;
@@ -279,7 +279,7 @@ async function initializeSchema(
         return success(rows[0]);
       }
       catch (error) {
-        return invalidDatabaseInput(error, DATABASE_INPUT_ERRORS.idDefaultExpression);
+        return invalidDatabaseInput(error, { code: "id_default_evaluation_rejected", table: id.table });
       }
     });
     if (!validated.ok) return validated;
@@ -291,7 +291,7 @@ async function initializeSchema(
     `, [sql]);
   }
   catch (error) {
-    return invalidDatabaseInput(error, DATABASE_INPUT_ERRORS.entitySchemaMetadata);
+    return invalidDatabaseInput(error, { code: "schema_metadata_save_rejected" });
   }
   return insertSeeds(tx, seeds);
 }
@@ -336,7 +336,7 @@ async function insertSeeds(
         );
       }
       catch (error) {
-        return invalidDatabaseInput(error, DATABASE_INPUT_ERRORS.seedInsert, `Seed collection "${table}": `);
+        return invalidDatabaseInput(error, { code: "seed_rejected", table }, `Seed collection "${table}": `);
       }
     }
   }

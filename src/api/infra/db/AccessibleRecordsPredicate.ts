@@ -39,7 +39,7 @@ export class AccessibleRecordsPredicate {
         stage: "sql-filter",
         scenario: this.#scenarioId,
         action: this.#action,
-        subject: entityType.metadata.name,
+        subject: entityType.name,
         use,
         ...(fields ? { fields } : {}),
         ...(nonRestrictedFields ? { defaultFieldOnly: true } : {}),

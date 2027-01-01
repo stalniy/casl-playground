@@ -3,7 +3,6 @@ import type { UseSession } from "../bindSession.ts";
 import type { Api } from "../context.ts";
 import { body } from "../validation.ts";
 import { errorResponse, respondWithResult } from "../responseUtils.ts";
-import { success } from "../../domain/result.ts";
 import { DEFAULT_SCHEMA_SQL } from "../../infra/seeds/defaultEntitySchema.ts";
 import { defaultSeeds } from "../../infra/seeds/defaultSeeds.ts";
 import { hasDropKeyword } from "../../infra/db/hasDropKeyword.ts";
@@ -26,9 +25,7 @@ export function registerApplySchema(app: Api, use: UseSession) {
       if (save) {
         return use(c, ({ entitySchemaService }) => entitySchemaService.applySchema(sql, seeds));
       }
-      const result = await use(c, async ({ entitySchemaService }) =>
-        success(await entitySchemaService.validateSchema(sql, seeds)));
-      return result.ok ? result.value : result;
+      return use(c, ({ entitySchemaService }) => entitySchemaService.validateSchema(sql, seeds));
     }));
   }
 }
@@ -38,9 +35,7 @@ export function registerGenerateSeeds(app: Api, use: UseSession) {
   app.post("/entity-schema/generate-seeds", respondWithResult(async (c) => {
     const input = await body(c, generateSeedsSchemaInput);
     if (!input.ok) return input;
-    const result = await use(c, async ({ entitySchemaService }) =>
-      success(await entitySchemaService.generateSeeds(input.value.sql)));
-    return result.ok ? result.value : result;
+    return use(c, ({ entitySchemaService }) => entitySchemaService.generateSeeds(input.value.sql));
   }));
 }
 

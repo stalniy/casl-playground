@@ -50,7 +50,7 @@ export function registerEntities(app: Api, useAuthorized: UseAuthorizedSession) 
   app.get("/entities/:entity/:key", respondWithResult((c: ApiContext<"/entities/:entity/:key">) =>
     useAuthorized(c, async ({ entitiesService, entityAuthz }) => {
       const name = c.req.param("entity");
-      const key = validate(keySchema, c.req.param("key"));
+      const key = validate(keySchema, c.req.param("key"), { code: "invalid_entity_key" });
       if (!key.ok) return key;
       const result = await entitiesService.get(name, key.value, entityAuthz);
       if (!result.ok) return result;
@@ -77,7 +77,7 @@ export function registerEntities(app: Api, useAuthorized: UseAuthorizedSession) 
 
   app.delete("/entities/:entity/:key", async (c) => {
     const result = await useAuthorized(c, async ({ entitiesService, entityAuthz }) => {
-      const key = validate(keySchema, c.req.param("key"));
+      const key = validate(keySchema, c.req.param("key"), { code: "invalid_entity_key" });
       if (!key.ok) return key;
       return entitiesService.delete(c.req.param("entity"), key.value, entityAuthz);
     });

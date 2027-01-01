@@ -1,24 +1,24 @@
+import { invalidInput } from "../domain/errors.ts";
 import { AppContainer, createContainer } from "../app/createContainer.ts";
 import { EntityAuthorizationService } from "../app/services/EntityAuthorizationService.ts";
 import type { SessionService } from "../app/services/SessionService.ts";
 import { ExecutionTrace } from "../app/trace.ts";
-import { failure, success, type DomainError, type Result } from "../domain/result.ts";
+import { failure, success, type Result } from "../domain/result.ts";
 import { UserRepository } from "../infra/repositories/UserRepository.ts";
 import type { ApiContext } from "./context.ts";
 
-type RequestWork<T> = (services: AppContainer) =>
-  Result<T, DomainError> | Promise<Result<T, DomainError>>;
-
 export function bindSession(sessions: SessionService) {
-  function use<T>(c: ApiContext, work: RequestWork<T>) {
-    return sessions.useResult(c.get("session"), async scope =>
+  function use<R extends Result<unknown, unknown>>(
+    c: ApiContext,
+    work: (services: AppContainer) => R | Promise<R>,
+  ) {
+    return sessions.use(c.get("session"), async scope =>
       work(createContainer({ ...scope, trace: c.env.trace })));
   }
 
-  function useAuthorized<T>(
+  function useAuthorized<R extends Result<unknown, unknown>>(
     c: ApiContext,
-    work: (services: AuthorizedRequestServices) =>
-      Result<T, DomainError> | Promise<Result<T, DomainError>>,
+    work: (services: AuthorizedRequestServices) => R | Promise<R>,
   ) {
     return use(c, async (services) => {
       const userResult = await findActingUser(
@@ -54,6 +54,6 @@ type AuthorizedRequestServices = AppContainer & {
 async function findActingUser(userId: string, trace: ExecutionTrace, users: UserRepository) {
   const user = await users.find(userId);
   trace.steps.push({ kind: "identity", requested: userId, user: user ?? null });
-  if (!user) return failure("invalid", "Unknown simulated identity.");
+  if (!user) return failure(invalidInput({ code: "unknown_identity", message: "Unknown simulated identity." }));
   return success(user);
 }

@@ -271,7 +271,7 @@ describe(EntityService.name + ".save", () => {
     ]);
     expect(failed).toMatchObject({
       ok: false,
-      error: { kind: "denied", message: "Create denied." },
+      error: { code: "save_entity", message: "Create denied." },
     });
     expect(resultValue(saved).props).toMatchObject({ id: "concurrent" });
     expect(await repository.find(entity, { id: "duplicate" })).toBeUndefined();

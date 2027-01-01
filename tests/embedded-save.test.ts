@@ -87,7 +87,7 @@ describe("Embedded save", () => {
     await expect(removeLinked("atlas", target.field, source.foreignKeys[0]))
       .resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("Invalid embedding") } });
     await expect(removeLinked("atlas", target.field, target.foreignKeys[0]))
-      .resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("Record unavailable") } });
+      .resolves.toMatchObject({ ok: false, error: { code: "embedded_record_unavailable", details: { reason: "delete_not_applied" } } });
     expect(resultValue(await removeLinked("beacon", target.field, target.foreignKeys[0])).props)
       .toMatchObject({ targetNotes: [] });
     expect(resultValue(await service.get("Project", { id: "atlas" }, actor)).props)
@@ -163,11 +163,11 @@ describe("Embedded save", () => {
       members: [{ projectId: "noah-project", userId: "noah", tenantId: "tenant-2" }],
     });
     await expect(service.get("Project", { id: "alice-project" }, noah))
-      .resolves.toMatchObject({ ok: false, error: { kind: "denied" } });
+      .resolves.toMatchObject({ ok: false, error: { code: "read_entity" } });
     await expect(service.get("Project", { id: "alice-project" }, alice))
       .resolves.toMatchObject({ ok: true, value: { props: { tenantId: "tenant-1" } } });
     await expect(service.delete("User", { id: "noah" }, noah))
-      .resolves.toEqual({ ok: false, error: { kind: "denied", message: "Delete denied." } });
+      .resolves.toMatchObject({ ok: false, error: { category: "access_denied", code: "delete_entity" } });
   });
 
   it("binds generated parent keys and applies child defaults with parent create permission", async () => {
@@ -237,12 +237,12 @@ describe("Embedded save", () => {
     expect(resultValue(await service.get("User", { id: "maya" }, actor)).props).toMatchObject({
       memberships: expect.arrayContaining([expect.objectContaining({ userId: "maya" })]),
     });
-    await expect(service.list("ProjectMembership", actor)).resolves.toMatchObject({ ok: false, error: { kind: "invalid" } });
-    await expect(service.get("ProjectMembership", key, actor)).resolves.toMatchObject({ ok: false, error: { kind: "invalid" } });
+    await expect(service.list("ProjectMembership", actor)).resolves.toMatchObject({ ok: false, error: { code: "direct_embedded_type_access" } });
+    await expect(service.get("ProjectMembership", key, actor)).resolves.toMatchObject({ ok: false, error: { code: "direct_embedded_type_access" } });
     await expect(service.save("ProjectMembership", { action: "update", key, data: { role: "viewer" } }, actor))
-      .resolves.toMatchObject({ ok: false, error: { kind: "invalid" } });
+      .resolves.toMatchObject({ ok: false, error: { code: "direct_embedded_type_access" } });
     await expect(service.delete("project_memberships", key, actor))
-      .resolves.toMatchObject({ ok: false, error: { kind: "invalid" } });
+      .resolves.toMatchObject({ ok: false, error: { code: "direct_embedded_type_access" } });
     expect(trace.authorization.every(item => item.subject !== "ProjectMembership")).toBe(true);
   });
 
@@ -254,13 +254,13 @@ describe("Embedded save", () => {
       INSERT INTO notes VALUES ('orphan', NULL);
     `);
     const { service, actor } = fixture.context(({ can }) => can("manage", "Project"));
-    await expect(service.list("Note", actor)).resolves.toMatchObject({ ok: false, error: { kind: "invalid" } });
+    await expect(service.list("Note", actor)).resolves.toMatchObject({ ok: false, error: { code: "direct_embedded_type_access" } });
     expect(resultValue(await service.get("Project", { id: "atlas" }, actor)).props).toMatchObject({ notes: [] });
     await expect(service.save("Project", {
       action: "update",
       key: { id: "atlas" },
       children: [fixture.section("projects", [{ action: "delete", key: { code: "orphan" } }])],
-    }, actor)).resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("Record unavailable") } });
+    }, actor)).resolves.toMatchObject({ ok: false, error: { code: "embedded_record_unavailable", details: { reason: "missing_parent_link" } } });
     expect((await fixture.db.query("SELECT * FROM notes")).rows).toEqual([{ code: "orphan", project_code: null }]);
   });
 
@@ -273,7 +273,7 @@ describe("Embedded save", () => {
         key: { id: "atlas" },
         data: { name: "Changed" },
         children: [fixture.section("projects", [{ action: "update", key: { projectId: "atlas", userId: "alice" }, data }])],
-      }, actor)).resolves.toMatchObject({ ok: false, error: { kind: "invalid", message: expect.stringContaining("ProjectMembership") } });
+      }, actor)).resolves.toMatchObject({ ok: false, error: { code: "entity_data_invalid", message: expect.stringContaining("ProjectMembership") } });
     }
     expect(trace.sql.some(item => /^(INSERT|UPDATE|DELETE)/.test(item.sql))).toBe(false);
   });
@@ -290,7 +290,7 @@ describe("Embedded save", () => {
       ])],
     }, actor)).resolves.toMatchObject({
       ok: false,
-      error: { kind: "invalid", message: expect.stringMatching(/duplicate key/i) },
+      error: { code: "entity_save_rejected", details: { sqlState: "23505" }, message: expect.stringMatching(/duplicate key/i) },
     });
     expect((await db.query("SELECT * FROM projects WHERE name = 'Rollback'")).rows).toHaveLength(0);
   });
@@ -317,7 +317,7 @@ describe("Embedded save", () => {
       ])],
     }, actor)).resolves.toMatchObject({
       ok: false,
-      error: { kind: "invalid", message: expect.stringContaining("Bound field \"tenantId\"") },
+      error: { code: "bound_field_changed", details: { column: "tenantId" }, message: expect.stringContaining("Bound field \"tenantId\"") },
     });
     expect(trace.sql.at(-1)?.sql).toBe("ROLLBACK");
     expect((await db.query("SELECT id FROM projects WHERE id = 'rollback'")).rows).toEqual([]);
@@ -359,18 +359,31 @@ describe("Embedded save", () => {
     await using fixture = await setup();
     const { context, section } = fixture;
     const { service, actor } = context();
-    for (const operation of [
-      { action: "update", key: { projectId: "atlas", userId: "alice" }, data: { userId: "bob" } },
-      { action: "delete", key: { projectId: "beacon", userId: "alice" } },
-      { action: "delete", key: { projectId: "missing", userId: "alice" } },
-    ] as EmbeddedEntitySaveInstruction[]) {
+    const cases: { operation: EmbeddedEntitySaveInstruction; code: string; message: RegExp }[] = [
+      {
+        operation: { action: "update", key: { projectId: "atlas", userId: "alice" }, data: { userId: "bob" } },
+        code: "immutable_key_changed",
+        message: /keys cannot be changed/,
+      },
+      {
+        operation: { action: "delete", key: { projectId: "beacon", userId: "alice" } },
+        code: "embedded_record_unavailable",
+        message: /unavailable/,
+      },
+      {
+        operation: { action: "delete", key: { projectId: "missing", userId: "alice" } },
+        code: "embedded_record_unavailable",
+        message: /unavailable/,
+      },
+    ];
+    for (const { operation, code, message } of cases) {
       await expect(service.save("Project", {
         action: "update",
         key: { id: "atlas" },
         children: [section("projects", [operation])],
       }, actor)).resolves.toMatchObject({
         ok: false,
-        error: { kind: "invalid", message: expect.stringMatching(/keys cannot be changed|unavailable/) },
+        error: { code, message: expect.stringMatching(message) },
       });
     }
     await expect(service.save("Workspace", {
@@ -392,12 +405,12 @@ describe("Embedded save", () => {
       action: "update",
       key: { id: "atlas" },
       children: [section("projects", [{ action: "update", key: { projectId: "atlas", userId: "alice" }, data: { role: "viewer" } }])],
-    }, actor)).resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("Update denied") } });
+    }, actor)).resolves.toMatchObject({ ok: false, error: { category: "access_denied", code: "save_entity", details: { action: "update" } } });
     await expect(service.save("Project", {
       action: "update",
       key: { id: "beacon" },
       children: [section("projects", [{ action: "delete", key: { projectId: "beacon", userId: "maya" } }])],
-    }, actor)).resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("Update denied") } });
+    }, actor)).resolves.toMatchObject({ ok: false, error: { category: "access_denied", code: "save_entity", details: { action: "update" } } });
   });
 
   it("does not let staged membership additions grant permission", async () => {
@@ -412,7 +425,7 @@ describe("Embedded save", () => {
       key: { id: "eli" },
       data: { name: "Granted" },
       children: [section("users", [{ action: "create", data: { tenantId: "tenant-1", projectId: "atlas" } }])],
-    }, actor)).resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("Update denied") } });
+    }, actor)).resolves.toMatchObject({ ok: false, error: { category: "access_denied", code: "save_entity", details: { action: "update" } } });
   });
 
   it("keeps starting-state grants through removal and uses the new state on later saves", async () => {
@@ -439,7 +452,7 @@ describe("Embedded save", () => {
       action: "update",
       key: { id: "alice" },
       data: { name: "Denied" },
-    }, actor)).resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("Update denied") } });
+    }, actor)).resolves.toMatchObject({ ok: false, error: { category: "access_denied", code: "save_entity", details: { action: "update" } } });
   });
 
   it("denies child creates and deletes on read-only parents and preserves untouched rows", async () => {
@@ -449,7 +462,7 @@ describe("Embedded save", () => {
       can("read", "Project");
     });
     await expect(service.save("Project", { action: "update", key: { id: "beacon" } }, actor))
-      .resolves.toMatchObject({ ok: false, error: { kind: "denied", message: "Update denied." } });
+      .resolves.toMatchObject({ ok: false, error: { category: "access_denied", code: "save_entity", details: { action: "update" } } });
     expect((await db.query("SELECT * FROM project_memberships WHERE \"projectId\" = 'beacon'")).rows)
       .toContainEqual({ projectId: "beacon", userId: "maya", tenantId: "tenant-1", role: "projectAdmin" });
     const denied = context(({ can }) => {
@@ -463,7 +476,7 @@ describe("Embedded save", () => {
         action: "update",
         key: { id: "beacon" },
         children: [section("projects", [operation])],
-      }, denied.actor)).resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("Update denied") } });
+      }, denied.actor)).resolves.toMatchObject({ ok: false, error: { category: "access_denied", code: "save_entity", details: { action: "update" } } });
     }
   });
 
@@ -573,14 +586,14 @@ describe("Embedded save", () => {
           action: "update",
           key: { id: "platform" },
           children: [userSection("alice")],
-        }, actor)).resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("Update denied") } });
+        }, actor)).resolves.toMatchObject({ ok: false, error: { category: "access_denied", code: "save_entity", details: { action: "update" } } });
         await database.query("INSERT INTO project_memberships (\"projectId\", \"userId\", \"tenantId\") VALUES ('atlas', 'alice', 'tenant-1')");
         await database.query("UPDATE users SET name = 'Alice' WHERE id = 'alice'");
         await expect(service.save("Workspace", {
           action: "update",
           key: { id: "platform" },
           children: grantDraft,
-        }, eli)).resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("Update denied") } });
+        }, eli)).resolves.toMatchObject({ ok: false, error: { category: "access_denied", code: "save_entity", details: { action: "update" } } });
         expect((await database.query("SELECT * FROM project_memberships WHERE \"userId\" = 'eli'")).rows).toHaveLength(0);
       }
     }

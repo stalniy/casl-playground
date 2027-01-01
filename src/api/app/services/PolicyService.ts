@@ -1,3 +1,4 @@
+import { invalidInput } from "../../domain/errors.ts";
 import type { ScenarioId } from "../../../app/domain.ts";
 import { getDefaultAbilitySource } from "../../../app/scenarios.ts";
 import { failure, success } from "../../domain/result.ts";
@@ -41,8 +42,8 @@ export class PolicyService {
       try {
         this.#factoryFor(source);
       }
-      catch {
-        return failure("invalid", "Invalid ability source");
+      catch (error) {
+        return failure(invalidInput({ code: "invalid_ability_source", message: "Invalid ability source", cause: error }));
       }
     }
 

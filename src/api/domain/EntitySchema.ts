@@ -1,4 +1,5 @@
-import { failure, success, type DomainError, type Result } from "./result.ts";
+import { invalidInput } from "./errors.ts";
+import { failure, success, type Result } from "./result.ts";
 import { z } from "zod";
 import type {
   Column,
@@ -21,36 +22,50 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function validatePlaygroundEntityTypes(
   entityTypes: readonly EntityTypeMetadata[],
-): Result<void, DomainError> {
-  if (new Set(entityTypes.map(entity => entity.name)).size !== entityTypes.length) {
-    return failure("invalid", "Entity table names must resolve to distinct entity names.");
+) {
+  const withoutPrimaryKey = entityTypes.find(entity => !entity.key.length);
+  if (withoutPrimaryKey) {
+    const { table } = withoutPrimaryKey;
+    return failure(invalidInput({
+      code: "primary_key_required",
+      table,
+      message: `Table ${table} requires a primary key.`,
+    }));
+  }
+
+  const uniqueEntityTypesNames = new Set(entityTypes.map(entity => entity.name));
+  if (uniqueEntityTypesNames.size !== entityTypes.length) {
+    return failure(invalidInput({ code: "entity_name_collision", message: "Entity table names must resolve to distinct entity names." }));
   }
   const users = entityTypes.find(entity => entity.table === "users");
   if (
     !users || users.key.length !== 1 || users.key[0] !== "id"
     || !EXPECTED_USER_COLUMNS.every(field => users.columns.some(column => column.name === field))
   ) {
-    return failure("invalid", "The built-in users table must retain its identity fields and primary key.");
+    return failure(invalidInput({
+      code: "incompatible_users_table_structure",
+      message: "The built-in users table must retain its identity fields and primary key.",
+    }));
   }
   return success(undefined);
 }
 
-export async function validateSoleIdPrimaryKeyDefault(
+export async function validateSoleIdPrimaryKeyDefault<E>(
   { table, postgresType, defaultValue }: Pick<LoadedColumn, "postgresType" | "defaultValue"> & { table: string },
   sampleDefault: (expression: string) => Promise<Result<{
     first: string | null;
     second: string | null;
-  }, DomainError>>,
-): Promise<Result<void, DomainError>> {
+  }, E>>,
+) {
   const message = `${table}.id must be text with a UUID-generating default.`;
   if (!["text", "character varying"].includes(postgresType) || !defaultValue) {
-    return failure("invalid", message);
+    return failure(invalidInput({ code: "invalid_id_default", table, message }));
   }
   const sample = await sampleDefault(defaultValue);
   if (!sample.ok) return sample;
   const { first, second } = sample.value;
   if (!first || !second || !UUID.test(first) || !UUID.test(second) || first === second) {
-    return failure("invalid", message);
+    return failure(invalidInput({ code: "invalid_id_default", table, message }));
   }
   return success(undefined);
 }
@@ -241,14 +256,22 @@ class EntityType {
     return this.#validationSchema;
   }
 
-  validateRecordInstruction(draft: EmbeddedEntitySaveInstruction): Result<void, DomainError> {
-    if (draft.action !== "create" && !this.hasRecordKey(draft.key)) {
-      return failure("invalid", "Missing record key.");
+  validateSaveInstruction(instruction: EmbeddedEntitySaveInstruction) {
+    if (instruction.action !== "create") {
+      const key = this.validateRecordKey(instruction.key);
+      if (!key.ok) return key;
     }
-    if (draft.action === "delete") return success(undefined);
-    const result = this.getValidationSchema().safeParse(draft.data ?? {});
+    if (instruction.action === "delete") return success(undefined);
+
+    const result = this.getValidationSchema().safeParse(instruction.data ?? {});
     if (!result.success) {
-      return failure("invalid", `${this.name}: ${result.error.issues.map(issue => issue.message).join(", ")}`);
+      const issues = result.error.issues;
+      return failure(invalidInput({
+        code: "entity_data_invalid",
+        entity: this.name,
+        issues,
+        message: `${this.name}: ${issues.map(issue => issue.message).join(", ")}`,
+      }));
     }
     return success(undefined);
   }
@@ -272,10 +295,14 @@ class EntityType {
     return Object.keys(data).filter(field => Object.hasOwn(shape, field));
   }
 
-  withBoundValues(data: Row, user?: Identity): Result<Row, DomainError> {
+  withBoundValues(data: Row, user?: Identity) {
     const entityType = this.metadata;
     if (!entityType.bindings?.length) return success(data);
-    if (!user) return failure("invalid", `${entityType.name}: Field bindings require an acting user.`);
+    if (!user) return failure(invalidInput({
+      code: "binding_actor_required",
+      entity: entityType.name,
+      message: `${entityType.name}: Field bindings require an acting user.`,
+    }));
     const values = Object.create(null);
     for (const binding of entityType.bindings) {
       values[binding.column] = user[binding.userField];
@@ -289,10 +316,22 @@ class EntityType {
     return this.metadata.key.every(field => key[field] != null);
   }
 
+  validateRecordKey(key: Row) {
+    const emptyKeyFields = this.metadata.key.filter(field => key[field] == null);
+    return emptyKeyFields.length
+      ? failure(invalidInput({ code: "incomplete_entity_key", fields: emptyKeyFields, message: "Missing record key." }))
+      : success(undefined);
+  }
+
   validateUnchangedBindings(expected: Row, data: Row) {
     for (const { column } of this.metadata.bindings ?? []) {
       if (column in data && expected[column] !== data[column]) {
-        return failure("invalid", `${this.metadata.name}: Bound field "${column}" cannot be changed.`);
+        return failure(invalidInput({
+          code: "bound_field_changed",
+          entity: this.name,
+          column,
+          message: `${this.name}: Bound field "${column}" cannot be changed.`,
+        }));
       }
     }
     return success(undefined);
@@ -301,7 +340,12 @@ class EntityType {
   validateUnchangedKeys(current: Row, data: Row, embedded: boolean) {
     for (const field of this.#immutableFields(embedded)) {
       if (field in data && !sameKeyValue(data[field], current[field])) {
-        return failure("invalid", `${this.metadata.name}: ${embedded ? "Embedded primary and foreign keys" : "Primary keys"} cannot be changed.`);
+        return failure(invalidInput({
+          code: "immutable_key_changed",
+          entity: this.name,
+          field,
+          message: `${this.name}: ${embedded ? "Embedded primary and foreign keys" : "Primary keys"} cannot be changed.`,
+        }));
       }
     }
     return success(undefined);

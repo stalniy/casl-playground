@@ -1,14 +1,26 @@
+import { invalidInput } from "../domain/errors.ts";
 import { z } from "zod";
 import type { ApiContext } from "./context.ts";
 import { failure, success } from "../domain/result.ts";
 
 export const identifier = z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/);
 
-export function validate<T>(schema: z.ZodType<T>, value: unknown) {
+type ValidationErrors =
+  | { code: "invalid_header"; header: string }
+  | { code: "invalid_entity_key" }
+  | { code: "invalid_body" };
+
+export function validate<T, const Error extends ValidationErrors>(
+  schema: z.ZodType<T>,
+  value: unknown,
+  errorDetails: Error,
+) {
   const result = schema.safeParse(value);
-  return result.success
-    ? success(result.data)
-    : failure("invalid", result.error.issues.map(issue => issue.message).join(", "));
+  if (result.success) return success(result.data);
+
+  const issues = result.error.issues;
+  const error = { ...errorDetails, issues, message: issues.map(issue => issue.message).join(", ") };
+  return failure(invalidInput(error));
 }
 
 export async function body<T>(c: ApiContext, schema: z.ZodType<T>) {
@@ -18,7 +30,7 @@ export async function body<T>(c: ApiContext, schema: z.ZodType<T>) {
   }
   catch (error) {
     if (!(error instanceof SyntaxError)) throw error;
-    return failure("invalid", "Expected a JSON body.");
+    return failure(invalidInput({ code: "invalid_json", message: "Expected a JSON body." }));
   }
-  return validate(schema, value);
+  return validate(schema, value, { code: "invalid_body" });
 }

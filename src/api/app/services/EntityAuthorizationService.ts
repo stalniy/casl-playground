@@ -49,7 +49,7 @@ export class EntityAuthorizationService {
   can(action: Action, resource: ResourceType | Entity): boolean {
     const [type, props] = typeof resource === "string"
       ? [resource, undefined]
-      : [resource.type.metadata.name, resource.props];
+      : [resource.type.name, resource.props];
     const result = inspectAbility(this.#getAbility(), this.#scenarioId, action, type, props);
     const decision: AbilityCheck = {
       stage: result.call.attributes ? "object" : "type",

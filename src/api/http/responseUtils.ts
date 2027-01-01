@@ -1,9 +1,18 @@
+import type { accessDenied, invalidInput, notFound } from "../domain/errors.ts";
 import type { ApiContext } from "./context.ts";
-import type { DomainError, Result } from "../domain/result.ts";
+import type { Result } from "../domain/result.ts";
 
-export function errorResponse(c: ApiContext, error: DomainError) {
-  const status = { "invalid": 400, "denied": 403, "not-found": 404 } as const;
-  return c.json({ error: error.message, kind: error.kind }, status[error.kind]);
+type ResponseError = ReturnType<typeof invalidInput | typeof accessDenied | typeof notFound>;
+
+const responseByCategory = {
+  invalid_input: { status: 400, kind: "invalid" },
+  access_denied: { status: 403, kind: "denied" },
+  not_found: { status: 404, kind: "not-found" },
+} as const satisfies Record<ResponseError["category"], { status: 400 | 403 | 404; kind: string }>;
+
+export function errorResponse(c: ApiContext, error: ResponseError) {
+  const { status, kind } = responseByCategory[error.category];
+  return c.json({ error: error.message, kind, code: error.code }, status);
 }
 
 export function unexpectedErrorResponse(error: unknown, c: ApiContext) {
@@ -16,7 +25,7 @@ export function respondWithResult<
   P extends string,
   T extends object | string | number | boolean | null,
 >(
-  handler: (c: ApiContext<P>) => Result<T, DomainError> | Promise<Result<T, DomainError>>,
+  handler: (c: ApiContext<P>) => Result<T, ResponseError> | Promise<Result<T, ResponseError>>,
 ): (c: ApiContext<P>) => Promise<Response> {
   return async (c: ApiContext<P>) => {
     const result = await handler(c);

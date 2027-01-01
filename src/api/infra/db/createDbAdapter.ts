@@ -2,12 +2,12 @@ import { PGlite, type QueryOptions, type Results, type Transaction } from "@elec
 import { pgDump } from "@electric-sql/pglite-tools/pg_dump";
 import type { ExecutionTrace, SqlTrace } from "../../app/trace.ts";
 import type { Value } from "../../../app/domain.ts";
-import type { DomainError, Result } from "../../domain/result.ts";
+import type { Failure, Result } from "../../domain/result.ts";
 import { EntityRepository } from "../repositories/EntityRepository.ts";
 import { EntitySchemaRepository } from "../repositories/EntitySchemaRepository.ts";
 import { PolicyRepository } from "../repositories/PolicyRepository.ts";
 import { UserRepository } from "../repositories/UserRepository.ts";
-import { DATABASE_INPUT_ERRORS, invalidDatabaseInput } from "./invalidDatabaseInput.ts";
+import { invalidDatabaseInput, type CommitConstraintViolation } from "./invalidDatabaseInput.ts";
 
 interface Repositories {
   Entity: EntityRepository;
@@ -31,10 +31,10 @@ export interface DbAdapter {
   ): Promise<Results<T>>;
   exec(sql: string): Promise<Results[]>;
   execScript(sql: string, onNotice?: QueryOptions["onNotice"]): Promise<Results[]>;
-  transaction<T>(work: (adapter: DbAdapter) => Promise<Result<T, DomainError>>):
-    Promise<Result<T, DomainError>>;
-  withTemporary<T>(work: (adapter: DbAdapter) => Promise<Result<T, DomainError>>):
-    Promise<Result<T, DomainError>>;
+  transaction<R extends Result<unknown, unknown>>(work: (adapter: DbAdapter) => Promise<R>):
+    Promise<R | Failure<CommitConstraintViolation>>;
+  withTemporary<R extends Result<unknown, unknown>>(work: (adapter: DbAdapter) => Promise<R>):
+    Promise<R | Failure<CommitConstraintViolation>>;
   withTrace(trace: ExecutionTrace): DbAdapter;
   dump(): Promise<Blob>;
 }
@@ -116,10 +116,12 @@ function adapterFor(
       await using temporary = await openTemporary();
       return await temporary.transaction(work);
     },
-    async transaction<T>(work: (adapter: DbAdapter) => Promise<Result<T, DomainError>>) {
+    async transaction<R extends Result<unknown, unknown>>(
+      work: (adapter: DbAdapter) => Promise<R>,
+    ) {
       if ("rollback" in db) return work(adapter);
       let readyToCommit = false;
-      let result: Result<T, DomainError>;
+      let result: R;
       try {
         result = await db.transaction(async (tx) => {
           traceQuery("BEGIN");
@@ -132,7 +134,7 @@ function adapterFor(
       catch (error) {
         traceQuery("ROLLBACK");
         if (readyToCommit) {
-          return invalidDatabaseInput(error, DATABASE_INPUT_ERRORS.constraintViolation);
+          return invalidDatabaseInput(error, { code: "commit_constraint_violation" });
         }
         throw error;
       }

@@ -31,7 +31,7 @@ describe(parseTableMetadata.name, () => {
     "@embed(children via first_fk as \"$permissions\")",
     "@embed(children via first_fk as members) @embed(children via second_fk as other)",
   ])("rejects invalid declarations with parent and entry diagnostics: %s", (comment) => {
-    expect(parseTableMetadata(entities(comment))).toMatchObject({ ok: false, error: { kind: "invalid", message: expect.stringMatching(/Invalid @embed on parents:/) } });
+    expect(parseTableMetadata(entities(comment))).toMatchObject({ ok: false, error: { code: "invalid_embedding_declaration", details: { table: "parents" }, message: expect.stringMatching(/Invalid @embed on parents:/) } });
   });
 
   it.each([
@@ -40,7 +40,7 @@ describe(parseTableMetadata.name, () => {
   ])("requires a selector in legacy declarations: %s", (comment) => {
     expect(parseTableMetadata(entities(comment))).toMatchObject({
       ok: false,
-      error: { kind: "invalid", message: expect.stringContaining("child_table via foreign_key_constraint as alias") },
+      error: { code: "invalid_embedding_declaration", details: { table: "parents" }, message: expect.stringContaining("child_table via foreign_key_constraint as alias") },
     });
   });
 

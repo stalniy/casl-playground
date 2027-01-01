@@ -22,7 +22,7 @@ CREATE TABLE children (id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text, name
     await using fixture = await setup();
     const { service, actor } = fixture;
     await expect(service.save("children", { action: "update", key: { id: "a" }, data: { id: "new", name: "Changed" } }, actor))
-      .resolves.toMatchObject({ ok: false, error: { kind: "invalid" } });
+      .resolves.toMatchObject({ ok: false, error: { code: "immutable_key_changed" } });
     expect((await fixture.db.query("SELECT id, name FROM children WHERE id = 'a'")).rows)
       .toEqual([{ id: "a", name: "A" }]);
   });
@@ -35,7 +35,7 @@ CREATE TABLE children (id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text, name
     expect(resultValue(await service.save("children", { action: "create", data: { id: "named", name: "Named" } }, actor)).props)
       .toMatchObject({ id: "named" });
     await expect(service.save("children", { action: "create", data: { id: "named", name: "Duplicate" } }, actor))
-      .resolves.toMatchObject({ ok: false, error: { kind: "invalid" } });
+      .resolves.toMatchObject({ ok: false, error: { code: "entity_save_rejected", details: { sqlState: "23505" } } });
   });
 
   async function setup() {
