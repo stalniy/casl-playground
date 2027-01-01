@@ -1,5 +1,5 @@
 import { invalidInput } from "./errors.ts";
-import { failure, success, type Result } from "./result.ts";
+import { failure, success } from "./result.ts";
 import { z } from "zod";
 import type {
   Column,
@@ -14,11 +14,14 @@ import type {
 
 export type { EntityType };
 
-export type LoadedColumn = Column & { postgresType: string; seedChoices?: string[] };
+export type LoadedColumn = Column & {
+  storageDataType: string;
+  isGenAsIdentityAlways?: boolean;
+  seedChoices?: string[];
+};
 export type LoadedEntityTypeMetadata = Omit<EntityTypeMetadata, "columns"> & { columns: LoadedColumn[] };
 
 const EXPECTED_USER_COLUMNS: ReadonlyArray<keyof Identity> = ["id", "name", "role", "tenantId"];
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function validatePlaygroundEntityTypes(
   entityTypes: readonly EntityTypeMetadata[],
@@ -46,26 +49,6 @@ export function validatePlaygroundEntityTypes(
       code: "incompatible_users_table_structure",
       message: "The built-in users table must retain its identity fields and primary key.",
     }));
-  }
-  return success(undefined);
-}
-
-export async function validateSoleIdPrimaryKeyDefault<E>(
-  { table, postgresType, defaultValue }: Pick<LoadedColumn, "postgresType" | "defaultValue"> & { table: string },
-  sampleDefault: (expression: string) => Promise<Result<{
-    first: string | null;
-    second: string | null;
-  }, E>>,
-) {
-  const message = `${table}.id must be text with a UUID-generating default.`;
-  if (!["text", "character varying"].includes(postgresType) || !defaultValue) {
-    return failure(invalidInput({ code: "invalid_id_default", table, message }));
-  }
-  const sample = await sampleDefault(defaultValue);
-  if (!sample.ok) return sample;
-  const { first, second } = sample.value;
-  if (!first || !second || !UUID.test(first) || !UUID.test(second) || first === second) {
-    return failure(invalidInput({ code: "invalid_id_default", table, message }));
   }
   return success(undefined);
 }

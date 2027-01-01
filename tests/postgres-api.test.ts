@@ -86,6 +86,57 @@ describe("PostgreSQL API", () => {
     });
   });
 
+  it("creates records with database-generated and user-supplied primary keys", async () => {
+    await using fixture = setup(new SessionService(openTestDatabase));
+    const request = schemaRequests(fixture.sessions);
+    const sql = `
+      CREATE TABLE notes (id uuid PRIMARY KEY DEFAULT gen_random_uuid());
+      CREATE TABLE tickets (number serial PRIMARY KEY);
+      CREATE TABLE jobs (id integer GENERATED ALWAYS AS IDENTITY (START WITH 10) PRIMARY KEY);
+      CREATE TABLE labels (id text PRIMARY KEY);
+    `;
+    const applied = await request("/entity-schema", "PUT", { sql, seeds: { users: defaultSeeds.users } });
+    expect(applied.status, await applied.clone().text()).toBe(200);
+    const policy = await request("/ability", "PUT", { source: `
+      import { AbilityBuilder, createMongoAbility } from "@casl/ability";
+      export function defineAbility() {
+        const { can, build } = new AbilityBuilder(createMongoAbility);
+        can("manage", ["Note", "Ticket", "Label"]);
+        can("read", "Job");
+        can("create", "Job", { id: 10 });
+        return build();
+      }
+    ` });
+    expect(policy.status, await policy.clone().text()).toBe(200);
+
+    const note = await request("/entities/notes", "PUT", { action: "create" });
+    expect(note.status, await note.clone().text()).toBe(200);
+    expect(await note.json()).toMatchObject({ id: expect.stringMatching(/^[a-f0-9-]{36}$/) });
+
+    const ticket = await request("/entities/tickets", "PUT", { action: "create" });
+    expect(ticket.status, await ticket.clone().text()).toBe(200);
+    expect(await ticket.json()).toMatchObject({ number: 1 });
+
+    const wrongJob = await request("/entities/jobs", "PUT", { action: "create", data: { id: 10 } });
+    expect(wrongJob.status, await wrongJob.clone().text()).toBe(400);
+    expect(await wrongJob.json()).toMatchObject({ code: "entity_save_rejected", error: expect.stringContaining("cannot insert a non-DEFAULT value") });
+    const job = await request("/entities/jobs", "PUT", { action: "create" });
+    expect(job.status, await job.clone().text()).toBe(200);
+    expect(await job.json()).toMatchObject({ id: 10 });
+    expect((await request("/entities/jobs", "PUT", { action: "create" })).status).toBe(403);
+
+    const missing = await request("/entities/labels", "PUT", { action: "create" });
+    expect(missing.status).toBe(400);
+    expect(await missing.json()).toMatchObject({ code: "entity_save_rejected", error: expect.stringContaining("null value in column \"id\"") });
+    const label = { action: "create", data: { id: "urgent" } };
+    const created = await request("/entities/labels", "PUT", label);
+    expect(created.status, await created.clone().text()).toBe(200);
+    expect(await created.json()).toMatchObject({ id: "urgent" });
+    const duplicate = await request("/entities/labels", "PUT", label);
+    expect(duplicate.status).toBe(400);
+    expect(await duplicate.json()).toMatchObject({ code: "entity_save_rejected", error: expect.stringContaining("duplicate key") });
+  });
+
   it("returns normalized column types without server-only column details", async () => {
     await using fixture = setup(new SessionService(openTestDatabase));
     const request = schemaRequests(fixture.sessions);

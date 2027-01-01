@@ -213,7 +213,7 @@ describe("PostgreSQL schema", () => {
     expect(after.toJSON()).toEqual(before.toJSON());
   }, 30000);
 
-  it("rejects invalid ID defaults without replacing data", async () => {
+  it("rejects invalid schemas without replacing data", async () => {
     const { SessionService } = await import("../src/api/app/services/SessionService.ts");
     await using fixture = setup(new SessionService(openTestDatabase));
     const { sessions } = fixture;
@@ -224,10 +224,10 @@ describe("PostgreSQL schema", () => {
       db.getRepository("EntitySchema").findEntitySchema()));
     await expect(
       sessions.use("test", ({ db, store }) =>
-        createEntitySchemaService(db, store).applySchema("CREATE TABLE bad (id TEXT PRIMARY KEY);", {
+        createEntitySchemaService(db, store).applySchema("CREATE TABLE bad (id TEXT);", {
           users: defaultSeeds.users,
         })),
-    ).resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("UUID-generating default") } });
+    ).resolves.toMatchObject({ ok: false, error: { code: "primary_key_required" } });
     await expect(
       sessions.use("test", ({ db, store }) =>
         createEntitySchemaService(db, store).applySchema("CREATE TYPE role AS ENUM ('viewer', );", {
@@ -239,34 +239,7 @@ describe("PostgreSQL schema", () => {
     expect(after.toJSON()).toEqual(snapshot.toJSON());
   }, 30000);
 
-  it("rejects a constant UUID default on apply", async () => {
-    await using db = await openTestDatabase();
-    const service = createEntitySchemaService(db);
-    const sql = `CREATE TABLE notes (id text PRIMARY KEY DEFAULT '00000000-0000-0000-0000-000000000001');`;
-    await expect(service.applySchema(sql, { users: defaultSeeds.users })).resolves.toMatchObject({
-      ok: false,
-      error: { code: "invalid_id_default", details: { table: "notes" }, message: "notes.id must be text with a UUID-generating default." },
-    });
-  });
-
-  it("reports PostgreSQL errors from evaluating a default on apply", async () => {
-    await using db = await openTestDatabase();
-    const service = createEntitySchemaService(db);
-    const sql = `
-      CREATE FUNCTION fail_note_key() RETURNS text LANGUAGE plpgsql AS $$
-      BEGIN
-        RAISE EXCEPTION 'Cannot generate a note key';
-      END;
-      $$;
-      CREATE TABLE notes (id text PRIMARY KEY DEFAULT fail_note_key());
-    `;
-    await expect(service.applySchema(sql, { users: defaultSeeds.users })).resolves.toMatchObject({
-      ok: false,
-      error: { code: "id_default_evaluation_rejected", details: { table: "notes", sqlState: "P0001" }, message: "Cannot generate a note key" },
-    });
-  });
-
-  it("probes only sole id primary-key defaults on apply and never on load", async () => {
+  it("does not evaluate primary key defaults on apply or load", async () => {
     await using db = await openTestDatabase();
     const service = createEntitySchemaService(db);
     const sql = `
@@ -278,20 +251,12 @@ describe("PostgreSQL schema", () => {
       END;
       $$;
       CREATE TABLE notes (id varchar(36) PRIMARY KEY DEFAULT next_note_key());
-      CREATE TABLE labels (code integer PRIMARY KEY);
-      CREATE TABLE translations (id integer, locale text, PRIMARY KEY (id, locale));
     `;
     const applied = resultValue(await service.applySchema(sql, { users: defaultSeeds.users }));
-    expect(applied.listEntityTypeMetadata().map(entity => entity.table)).toEqual([
-      "labels",
-      "notes",
-      "translations",
-      "users",
-    ]);
-    expect((await db.query("SELECT last_value::int FROM note_key_calls")).rows).toEqual([{ last_value: 2 }]);
+    expect((await db.query("SELECT is_called FROM note_key_calls")).rows).toEqual([{ is_called: false }]);
 
     expect((await service.load()).toJSON()).toEqual(applied.toJSON());
-    expect((await db.query("SELECT last_value::int FROM note_key_calls")).rows).toEqual([{ last_value: 2 }]);
+    expect((await db.query("SELECT is_called FROM note_key_calls")).rows).toEqual([{ is_called: false }]);
   });
 
   it.each([

@@ -1,10 +1,7 @@
 import { invalidInput } from "../src/api/domain/errors.ts";
-import { describe, expect, it, vi } from "vitest";
-import {
-  validatePlaygroundEntityTypes,
-  validateSoleIdPrimaryKeyDefault,
-} from "../src/api/domain/EntitySchema.ts";
-import { failure, success } from "../src/api/domain/result.ts";
+import { describe, expect, it } from "vitest";
+import { validatePlaygroundEntityTypes } from "../src/api/domain/EntitySchema.ts";
+import { failure } from "../src/api/domain/result.ts";
 import type { EntityTypeMetadata } from "../src/app/domain.ts";
 
 describe(validatePlaygroundEntityTypes.name, () => {
@@ -51,31 +48,6 @@ describe(validatePlaygroundEntityTypes.name, () => {
     expect(validatePlaygroundEntityTypes([{ ...userMetadata(), key }])).toEqual(
       failure(invalidInput({ code: "incompatible_users_table_structure", message: "The built-in users table must retain its identity fields and primary key." })),
     );
-  });
-});
-
-describe(validateSoleIdPrimaryKeyDefault.name, () => {
-  const uuid = "00000000-0000-0000-0000-000000000001";
-  const id = { table: "notes", postgresType: "text", defaultValue: "next_note_key()" };
-  const invalidDefault = failure(invalidInput({ code: "invalid_id_default", table: "notes", message: "notes.id must be text with a UUID-generating default." }));
-
-  it.each([
-    { ...id, defaultValue: null },
-    { ...id, postgresType: "uuid" },
-  ])("rejects unsupported type or absent default without sampling ($postgresType, $defaultValue)", async (column) => {
-    const sampleDefault = vi.fn();
-    await expect(validateSoleIdPrimaryKeyDefault(column, sampleDefault)).resolves
-      .toEqual(invalidDefault);
-    expect(sampleDefault).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    { first: uuid, second: uuid },
-    { first: uuid, second: "not-a-uuid" },
-    { first: null, second: uuid },
-  ])("rejects samples that are not distinct UUIDs ($first, $second)", async (sample) => {
-    await expect(validateSoleIdPrimaryKeyDefault(id, async () => success(sample))).resolves
-      .toEqual(invalidDefault);
   });
 });
 
