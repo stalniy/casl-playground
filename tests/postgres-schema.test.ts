@@ -132,6 +132,97 @@ describe("PostgreSQL schema", () => {
     expect(entitySchema.listEntityTypeMetadata().some(entity => entity.table === "scores")).toBe(true);
   });
 
+  it("generates and applies workspace seeds with featured projects", async () => {
+    await using db = await openTestDatabase();
+    const service = createEntitySchemaService(db);
+    const sql = `
+      CREATE TABLE workspaces (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), featured_project_id uuid);
+      CREATE TABLE projects (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        workspace_id uuid NOT NULL REFERENCES workspaces(id)
+      );
+      ALTER TABLE workspaces ADD FOREIGN KEY (featured_project_id) REFERENCES projects(id);
+    `;
+    const seeds = resultValue(await service.generateSeeds(sql));
+    expect(seeds.workspaces.length).toBeGreaterThan(0);
+    for (const workspace of seeds.workspaces) {
+      expect(seeds.projects).toContainEqual(expect.objectContaining({
+        id: workspace.featured_project_id,
+      }));
+    }
+
+    resultValue(await service.applySchema(sql, seeds));
+    expect((await db.query(`
+      SELECT w.id FROM workspaces w JOIN projects p
+        ON p.id = w.featured_project_id
+    `)).rows).toHaveLength(seeds.workspaces.length);
+    expect((await db.query(`
+      SELECT p.id FROM projects p JOIN workspaces w ON w.id = p.workspace_id
+    `)).rows).toHaveLength(seeds.projects.length);
+
+    delete seeds.workspaces[0].featured_project_id;
+    resultValue(await service.applySchema(sql, seeds));
+    expect((await db.query("SELECT id FROM workspaces WHERE featured_project_id IS NULL")).rows)
+      .toEqual([{ id: seeds.workspaces[0].id }]);
+  });
+
+  it("applies required cyclic references and rejects a dangling seed without replacing data", async () => {
+    await using db = await openTestDatabase();
+    const service = createEntitySchemaService(db);
+    const sql = `
+      CREATE TABLE teams (id uuid PRIMARY KEY, leader_id uuid NOT NULL);
+      CREATE TABLE leaders (id uuid PRIMARY KEY, team_id uuid NOT NULL REFERENCES teams(id));
+      ALTER TABLE teams ADD FOREIGN KEY (leader_id) REFERENCES leaders(id);
+    `;
+    const seeds = resultValue(await service.generateSeeds(sql));
+    expect(seeds.teams.length).toBeGreaterThan(0);
+    resultValue(await service.applySchema(sql, seeds));
+    const links = `
+      SELECT t.id, t.leader_id FROM teams t JOIN leaders l ON l.id = t.leader_id
+      ORDER BY t.id
+    `;
+    const applied = (await db.query(links)).rows;
+    expect(applied).toHaveLength(seeds.teams.length);
+    expect(applied).toEqual(expect.arrayContaining(seeds.teams));
+    expect((await db.query(`
+      SELECT l.id FROM leaders l JOIN teams t ON t.id = l.team_id
+    `)).rows).toHaveLength(seeds.leaders.length);
+
+    seeds.teams[0].leader_id = "00000000-0000-0000-0000-000000000000";
+    await expect(service.applySchema(sql, seeds)).resolves.toMatchObject({
+      ok: false,
+      error: {
+        code: "seed_rejected",
+        details: { table: "teams", sqlState: "23503" },
+        message: expect.stringContaining("foreign key constraint"),
+      },
+    });
+    expect((await db.query(links)).rows).toEqual(applied);
+  });
+
+  it("copies composite keys through a three-table cycle of shared primary keys", async () => {
+    await using db = await openTestDatabase();
+    const service = createEntitySchemaService(db);
+    const sql = `
+      CREATE TABLE locations (region text, code uuid, PRIMARY KEY (region, code));
+      CREATE TABLE venues (
+        region text, code uuid, PRIMARY KEY (region, code), FOREIGN KEY (region, code) REFERENCES locations
+      );
+      CREATE TABLE halls (
+        region text, code uuid, PRIMARY KEY (region, code), FOREIGN KEY (region, code) REFERENCES venues
+      );
+      ALTER TABLE locations ADD FOREIGN KEY (region, code) REFERENCES halls;
+    `;
+    const seeds = resultValue(await service.generateSeeds(sql));
+    expect(seeds.locations.length).toBeGreaterThan(0);
+    expect(seeds.locations).toEqual(seeds.venues);
+    expect(seeds.locations).toEqual(seeds.halls);
+    resultValue(await service.applySchema(sql, seeds));
+    expect((await db.query(`
+      SELECT code FROM locations JOIN venues USING (region, code) JOIN halls USING (region, code)
+    `)).rows).toHaveLength(seeds.locations.length);
+  });
+
   it("does not convert user fields just because enums are defined", async () => {
     const db = resultValue(await createPostgresDb(
       "CREATE TYPE role AS ENUM ('reader'); CREATE TYPE tenant AS ENUM ('one');",

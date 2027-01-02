@@ -22,7 +22,8 @@ describe(generateSeeds.name, () => {
       expect(seeds.projects.some(record => record.id === row.projectId)).toBe(true);
       expect(seeds.users.some(user => user.id === row.userId)).toBe(true);
     }
-    resultValue(await repository.applySeeds(seeds));
+    const childFirstSeeds = { project_memberships: rows, ...seeds };
+    resultValue(await repository.applySeeds(childFirstSeeds));
     expect((await db.query("SELECT * FROM project_memberships")).rows)
       .toHaveLength(seeds.project_memberships.length);
   });
@@ -173,7 +174,7 @@ describe(generateSeeds.name, () => {
     expect(["active", "archived"]).toContain(row.status);
     expect(row).not.toHaveProperty("server_default");
     resultValue(await repository.applySeeds(JSON.parse(JSON.stringify(seeds))));
-    const stored = (await db.query("SELECT * FROM samples")).rows[0];
+    const stored = (await db.query("SELECT * FROM samples WHERE id = $1", [row.id])).rows[0];
     expect(stored).toMatchObject({
       enabled: row.enabled,
       code: row.code,

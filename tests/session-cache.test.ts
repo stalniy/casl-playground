@@ -161,7 +161,7 @@ describe("Session entity schema caching", () => {
   const sql = "CREATE TABLE notes (id text primary key default gen_random_uuid()::text, title text not null);";
   const seeds = { users: [{ id: "alice", name: "Alice", role: "viewer", tenantId: "tenant-1" }] };
 
-  it("loads the active schema only for requests that need it", async () => {
+  it("reads the schema for bootstrap but loads the active schema only when needed", async () => {
     await using fixture = setup();
     const { request, loadActiveSchema, findSchema } = fixture;
 
@@ -171,7 +171,8 @@ describe("Session entity schema caching", () => {
     await request("/ability", { method: "PUT", data: { source: null }, status: 204 });
     await request("/database");
     expect(loadActiveSchema).not.toHaveBeenCalled();
-    expect(findSchema).not.toHaveBeenCalled();
+    expect(findSchema).toHaveBeenCalledOnce();
+    findSchema.mockClear();
 
     await request("/entity-schema", { method: "PUT", data: { sql, seeds } });
     const reset = await request("/reset-all", { method: "POST", status: 204 });
@@ -199,9 +200,10 @@ describe("Session entity schema caching", () => {
     await using fixture = setup();
     const { sessions, findSchema } = fixture;
     const schema = new EntitySchema([]);
-    findSchema.mockResolvedValueOnce(success(schema));
 
     resultValue(await sessions.use("cache", async ({ db, store }) => {
+      findSchema.mockClear();
+      findSchema.mockResolvedValueOnce(success(schema));
       const entitySchemaService = createEntitySchemaService(db, store);
       const first = entitySchemaService.load();
       const second = entitySchemaService.load();
@@ -220,10 +222,11 @@ describe("Session entity schema caching", () => {
     await using fixture = setup();
     const { sessions, findSchema } = fixture;
     const schema = new EntitySchema([]);
-    findSchema.mockResolvedValueOnce(failure(invalidInput({ code: "incompatible_users_table_structure", message: "The built-in users table must retain its identity fields and primary key." })));
-    findSchema.mockResolvedValueOnce(success(schema));
 
     resultValue(await sessions.use("cache", async ({ db, store }) => {
+      findSchema.mockClear();
+      findSchema.mockResolvedValueOnce(failure(invalidInput({ code: "incompatible_users_table_structure", message: "The built-in users table must retain its identity fields and primary key." })));
+      findSchema.mockResolvedValueOnce(success(schema));
       const entitySchemaService = createEntitySchemaService(db, store);
       const first = entitySchemaService.load();
       const second = entitySchemaService.load();
@@ -246,12 +249,13 @@ describe("Session entity schema caching", () => {
     const stale = new EntitySchema([]);
     const current = new EntitySchema([]);
     let finish!: () => void;
-    findSchema.mockReturnValueOnce(new Promise((resolve) => {
-      finish = () => resolve(success(stale));
-    }));
-    findSchema.mockResolvedValueOnce(success(current));
 
     resultValue(await sessions.use("cache", async ({ db, store }) => {
+      findSchema.mockClear();
+      findSchema.mockReturnValueOnce(new Promise((resolve) => {
+        finish = () => resolve(success(stale));
+      }));
+      findSchema.mockResolvedValueOnce(success(current));
       const entitySchemaService = createEntitySchemaService(db, store);
       const pending = entitySchemaService.load();
       store.delete("entitySchemas", "active");
@@ -271,12 +275,13 @@ describe("Session entity schema caching", () => {
     const { sessions, findSchema } = fixture;
     const current = new EntitySchema([]);
     let fail!: () => void;
-    findSchema.mockReturnValueOnce(new Promise((_, reject) => {
-      fail = () => reject(new Error("Load failed"));
-    }));
-    findSchema.mockResolvedValueOnce(success(current));
 
     resultValue(await sessions.use("cache", async ({ db, store }) => {
+      findSchema.mockClear();
+      findSchema.mockReturnValueOnce(new Promise((_, reject) => {
+        fail = () => reject(new Error("Load failed"));
+      }));
+      findSchema.mockResolvedValueOnce(success(current));
       const entitySchemaService = createEntitySchemaService(db, store);
       const pending = entitySchemaService.load();
       store.clear("entitySchemas");
@@ -315,7 +320,7 @@ describe("Session entity schema caching", () => {
     expect(reusedProject).toBe(project);
     expect(reusedProject.fieldPaths()).toBe(paths);
     expect(reusedProject.getValidationSchema()).toBe(validator);
-    expect(findSchema).toHaveBeenCalledOnce();
+    expect(findSchema).toHaveBeenCalledTimes(2);
   });
 
   it("resolves embedded types in the owning snapshot even when root metadata is shared", () => {
@@ -374,7 +379,7 @@ describe("Session entity schema caching", () => {
     const first = await loadSchema();
     const other = await loadSchema("other");
     expect(other).not.toBe(first);
-    expect(findSchema).toHaveBeenCalledTimes(2);
+    expect(findSchema).toHaveBeenCalledTimes(4);
 
     await request("/entity-schema", { method: "PUT", data: { sql, seeds } });
     const changed = await loadSchema();
@@ -385,7 +390,7 @@ describe("Session entity schema caching", () => {
     findSchema.mockClear();
     await sessions.close();
     expect(await loadSchema()).not.toBe(changed);
-    expect(findSchema).toHaveBeenCalledOnce();
+    expect(findSchema).toHaveBeenCalledTimes(2);
   });
 
   it("loads updated metadata after application and reset", async () => {
