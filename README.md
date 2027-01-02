@@ -1,6 +1,6 @@
 # CASL Playground
 
-Experiment with CASL authorization in your browser. The playground uses TypeScript, Lit, and Monaco Editor for the UI, Hono for the API in a Service Worker, and PGlite for PostgreSQL storage. Vite serves and builds the app.
+Experiment with [CASL](https://casl.js.org) authorization in your browser. The playground uses TypeScript, Lit, and Monaco Editor for the UI, Hono for the API in a Service Worker, and PGlite for PostgreSQL storage. Vite serves and builds the app.
 
 ## Development
 
