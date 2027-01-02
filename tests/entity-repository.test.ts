@@ -149,22 +149,23 @@ describe(EntityRepository.name, () => {
 });
 
 describe(EntityService.name + ".save", () => {
-  it("binds composite references and prohibits changing any embedded foreign key", async () => {
+  it("keeps all enclosing key columns fixed and updates a reference that shares one", async () => {
     const db = resultValue(await createPostgresDb(`
       CREATE TABLE parents (
         tenant text, code text, payload jsonb DEFAULT '"default"'::jsonb,
         PRIMARY KEY (tenant, code)
       );
-      CREATE TABLE owners (id text PRIMARY KEY DEFAULT gen_random_uuid()::text);
+      CREATE TABLE owners (tenant text, id text, PRIMARY KEY (tenant, id));
       CREATE TABLE children (
         id text PRIMARY KEY DEFAULT gen_random_uuid()::text,
         tenant text NOT NULL, parent_code text NOT NULL,
-        owner_id text REFERENCES owners(id), title text DEFAULT 'New',
-        FOREIGN KEY (tenant, parent_code) REFERENCES parents(tenant, code)
+        owner_id text, title text DEFAULT 'New',
+        FOREIGN KEY (tenant, parent_code) REFERENCES parents(tenant, code),
+        FOREIGN KEY (tenant, owner_id) REFERENCES owners(tenant, id)
       );
       COMMENT ON TABLE parents IS '@embed(children via children_tenant_parent_code_fkey as children)';
       INSERT INTO parents (tenant, code) VALUES ('b', 'other');
-      INSERT INTO owners VALUES ('one'), ('two');
+      INSERT INTO owners VALUES ('a', 'one'), ('a', 'two'), ('b', 'one'), ('b', 'two');
       INSERT INTO children (id, tenant, parent_code, owner_id)
         VALUES ('other', 'b', 'other', 'one');
     `, {}));
@@ -178,14 +179,18 @@ describe(EntityService.name + ".save", () => {
         service.save(parent.name, instruction, authz);
       const child = schema.getEntityTypeOrThrow("children");
       const childData = { id: "created", tenant: "a", parent_code: "new", owner_id: "one", title: "Changed" };
-      expect(child.getUpdateSchema(false).parse(childData)).toEqual({
+      expect(child.getUpdateSchema().parse(childData)).toEqual({
         tenant: "a",
         parent_code: "new",
         owner_id: "one",
         title: "Changed",
       });
-      expect(child.getUpdateSchema(true).parse(childData)).toEqual({ title: "Changed" });
-      const foreignKey = parent.metadata.embeddings![0].foreignKeys[0];
+      const { foreignKey: enclosingKey } = [...parent.getEmbeddedTypes()][0];
+      expect(child.getUpdateSchema(enclosingKey).parse(childData)).toEqual({
+        owner_id: "one",
+        title: "Changed",
+      });
+      const foreignKey = enclosingKey.id;
       const key = { tenant: "a", code: "new" };
       const saved = resultValue(await save({
         action: "create",
@@ -214,9 +219,9 @@ describe(EntityService.name + ".save", () => {
         data: { payload: JSON.stringify("Must roll back") },
         children: [{ field: "children", foreignKey, operations: [
           { action: "update", key: { id: "created" }, data: { title: "Changed" } },
-          { action: "update", key: { id: "created" }, data: { owner_id: "two" } },
+          { action: "update", key: { id: "created" }, data: { tenant: "b", owner_id: "two" } },
         ] }],
-      })).resolves.toMatchObject({ ok: false, error: { message: expect.stringContaining("keys cannot be changed") } });
+      })).resolves.toMatchObject({ ok: false, error: { code: "immutable_key_changed", details: { field: "tenant" } } });
       expect((await repository.find(parent, key))?.props.payload).toBe("default");
       expect((await repository.find(child, { id: "created" }))?.props).toMatchObject({
         owner_id: "one",
@@ -236,8 +241,7 @@ describe(EntityService.name + ".save", () => {
         action: "update",
         key,
         children: [{ field: "children", foreignKey, operations: [
-          { action: "delete", key: { id: "created" } },
-          { action: "create", data: { id: "created", owner_id: "two" } },
+          { action: "update", key: { id: "created" }, data: { owner_id: "two" } },
         ] }],
       }));
       expect(updated.type).toBe(parent);

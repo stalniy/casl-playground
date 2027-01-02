@@ -327,20 +327,20 @@ async function updateRoot(
   if (!current) return saveEntityDenied("update", entityType);
 
   const supplied = instruction.data ?? {};
-  const keys = entityType.validateUnchangedKeys(current.props, supplied, false);
+  const keys = entityType.validateUnchangedKeys(current.props, supplied);
   if (!keys.ok) return keys;
 
   const bindings = entityType.validateUnchangedBindings(current.props, supplied);
   if (!bindings.ok) return bindings;
 
-  const data = entityType.getUpdateSchema(false).parse(supplied) as Row;
+  const data = entityType.getUpdateSchema().parse(supplied) as Row;
   const updated = await entityRepository.update(current.type, current.props, data, saveWhere);
   const root = Object.keys(data).length && updated
     ? await entityRepository.find(updated.type, updated.props, where)
     : updated;
   if (!root) return saveEntityDenied("update", entityType);
 
-  const updatedKeys = entityType.validateUnchangedKeys(current.props, root.props, false);
+  const updatedKeys = entityType.validateUnchangedKeys(current.props, root.props);
   if (!updatedKeys.ok) return updatedKeys;
 
   return success({ root, expectedBindings: current.props });
@@ -376,7 +376,7 @@ async function saveChildren(
   for (const { embeddedType, operations } of children.value) {
     if (!operations.length) continue;
 
-    const childEntityType = embeddedType.type;
+    const { type: childEntityType, foreignKey } = embeddedType;
     const linkEntries = embeddedType.parentLinkEntries(parent.props);
     if (linkEntries.some(([, value]) => value == null)) {
       return embeddedEntityUnvailable(childEntityType, "missing_parent_link");
@@ -412,13 +412,14 @@ async function saveChildren(
 
         const { type, props } = current;
         expected = props;
-        const keys = childEntityType.validateUnchangedKeys(props, operation.data ?? {}, true);
+        const supplied = operation.data ?? {};
+        const keys = childEntityType.validateUnchangedKeys(props, supplied, foreignKey);
         if (!keys.ok) return keys;
 
-        const bindings = childEntityType.validateUnchangedBindings(props, operation.data ?? {});
+        const bindings = childEntityType.validateUnchangedBindings(props, supplied);
         if (!bindings.ok) return bindings;
 
-        const data = childEntityType.getUpdateSchema(true).parse(operation.data ?? {}) as Row;
+        const data = childEntityType.getUpdateSchema(foreignKey).parse(supplied) as Row;
         saved = await repo.update(type, props, data, linkWhere);
       }
       if (!saved) return embeddedEntityUnvailable(childEntityType, "save_not_applied");
@@ -427,7 +428,7 @@ async function saveChildren(
       if (!linked) return embeddedEntityUnvailable(childEntityType, "not_linked_after_save");
 
       if (current) {
-        const keys = childEntityType.validateUnchangedKeys(current.props, linked.props, true);
+        const keys = childEntityType.validateUnchangedKeys(current.props, linked.props, foreignKey);
         if (!keys.ok) return keys;
       }
 

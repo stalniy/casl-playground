@@ -122,6 +122,9 @@ function referenceField(
   const pendingText = view.loading ? "Loading…" : "Unavailable";
   const options = (view.records?.[target.table] ?? []).filter(candidate =>
     fk.targetColumns.every(field => view.can("read", target, candidate, field))
+    && fk.columns.every((column, i) =>
+      !row || !node.bound?.columns.includes(column)
+      || row[column] === candidate[fk.targetColumns[i]])
     && (entity.bindings ?? []).every(({ column, userField }) => {
       const index = fk.columns.indexOf(column);
       const value = row ? row[column] : view.user?.[userField];
