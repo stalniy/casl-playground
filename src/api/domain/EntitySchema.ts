@@ -147,7 +147,7 @@ class EntityType {
   readonly name: string;
   readonly #schema: EntitySchema;
   readonly #fieldPaths = new Map<boolean, string[]>();
-  readonly #updateSchemas = new Map<boolean, z.ZodObject>();
+  readonly #updateSchemas = new Map<number | undefined, z.ZodObject>();
   #relations?: Map<string, IncomingForeignKey>;
   #validationSchema?: z.ZodObject;
 
@@ -259,17 +259,17 @@ class EntityType {
     return success(undefined);
   }
 
-  getUpdateSchema(embedded: boolean): z.ZodObject {
-    let schema = this.#updateSchemas.get(embedded);
+  getUpdateSchema(enclosingKey?: ForeignKey): z.ZodObject {
+    let schema = this.#updateSchemas.get(enclosingKey?.id);
     if (schema) return schema;
 
-    const immutable = this.#immutableFields(embedded);
+    const immutable = this.#immutableFields(enclosingKey);
     for (const binding of this.metadata.bindings ?? []) immutable.add(binding.column);
     const { shape } = this.getValidationSchema();
     schema = z.object(Object.fromEntries(
       Object.entries(shape).filter(([field]) => !immutable.has(field)),
     ));
-    this.#updateSchemas.set(embedded, schema);
+    this.#updateSchemas.set(enclosingKey?.id, schema);
     return schema;
   }
 
@@ -320,28 +320,22 @@ class EntityType {
     return success(undefined);
   }
 
-  validateUnchangedKeys(current: Row, data: Row, embedded: boolean) {
-    for (const field of this.#immutableFields(embedded)) {
+  validateUnchangedKeys(current: Row, data: Row, enclosingKey?: ForeignKey) {
+    for (const field of this.#immutableFields(enclosingKey)) {
       if (field in data && !sameKeyValue(data[field], current[field])) {
         return failure(invalidInput({
           code: "immutable_key_changed",
           entity: this.name,
           field,
-          message: `${this.name}: ${embedded ? "Embedded primary and foreign keys" : "Primary keys"} cannot be changed.`,
+          message: `${this.name}: ${enclosingKey ? "Primary and enclosing foreign keys" : "Primary keys"} cannot be changed.`,
         }));
       }
     }
     return success(undefined);
   }
 
-  #immutableFields(embedded: boolean) {
-    const immutable = new Set(this.metadata.key);
-    if (embedded) {
-      for (const fk of this.metadata.foreignKeys) {
-        for (const column of fk.columns) immutable.add(column);
-      }
-    }
-    return immutable;
+  #immutableFields(enclosingKey?: ForeignKey) {
+    return new Set([...this.metadata.key, ...(enclosingKey?.columns ?? [])]);
   }
 }
 

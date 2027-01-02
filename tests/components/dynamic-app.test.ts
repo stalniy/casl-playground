@@ -330,6 +330,49 @@ describe(DynamicApp.name, () => {
     expect(draft.children[0].operations[0].data).not.toHaveProperty("tenantId");
   });
 
+  it("offers only reference choices that preserve a shared enclosing key column", async () => {
+    using fixture = setup();
+    const app = fixture.screen.container.querySelector<DynamicApp>("casl-dynamic-app")!;
+    const view = app.view!;
+    const note = view.entities.find(entity => entity.table === "notes")!;
+    note.columns.push(...entity("Note", "notes", ["tenantId"]).columns);
+    note.foreignKeys = [
+      reference(1, ["source", "tenantId"], "projects", ["id", "tenantId"]),
+      reference(2, ["target", "tenantId"], "projects", ["id", "tenantId"]),
+    ];
+    const atlas = { ...view.records.projects[0], sourceNotes: [{
+      code: "note",
+      source: "atlas",
+      target: "beacon",
+      tenantId: "tenant-1",
+    }] };
+    const projects = [
+      atlas,
+      { id: "beacon", name: "Beacon", tenantId: "tenant-1" },
+      { id: "studio", name: "Studio", tenantId: "tenant-1" },
+      { id: "orbit", name: "Orbit", tenantId: "tenant-2" },
+    ];
+    app.view = {
+      ...view,
+      records: { ...view.records, projects: [atlas] },
+      listRecords: async entity => entity.table === "projects" ? projects : view.records[entity.table] ?? [],
+    };
+    await fixture.screen.getByRole("button", { name: "Edit Project", exact: true }).click();
+    const dialog = fixture.screen.getByRole("dialog");
+    const section = dialog.getByRole("group", { name: "sourceNotes", exact: true });
+    const target = section.getByRole("combobox", { name: "target → Project", exact: true });
+    await expect.element(target).toHaveValue(JSON.stringify(["beacon", "tenant-1"]));
+    await expect.element(target.getByRole("option", { name: "Orbit" })).not.toBeInTheDocument();
+    await target.selectOptions(JSON.stringify(["studio", "tenant-1"]));
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    const draft = JSON.parse(fixture.request.mock.calls[0][0].body!);
+    expect(draft.children).toEqual([{
+      field: "sourceNotes",
+      foreignKey: 1,
+      operations: [{ action: "update", key: { code: "note" }, data: { target: "studio" }, children: [] }],
+    }]);
+  });
+
   it("reveals invalid details and preserves their edits when undoing removal", async () => {
     using fixture = setup(membershipDetails());
     const { screen, request } = fixture;
